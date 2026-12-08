@@ -452,6 +452,14 @@ fn split_maxima_statements(src: &str) -> Vec<String> {
                 bracket_depth -= 1;
                 cur.push(ch);
             }
+            '{' => {
+                bracket_depth += 1;
+                cur.push(ch);
+            }
+            '}' => {
+                bracket_depth -= 1;
+                cur.push(ch);
+            }
             ';' | '$' if paren_depth == 0 && bracket_depth == 0 => {
                 let trimmed = cur.trim().to_string();
                 if !trimmed.is_empty() {
@@ -463,19 +471,6 @@ fn split_maxima_statements(src: &str) -> Vec<String> {
         }
     }
     stmts
-}
-
-fn is_setup_statement(stmt: &str) -> bool {
-    let t = stmt.trim();
-    t.starts_with("kill(")
-        || t.starts_with("remvalue(")
-        || t.starts_with("reset(")
-        || t.starts_with("declare(")
-        || t.starts_with("assume(")
-        || t.starts_with("forget(")
-        || t.starts_with("load(")
-        || t.starts_with("errcatch(")
-        || t == "done"
 }
 
 fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
@@ -512,12 +507,738 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     matched >= 2
 }
 
+use sym_core::assume::{Assumptions, Comparison, Fact, PredicateResult, PropertyKind, Sign};
+use sym_core::maxima_ops::subst_expr;
+
+#[derive(Debug, Clone)]
+enum MacValue {
+    Expr(Expr),
+    Eq(Expr, Expr),
+    List(Vec<MacValue>),
+    Symbol(String),
+}
+
+impl MacValue {
+    fn summary(&self) -> String {
+        match self {
+            MacValue::Expr(e) => format!("{e}"),
+            MacValue::Eq(l, r) => format!("{l} = {r}"),
+            MacValue::List(items) => {
+                let parts: Vec<String> = items.iter().map(MacValue::summary).collect();
+                format!("[{}]", parts.join(", "))
+            }
+            MacValue::Symbol(s) => s.clone(),
+        }
+    }
+}
+
+fn split_top_level_char(s: &str, delim: char) -> Vec<&str> {
+    let mut paren = 0i32;
+    let mut bracket = 0i32;
+    let mut in_str = false;
+    let mut prev_esc = false;
+    let mut start = 0usize;
+    let mut out = Vec::new();
+    for (i, ch) in s.char_indices() {
+        if in_str {
+            if prev_esc {
+                prev_esc = false;
+            } else if ch == '\\' {
+                prev_esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '(' => paren += 1,
+            ')' => paren -= 1,
+            '[' | '{' => bracket += 1,
+            ']' | '}' => bracket -= 1,
+            c if c == delim && paren == 0 && bracket == 0 => {
+                out.push(s[start..i].trim());
+                start = i + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    let tail = s[start..].trim();
+    if !tail.is_empty() || !out.is_empty() {
+        out.push(tail);
+    }
+    out
+}
+
+fn find_top_level_op<'a>(s: &'a str, op: &str) -> Option<(&'a str, &'a str)> {
+    let mut paren = 0i32;
+    let mut bracket = 0i32;
+    let mut in_str = false;
+    let mut prev_esc = false;
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let ch = s[i..].chars().next()?;
+        if in_str {
+            if prev_esc {
+                prev_esc = false;
+            } else if ch == '\\' {
+                prev_esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            i += ch.len_utf8();
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '(' => paren += 1,
+            ')' => paren -= 1,
+            '[' | '{' => bracket += 1,
+            ']' | '}' => bracket -= 1,
+            _ if paren == 0 && bracket == 0 && s[i..].starts_with(op) => {
+                // Avoid matching `=` inside `>=`, `<=`, `:=`, `!=`
+                if op == "=" {
+                    let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
+                    let next = bytes.get(i + 1).copied();
+                    if matches!(prev, Some(b'>' | b'<' | b':' | b'!')) || next == Some(b'=') {
+                        i += 1;
+                        continue;
+                    }
+                }
+                if op == ":" {
+                    let next = bytes.get(i + 1).copied();
+                    if next == Some(b'=') || next == Some(b':') {
+                        i += 1;
+                        continue;
+                    }
+                }
+                return Some((s[..i].trim(), s[i + op.len()..].trim()));
+            }
+            _ => {}
+        }
+        i += ch.len_utf8();
+    }
+    None
+}
+
+fn strip_outer_parens(s: &str) -> Option<&str> {
+    let t = s.trim();
+    if !(t.starts_with('(') && t.ends_with(')')) {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut prev_esc = false;
+    for (i, ch) in t.char_indices() {
+        if in_str {
+            if prev_esc {
+                prev_esc = false;
+            } else if ch == '\\' {
+                prev_esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 && i + ch.len_utf8() < t.len() {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    if depth == 0 {
+        Some(t[1..t.len() - 1].trim())
+    } else {
+        None
+    }
+}
+
+fn strip_call<'a>(s: &'a str, fn_name: &str) -> Option<&'a str> {
+    let t = s.trim();
+    let rest = t.strip_prefix(fn_name)?.trim_start();
+    strip_outer_parens(rest)
+}
+
+fn is_symbolic_atom(s: &str) -> bool {
+    matches!(
+        s.trim(),
+        "true"
+            | "false"
+            | "done"
+            | "und"
+            | "ind"
+            | "inf"
+            | "minf"
+            | "infinity"
+            | "zeroa"
+            | "zerob"
+            | "pos"
+            | "neg"
+            | "zero"
+            | "pnz"
+            | "pz"
+            | "nz"
+            | "nonneg"
+            | "nonpos"
+            | "complex"
+            | "unknown"
+            | "all"
+    )
+}
+
+fn normalize_symbol_atom(s: &str) -> &str {
+    match s.trim() {
+        "pz" | "nonneg" => "pz",
+        "nz" | "nonpos" => "nz",
+        other => other,
+    }
+}
+
+fn sign_to_maxima_str(sign: Sign, is_csign: bool) -> &'static str {
+    match sign {
+        Sign::Pos => "pos",
+        Sign::Neg => "neg",
+        Sign::Zero => "zero",
+        Sign::NonNeg => "pz",
+        Sign::NonPos => "nz",
+        Sign::NonZero => "pn",
+        Sign::Complex => {
+            if is_csign {
+                "complex"
+            } else {
+                "pnz"
+            }
+        }
+        Sign::Unknown => "pnz",
+    }
+}
+
+fn is_valid_ident(s: &str) -> bool {
+    let mut chars = s.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == '_' || first == '%') {
+        return false;
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn normalize_rel_str(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+fn parse_expected_value(s: &str) -> Result<MacValue, String> {
+    let t = s.trim();
+    if is_symbolic_atom(t) {
+        return Ok(MacValue::Symbol(t.to_string()));
+    }
+    if t.starts_with('[') && t.ends_with(']') {
+        let inner = t[1..t.len() - 1].trim();
+        if inner.is_empty() {
+            return Ok(MacValue::List(Vec::new()));
+        }
+        let items = split_top_level_char(inner, ',')
+            .into_iter()
+            .map(parse_expected_value)
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(MacValue::List(items));
+    }
+    if let Some((lhs, rhs)) = find_top_level_op(t, "=") {
+        let l = parse_maxima(lhs).map_err(|e| format!("{e:?}"))?;
+        let r = parse_maxima(rhs).map_err(|e| format!("{e:?}"))?;
+        return Ok(MacValue::Eq(l, r));
+    }
+    if let Ok(expr) = parse_maxima(t) {
+        return Ok(MacValue::Expr(expr));
+    }
+    if t.contains('>') || t.contains('<') || t.contains('#') {
+        return Ok(MacValue::Symbol(normalize_rel_str(t)));
+    }
+    parse_maxima(t)
+        .map(MacValue::Expr)
+        .map_err(|e| format!("{e:?}"))
+}
+
+fn values_equivalent(actual: &MacValue, expected: &MacValue, unordered_list: bool) -> bool {
+    match (actual, expected) {
+        (MacValue::Symbol(a), MacValue::Symbol(b)) => {
+            normalize_symbol_atom(a) == normalize_symbol_atom(b)
+        }
+        (MacValue::Symbol(s), MacValue::Expr(Expr::Var(v)))
+        | (MacValue::Expr(Expr::Var(v)), MacValue::Symbol(s)) => {
+            normalize_symbol_atom(s) == normalize_symbol_atom(v)
+        }
+        (MacValue::Eq(la, ra), MacValue::Eq(le, re)) => {
+            (exprs_equivalent(la, le) && exprs_equivalent(ra, re))
+                || exprs_equivalent(
+                    &Expr::sub(la.clone(), ra.clone()),
+                    &Expr::sub(le.clone(), re.clone()),
+                )
+        }
+        (MacValue::List(a_items), MacValue::List(e_items)) => {
+            if a_items.len() != e_items.len() {
+                return false;
+            }
+            if !unordered_list {
+                return a_items
+                    .iter()
+                    .zip(e_items.iter())
+                    .all(|(a, e)| values_equivalent(a, e, false));
+            }
+            let mut used = vec![false; a_items.len()];
+            e_items.iter().all(|e| {
+                if let Some(pos) = a_items
+                    .iter()
+                    .enumerate()
+                    .position(|(i, a)| !used[i] && values_equivalent(a, e, true))
+                {
+                    used[pos] = true;
+                    true
+                } else {
+                    false
+                }
+            })
+        }
+        (MacValue::Expr(a), MacValue::Expr(e)) => exprs_equivalent(a, e),
+        _ => false,
+    }
+}
+
+struct MacSession {
+    bindings: HashMap<String, MacValue>,
+    assumptions: Assumptions,
+    fast_cfg: sym_core::saturate::SaturationConfig,
+}
+
+impl MacSession {
+    fn new() -> Self {
+        Self {
+            bindings: HashMap::new(),
+            assumptions: Assumptions::new(),
+            fast_cfg: sym_core::saturate::SaturationConfig {
+                node_limit: 4_000,
+                iter_limit: 10,
+                time_limit_secs: 0.05,
+                ..sym_core::saturate::SaturationConfig::default()
+            },
+        }
+    }
+
+    fn apply_bindings(&self, expr: &Expr) -> Expr {
+        let mut cur = expr.clone();
+        for (var, val) in &self.bindings {
+            if let MacValue::Expr(bound_expr) = val {
+                cur = subst_expr(bound_expr, var, &cur);
+            }
+        }
+        cur
+    }
+
+    fn parse_and_bind(&self, s: &str) -> Result<Expr, String> {
+        let parsed = parse_maxima(s.trim()).map_err(|e| format!("parse_error:{e:?}"))?;
+        Ok(self.apply_bindings(&parsed))
+    }
+
+    fn parse_relation(&self, s: &str) -> Result<(Expr, Comparison, Expr), String> {
+        let t = s.trim();
+        if let Some(inner) = strip_call(t, "equal") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 2 {
+                return Ok((
+                    self.parse_and_bind(args[0])?,
+                    Comparison::Equal,
+                    self.parse_and_bind(args[1])?,
+                ));
+            }
+        }
+        if let Some(inner) = strip_call(t, "notequal") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 2 {
+                return Ok((
+                    self.parse_and_bind(args[0])?,
+                    Comparison::NotEqual,
+                    self.parse_and_bind(args[1])?,
+                ));
+            }
+        }
+        for (op_str, cmp) in [
+            (">=", Comparison::GreaterThanOrEqual),
+            ("<=", Comparison::LessThanOrEqual),
+            (">", Comparison::GreaterThan),
+            ("<", Comparison::LessThan),
+            ("#", Comparison::NotEqual),
+            ("=", Comparison::Equal),
+        ] {
+            if let Some((lhs, rhs)) = find_top_level_op(t, op_str) {
+                return Ok((self.parse_and_bind(lhs)?, cmp, self.parse_and_bind(rhs)?));
+            }
+        }
+        Err("unsupported_relation".to_string())
+    }
+
+    fn eval_statement(&mut self, raw: &str) -> Result<MacValue, String> {
+        let t = raw.trim();
+        if t.is_empty() {
+            return Err("empty".to_string());
+        }
+
+        // Compound comma expression: (s1, s2, ..., sn)
+        if let Some(inner) = strip_outer_parens(t) {
+            let parts = split_top_level_char(inner, ',');
+            if parts.len() > 1 {
+                let mut last = MacValue::Symbol("done".to_string());
+                for part in parts {
+                    last = self.eval_statement(part)?;
+                }
+                return Ok(last);
+            }
+            return self.eval_statement(inner);
+        }
+
+        // block([locals], s1, s2, ..., sn)
+        if let Some(inner) = strip_call(t, "block") {
+            let parts = split_top_level_char(inner, ',');
+            if parts.is_empty() {
+                return Err("empty_block".to_string());
+            }
+            let mut saved: Vec<(String, Option<MacValue>)> = Vec::new();
+            let mut body_start = 0usize;
+            let first = parts[0].trim();
+            if first.starts_with('[') && first.ends_with(']') {
+                body_start = 1;
+                let locals_inner = first[1..first.len() - 1].trim();
+                if !locals_inner.is_empty() {
+                    for item in split_top_level_char(locals_inner, ',') {
+                        let item_t = item.trim();
+                        if let Some((lhs, rhs)) = find_top_level_op(item_t, ":")
+                            && is_valid_ident(lhs)
+                        {
+                            let prev = self.bindings.get(lhs).cloned();
+                            saved.push((lhs.to_string(), prev));
+                            let val = self.eval_statement(rhs)?;
+                            self.bindings.insert(lhs.to_string(), val);
+                        } else if is_valid_ident(item_t) {
+                            let prev = self.bindings.remove(item_t);
+                            saved.push((item_t.to_string(), prev));
+                        }
+                    }
+                }
+            }
+            let mut last = MacValue::Symbol("done".to_string());
+            let mut res: Result<MacValue, String> = Ok(last.clone());
+            for part in &parts[body_start..] {
+                match self.eval_statement(part) {
+                    Ok(v) => last = v,
+                    Err(e) => {
+                        res = Err(e);
+                        break;
+                    }
+                }
+            }
+            for (k, prev) in saved.into_iter().rev() {
+                if let Some(v) = prev {
+                    self.bindings.insert(k, v);
+                } else {
+                    self.bindings.remove(&k);
+                }
+            }
+            return res.map(|_| last);
+        }
+
+        // errcatch(s1, ...)
+        if let Some(inner) = strip_call(t, "errcatch") {
+            let parts = split_top_level_char(inner, ',');
+            let mut last = None;
+            for part in parts {
+                match self.eval_statement(part) {
+                    Ok(v) => last = Some(v),
+                    Err(_) => return Ok(MacValue::List(Vec::new())),
+                }
+            }
+            return Ok(MacValue::List(last.into_iter().collect()));
+        }
+
+        // kill(...) / remvalue(...) / reset(...)
+        if let Some(inner) = strip_call(t, "kill") {
+            let args = split_top_level_char(inner, ',');
+            if args.iter().any(|a| a.trim() == "all") {
+                self.bindings.clear();
+                self.assumptions = Assumptions::new();
+            } else {
+                for a in args {
+                    self.bindings.remove(a.trim());
+                }
+            }
+            return Ok(MacValue::Symbol("done".to_string()));
+        }
+        if let Some(inner) = strip_call(t, "remvalue") {
+            let args = split_top_level_char(inner, ',');
+            if args.iter().any(|a| a.trim() == "all") {
+                self.bindings.clear();
+            } else {
+                for a in args {
+                    self.bindings.remove(a.trim());
+                }
+            }
+            return Ok(MacValue::Symbol("done".to_string()));
+        }
+        if strip_call(t, "reset").is_some() {
+            self.bindings.clear();
+            self.assumptions = Assumptions::new();
+            return Ok(MacValue::Symbol("done".to_string()));
+        }
+
+        // assume(p1, p2, ...)
+        if let Some(inner) = strip_call(t, "assume") {
+            let args = split_top_level_char(inner, ',');
+            let mut out = Vec::with_capacity(args.len());
+            for arg in args {
+                let (lhs, cmp, rhs) = self.parse_relation(arg)?;
+                self.assumptions = self
+                    .assumptions
+                    .assume_rel(lhs, cmp, rhs)
+                    .map_err(|_| "assume_contradiction".to_string())?;
+                out.push(MacValue::Symbol(normalize_rel_str(arg)));
+            }
+            return Ok(MacValue::List(out));
+        }
+
+        // forget(p1, p2, ...)
+        if let Some(inner) = strip_call(t, "forget") {
+            let args = split_top_level_char(inner, ',');
+            let mut out = Vec::with_capacity(args.len());
+            for arg in args {
+                let (lhs, cmp, rhs) = self.parse_relation(arg)?;
+                self.assumptions = self.assumptions.forget(&Fact::Rel(lhs, cmp, rhs));
+                out.push(MacValue::Symbol(normalize_rel_str(arg)));
+            }
+            return Ok(MacValue::List(out));
+        }
+
+        // declare(vars1, prop1, vars2, prop2, ...)
+        if let Some(inner) = strip_call(t, "declare") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() >= 2 && args.len() % 2 == 0 {
+                for pair in args.chunks_exact(2) {
+                    let prop = match pair[1].trim() {
+                        "real" => PropertyKind::Real,
+                        "complex" => PropertyKind::Complex,
+                        "integer" => PropertyKind::Integer,
+                        "noninteger" => PropertyKind::NonInteger,
+                        "rational" => PropertyKind::Rational,
+                        "irrational" => PropertyKind::Irrational,
+                        "even" => PropertyKind::Even,
+                        "odd" => PropertyKind::Odd,
+                        "pos" => PropertyKind::Pos,
+                        "neg" => PropertyKind::Neg,
+                        "zero" => PropertyKind::Zero,
+                        "nonzero" => PropertyKind::NonZero,
+                        _ => return Err("unsupported:declare".to_string()),
+                    };
+                    let vars_str = pair[0].trim();
+                    let var_list: Vec<&str> = if vars_str.starts_with('[') && vars_str.ends_with(']')
+                    {
+                        split_top_level_char(&vars_str[1..vars_str.len() - 1], ',')
+                    } else {
+                        vec![vars_str]
+                    };
+                    for v in var_list {
+                        let expr = Expr::var(v.trim());
+                        self.assumptions = self
+                            .assumptions
+                            .assume_prop(expr, prop)
+                            .map_err(|_| "declare_contradiction".to_string())?;
+                    }
+                }
+                return Ok(MacValue::Symbol("done".to_string()));
+            }
+            return Err("unsupported:declare".to_string());
+        }
+
+        // Variable assignment: var: expr
+        if let Some((lhs, rhs)) = find_top_level_op(t, ":")
+            && is_valid_ident(lhs)
+        {
+            let val = self.eval_statement(rhs)?;
+            self.bindings.insert(lhs.to_string(), val.clone());
+            return Ok(val);
+        }
+
+        // Session-aware predicates: is(...), sign(...), csign(...), ratdisrep(...)
+        if let Some(inner) = strip_call(t, "is") {
+            let (lhs, cmp, rhs) = self.parse_relation(inner)?;
+            let res = self.assumptions.is(&lhs, cmp, &rhs);
+            let sym = match res {
+                PredicateResult::True => "true",
+                PredicateResult::False => "false",
+                PredicateResult::Unknown => "unknown",
+            };
+            return Ok(MacValue::Symbol(sym.to_string()));
+        }
+        if let Some(inner) = strip_call(t, "csign") {
+            let e = self.parse_and_bind(inner)?;
+            let s = self.assumptions.csign(&e);
+            return Ok(MacValue::Symbol(sign_to_maxima_str(s, true).to_string()));
+        }
+        if let Some(inner) = strip_call(t, "sign") {
+            let e = self.parse_and_bind(inner)?;
+            let s = self.assumptions.sign(&e);
+            return Ok(MacValue::Symbol(sign_to_maxima_str(s, false).to_string()));
+        }
+        if let Some(inner) = strip_call(t, "ratdisrep") {
+            return self.eval_statement(inner);
+        }
+        if let Some(inner) = strip_call(t, "carg") {
+            let arg_val = self.eval_statement(inner)?;
+            return match arg_val {
+                MacValue::List(items) => Ok(MacValue::List(
+                    items
+                        .into_iter()
+                        .map(|item| match item {
+                            MacValue::Expr(e) => MacValue::Expr(
+                                sym_core::complex::carg_with_assumptions(&e, &self.assumptions),
+                            ),
+                            MacValue::Symbol(sym) => MacValue::Expr(
+                                sym_core::complex::carg_with_assumptions(
+                                    &Expr::var(&sym),
+                                    &self.assumptions,
+                                ),
+                            ),
+                            other => other,
+                        })
+                        .collect(),
+                )),
+                MacValue::Expr(e) => Ok(MacValue::Expr(
+                    sym_core::complex::carg_with_assumptions(&e, &self.assumptions),
+                )),
+                MacValue::Symbol(sym) => Ok(MacValue::Expr(
+                    sym_core::complex::carg_with_assumptions(
+                        &Expr::var(&sym),
+                        &self.assumptions,
+                    ),
+                )),
+                other => Ok(other),
+            };
+        }
+        if let Some(inner) = strip_call(t, "realpart") {
+            if let Ok(MacValue::Expr(e)) = self.eval_statement(inner) {
+                return Ok(MacValue::Expr(sym_core::complex::rectform(&e).0));
+            }
+        }
+        if let Some(inner) = strip_call(t, "imagpart") {
+            if let Ok(MacValue::Expr(e)) = self.eval_statement(inner) {
+                return Ok(MacValue::Expr(sym_core::complex::rectform(&e).1));
+            }
+        }
+        if let Some(inner) = strip_call(t, "conjugate") {
+            if let Ok(MacValue::Expr(e)) = self.eval_statement(inner) {
+                return Ok(MacValue::Expr(sym_core::complex::conjugate(&e)));
+            }
+        }
+        if let Some(inner) = strip_call(t, "cabs") {
+            if let Ok(MacValue::Expr(e)) = self.eval_statement(inner) {
+                return Ok(MacValue::Expr(sym_core::complex::cabs(&e)));
+            }
+        }
+        if let Some(inner) = strip_call(t, "rectform") {
+            if let Ok(MacValue::Expr(e)) = self.eval_statement(inner) {
+                return Ok(MacValue::Expr(sym_core::complex::rectform_expr(&e)));
+            }
+        }
+
+        // List literal: [e1, e2, ...]
+        if t.starts_with('[') && t.ends_with(']') {
+            let inner = t[1..t.len() - 1].trim();
+            if inner.is_empty() {
+                return Ok(MacValue::List(Vec::new()));
+            }
+            let items = split_top_level_char(inner, ',')
+                .into_iter()
+                .map(|item| self.eval_statement(item))
+                .collect::<Result<Vec<_>, _>>()?;
+            return Ok(MacValue::List(items));
+        }
+
+        // Equation: lhs = rhs
+        if let Some((lhs, rhs)) = find_top_level_op(t, "=") {
+            let l = match self.eval_statement(lhs)? {
+                MacValue::Expr(e) => e,
+                _ => return Err("non_expr_eq_lhs".to_string()),
+            };
+            let r = match self.eval_statement(rhs)? {
+                MacValue::Expr(e) => e,
+                _ => return Err("non_expr_eq_rhs".to_string()),
+            };
+            return Ok(MacValue::Eq(l, r));
+        }
+
+        // Symbolic atom
+        if is_symbolic_atom(t) {
+            return Ok(MacValue::Symbol(t.to_string()));
+        }
+
+        // CAS command dispatch
+        if let Ok(cmd) = parse_maxima_cas(t) {
+            if let Some(res) = execute_cas(&cmd) {
+                return Ok(MacValue::Expr(res));
+            }
+            return Err(format!("cas_none:{}", cmd.operation_id()));
+        }
+
+        // General expression parse + simplify
+        if let Ok(in_ast) = self.parse_and_bind(t) {
+            if in_ast.node_count() > 64 {
+                return Err("expr_too_large".to_string());
+            }
+            return Ok(MacValue::Expr(optimize(&in_ast, &self.fast_cfg)));
+        }
+
+        Err(classify_unsupported_input(t))
+    }
+}
+
+fn classify_unsupported_input(t: &str) -> String {
+    let trimmed = t.trim();
+    if let Some(paren_idx) = trimmed.find('(') {
+        let prefix = trimmed[..paren_idx].trim();
+        if is_valid_ident(prefix) {
+            return format!("fn:{prefix}");
+        }
+    }
+    if trimmed.contains(":=") {
+        return "syntax:fn_def".to_string();
+    }
+    if trimmed.starts_with("if ") {
+        return "syntax:if_expr".to_string();
+    }
+    "parse_error".to_string()
+}
+
 #[derive(Default)]
 struct SuiteStats {
     total_pairs: usize,
     passed: usize,
     failed: usize,
     unsupported: usize,
+    unsupported_reasons: HashMap<String, usize>,
+    mismatch_samples: Vec<(usize, String, String, String)>,
+}
+
+fn compact_snippet(s: &str) -> String {
+    let one_line: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one_line.len() > 60 {
+        format!("{}...", &one_line[..57])
+    } else {
+        one_line
+    }
 }
 
 fn run_mac_suite(path: &std::path::Path) -> SuiteStats {
@@ -526,53 +1247,101 @@ fn run_mac_suite(path: &std::path::Path) -> SuiteStats {
         return stats;
     };
     let stmts = split_maxima_statements(&content);
-    let fast_cfg = sym_core::saturate::SaturationConfig {
-        node_limit: 4_000,
-        iter_limit: 10,
-        time_limit_secs: 0.05,
-        ..sym_core::saturate::SaturationConfig::default()
-    };
+    let mut session = MacSession::new();
     let mut idx = 0usize;
-    while idx + 1 < stmts.len() && stats.total_pairs < 100 {
+    while idx + 1 < stmts.len() {
         let input = &stmts[idx];
-        if is_setup_statement(input) {
-            idx += 1;
-            continue;
-        }
         let expected = &stmts[idx + 1];
         idx += 2;
         stats.total_pairs += 1;
 
-        let Ok(exp_ast) = parse_maxima(expected) else {
+        let Ok(exp_val) = parse_expected_value(expected) else {
             stats.unsupported += 1;
+            *stats
+                .unsupported_reasons
+                .entry("expected_parse_error".to_string())
+                .or_insert(0) += 1;
             continue;
         };
 
-        let actual_opt = if let Ok(cmd) = parse_maxima_cas(input) {
-            execute_cas(&cmd)
-        } else if let Ok(in_ast) = parse_maxima(input) {
-            if in_ast.node_count() > 64 {
+        let actual_val = match session.eval_statement(input) {
+            Ok(val) => val,
+            Err(reason) => {
                 stats.unsupported += 1;
+                *stats.unsupported_reasons.entry(reason).or_insert(0) += 1;
                 continue;
             }
-            Some(optimize(&in_ast, &fast_cfg))
-        } else {
-            stats.unsupported += 1;
-            continue;
         };
 
-        let Some(actual_ast) = actual_opt else {
-            stats.unsupported += 1;
-            continue;
-        };
-
-        if exprs_equivalent(&actual_ast, &exp_ast) {
+        let unordered_list =
+            input.trim_start().starts_with("solve(") || input.trim_start().starts_with("algsys(");
+        if values_equivalent(&actual_val, &exp_val, unordered_list) {
             stats.passed += 1;
         } else {
             stats.failed += 1;
+            if stats.mismatch_samples.len() < 10 {
+                stats.mismatch_samples.push((
+                    stats.total_pairs,
+                    compact_snippet(input),
+                    compact_snippet(expected),
+                    compact_snippet(&actual_val.summary()),
+                ));
+            }
         }
     }
     stats
+}
+
+#[test]
+fn phase_p1_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References")
+        .join("maxima-5.50.0")
+        .join("tests");
+    if !dir.exists() {
+        return;
+    }
+
+    let carg = run_mac_suite(&dir.join("rtest_carg.mac"));
+    let carg_supported = carg.passed + carg.failed;
+    let carg_rate = if carg_supported > 0 {
+        (carg.passed as f64) * 100.0 / (carg_supported as f64)
+    } else {
+        0.0
+    };
+    println!(
+        "rtest_carg.mac: {}/{} passed ({:.1}%), {} unsupported",
+        carg.passed, carg_supported, carg_rate, carg.unsupported
+    );
+    for (idx, inp, exp, got) in &carg.mismatch_samples {
+        println!("  carg mismatch #{idx}: `{inp}` — expected `{exp}`, got `{got}`");
+    }
+
+    let sign = run_mac_suite(&dir.join("rtest_sign.mac"));
+    let sign_supported = sign.passed + sign.failed;
+    let sign_rate = if sign_supported > 0 {
+        (sign.passed as f64) * 100.0 / (sign_supported as f64)
+    } else {
+        0.0
+    };
+    println!(
+        "rtest_sign.mac: {}/{} passed ({:.1}%), {} unsupported",
+        sign.passed, sign_supported, sign_rate, sign.unsupported
+    );
+    for (idx, inp, exp, got) in &sign.mismatch_samples {
+        println!("  sign mismatch #{idx}: `{inp}` — expected `{exp}`, got `{got}`");
+    }
+
+    assert!(
+        carg_rate >= 85.0,
+        "G1 gate failed: rtest_carg.mac {carg_rate:.1}% < 85%"
+    );
+    assert!(
+        sign_rate >= 60.0,
+        "G1 gate failed: rtest_sign.mac {sign_rate:.1}% < 60%"
+    );
 }
 
 #[test]
@@ -599,6 +1368,7 @@ fn golden_upstream_mac_parity_scoreboard() {
     let mut passed_all = 0usize;
     let mut failed_all = 0usize;
     let mut unsupported_all = 0usize;
+    let mut telemetry_sections = String::new();
 
     let mut report = String::from(
         "# Maxima 5.50 Upstream `.mac` Golden Parity Scoreboard\n\n\
@@ -608,10 +1378,10 @@ fn golden_upstream_mac_parity_scoreboard() {
     );
 
     for name in suites {
-        let p = if master_tests.join(name).exists() {
-            master_tests.join(name)
-        } else {
+        let p = if v550_tests.join(name).exists() {
             v550_tests.join(name)
+        } else {
+            master_tests.join(name)
         };
         let st = run_mac_suite(&p);
         total_all += st.total_pairs;
@@ -628,6 +1398,31 @@ fn golden_upstream_mac_parity_scoreboard() {
             "| `{name}` | {} | {} | {} | {} | {} |\n",
             st.total_pairs, st.passed, st.failed, st.unsupported, rate
         ));
+
+        let mut top_reasons: Vec<(&String, &usize)> = st.unsupported_reasons.iter().collect();
+        top_reasons.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+        if !top_reasons.is_empty() || !st.mismatch_samples.is_empty() {
+            telemetry_sections.push_str(&format!("\n### `{name}`\n"));
+            if !top_reasons.is_empty() {
+                let reasons_str: Vec<String> = top_reasons
+                    .into_iter()
+                    .take(10)
+                    .map(|(k, v)| format!("`{k}` ({v})"))
+                    .collect();
+                telemetry_sections.push_str(&format!(
+                    "- **Top unsupported:** {}\n",
+                    reasons_str.join(", ")
+                ));
+            }
+            if !st.mismatch_samples.is_empty() {
+                telemetry_sections.push_str("- **Sample mismatches:**\n");
+                for (pair_no, inp, exp, act) in &st.mismatch_samples {
+                    telemetry_sections.push_str(&format!(
+                        "  - Pair #{pair_no}: `{inp}` — expected `{exp}`, got `{act}`\n"
+                    ));
+                }
+            }
+        }
     }
 
     let supported_all = passed_all + failed_all;
@@ -640,6 +1435,11 @@ fn golden_upstream_mac_parity_scoreboard() {
         "| **Total** | **{total_all}** | **{passed_all}** | **{failed_all}** | **{unsupported_all}** | **{rate_all}** |\n"
     ));
 
+    if !telemetry_sections.is_empty() {
+        report.push_str("\n---\n\n## Failure & Unsupported Telemetry\n");
+        report.push_str(&telemetry_sections);
+    }
+
     let scoreboard_path = root
         .join("docs")
         .join("audits")
@@ -647,8 +1447,8 @@ fn golden_upstream_mac_parity_scoreboard() {
     std::fs::write(&scoreboard_path, report).expect("write PARITY_SCOREBOARD.md");
 
     assert!(
-        total_all >= 500,
-        "expected >= 500 upstream .mac test pairs, got {total_all}"
+        total_all >= 2000,
+        "expected >= 2000 upstream .mac test pairs, got {total_all}"
     );
     assert!(
         passed_all > 0,

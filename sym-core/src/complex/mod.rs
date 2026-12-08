@@ -373,7 +373,12 @@ pub fn rectform(expr: &Expr) -> (Expr, Expr) {
             } else {
                 smart_mul(Expr::frac(1, 2), Expr::ln(mag_sq))
             };
-            let imag_part = carg_pair(&u, &v);
+            let imag_part = carg_pair(
+                &u,
+                &v,
+                #[cfg(feature = "assume")]
+                &crate::assume::Assumptions::new(),
+            );
             (real_part, imag_part)
         }
 
@@ -649,10 +654,11 @@ fn pow_pairs(base: &Expr, exp: &Expr) -> (Expr, Expr) {
 }
 
 /// Helper: compute $\operatorname{carg}(u + iv) = \operatorname{atan2}(v, u)$ with quadrant awareness.
-fn carg_pair(u: &Expr, v: &Expr) -> Expr {
-    #[cfg(feature = "assume")]
-    let ctx = crate::assume::Assumptions::new();
-
+fn carg_pair(
+    u: &Expr,
+    v: &Expr,
+    #[cfg(feature = "assume")] ctx: &crate::assume::Assumptions,
+) -> Expr {
     if v.is_zero() {
         #[cfg(feature = "assume")]
         if ctx.csign(u) == crate::assume::Sign::Neg {
@@ -791,8 +797,79 @@ pub fn conjugate(expr: &Expr) -> Expr {
 ///
 /// Implements Maxima 5.50 `absarg` (`rpart.lisp:669`).
 pub fn carg(expr: &Expr) -> Expr {
-    let (u, v) = rectform(expr);
-    carg_pair(&u, &v)
+    #[cfg(feature = "assume")]
+    {
+        let ctx = crate::assume::Assumptions::new();
+        carg_with_assumptions(expr, &ctx)
+    }
+    #[cfg(not(feature = "assume"))]
+    {
+        let (u, v) = rectform(expr);
+        carg_pair(&u, &v)
+    }
+}
+
+/// Compute the complex argument $\operatorname{carg}(expr)$ under an [`Assumptions`] context.
+///
+/// Implements Maxima 5.50 `absarg` (`rpart.lisp:669`) with assumption-aware principal branches.
+#[cfg(feature = "assume")]
+pub fn carg_with_assumptions(expr: &Expr, ctx: &crate::assume::Assumptions) -> Expr {
+    use crate::assume::Sign;
+    match expr {
+        Expr::Var(s) if s == "inf" => Expr::int(0),
+        Expr::Var(s) if s == "minf" => Expr::pi(),
+        Expr::Var(s) if s == "infinity" => Expr::var("ind"),
+        Expr::Neg(a) => match a.as_ref() {
+            Expr::Var(s) if s == "inf" => Expr::pi(),
+            Expr::Var(s) if s == "minf" => Expr::int(0),
+            _ => {
+                let (u, v) = rectform(expr);
+                carg_pair(&u, &v, ctx)
+            }
+        },
+        Expr::Abs(_) => Expr::int(0),
+        Expr::Mul(a, b) => {
+            if (matches!(a.as_ref(), Expr::I) && matches!(b.as_ref(), Expr::Var(s) if s == "inf"))
+                || (matches!(b.as_ref(), Expr::I)
+                    && matches!(a.as_ref(), Expr::Var(s) if s == "inf"))
+            {
+                return Expr::frac(1, 2) * Expr::pi();
+            }
+            if (matches!(a.as_ref(), Expr::I) && matches!(b.as_ref(), Expr::Var(s) if s == "minf"))
+                || (matches!(b.as_ref(), Expr::I)
+                    && matches!(a.as_ref(), Expr::Var(s) if s == "minf"))
+            {
+                return smart_neg(Expr::frac(1, 2) * Expr::pi());
+            }
+            if ctx.csign(a) == Sign::Pos {
+                return carg_with_assumptions(b, ctx);
+            }
+            if ctx.csign(b) == Sign::Pos {
+                return carg_with_assumptions(a, ctx);
+            }
+            let (u, v) = rectform(expr);
+            carg_pair(&u, &v, ctx)
+        }
+        Expr::Div(a, b) => {
+            if matches!(b.as_ref(), Expr::Abs(_)) || ctx.csign(b) == Sign::Pos {
+                return carg_with_assumptions(a, ctx);
+            }
+            let (u, v) = rectform(expr);
+            carg_pair(&u, &v, ctx)
+        }
+        Expr::Sqrt(a) => smart_div(carg_with_assumptions(a, ctx), Expr::int(2)),
+        Expr::Exp(a) => {
+            let (u, v) = rectform(a);
+            if v.is_zero() && ctx.csign(&u) != Sign::Complex {
+                return Expr::int(0);
+            }
+            Expr::atan2(Expr::sin(v.clone()), Expr::cos(v))
+        }
+        _ => {
+            let (u, v) = rectform(expr);
+            carg_pair(&u, &v, ctx)
+        }
+    }
 }
 
 /// Compute the complex absolute value $|expr| = \sqrt{u^2 + v^2}$.

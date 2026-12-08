@@ -26,6 +26,8 @@ pub enum Sign {
     NonNeg,
     /// Non-positive ($\le 0$).
     NonPos,
+    /// Non-zero ($\ne 0$, Maxima `pn`).
+    NonZero,
     /// Non-real complex number.
     Complex,
     /// Indeterminate or unknown sign.
@@ -40,6 +42,7 @@ impl fmt::Display for Sign {
             Sign::Zero => write!(f, "zero"),
             Sign::NonNeg => write!(f, "nonneg"),
             Sign::NonPos => write!(f, "nonpos"),
+            Sign::NonZero => write!(f, "pn"),
             Sign::Complex => write!(f, "complex"),
             Sign::Unknown => write!(f, "unknown"),
         }
@@ -444,7 +447,44 @@ impl Assumptions {
                 Comparison::GreaterThan => PredicateResult::False,
                 _ => PredicateResult::Unknown,
             },
-            _ => PredicateResult::Unknown,
+            Sign::NonZero => match op {
+                Comparison::NotEqual => PredicateResult::True,
+                Comparison::Equal => PredicateResult::False,
+                _ => PredicateResult::Unknown,
+            },
+            _ => {
+                #[cfg(feature = "poly")]
+                if matches!(op, Comparison::Equal | Comparison::NotEqual) {
+                    let expanded = crate::poly::expand(&diff);
+                    if expanded.is_zero() {
+                        return if op == Comparison::Equal {
+                            PredicateResult::True
+                        } else {
+                            PredicateResult::False
+                        };
+                    }
+                    if let Ok(rat) = crate::poly::ratsimp(&diff)
+                        && rat.is_zero()
+                    {
+                        return if op == Comparison::Equal {
+                            PredicateResult::True
+                        } else {
+                            PredicateResult::False
+                        };
+                    }
+                }
+                PredicateResult::Unknown
+            }
+        }
+    }
+
+    /// Determine the real sign of an expression under current assumptions.
+    ///
+    /// Maxima `src/compar.lisp` (`$sign`). Maps `Sign::Complex` to `Sign::Unknown`.
+    pub fn sign(&self, expr: &Expr) -> Sign {
+        match self.csign(expr) {
+            Sign::Complex => Sign::Unknown,
+            other => other,
         }
     }
 
@@ -452,6 +492,89 @@ impl Assumptions {
     ///
     /// Maxima `src/compar.lisp` (`$csign`).
     pub fn csign(&self, expr: &Expr) -> Sign {
+        let s = self.csign_structural(expr);
+        if s != Sign::Unknown {
+            return s;
+        }
+        #[cfg(feature = "poly")]
+        if matches!(
+            expr,
+            Expr::Add(_, _) | Expr::Sub(_, _) | Expr::Mul(_, _) | Expr::Pow(_, _)
+        ) {
+            let expanded = crate::poly::expand(expr);
+            if expanded != *expr {
+                let es = self.csign_structural(&expanded);
+                if es != Sign::Unknown {
+                    return es;
+                }
+            }
+            let factored = crate::poly::factor(expr);
+            if factored != *expr {
+                let fs = self.csign_structural(&factored);
+                if fs != Sign::Unknown {
+                    return fs;
+                }
+            }
+            if let Some(qs) = self.quadratic_sign(&expanded) {
+                return qs;
+            }
+            if let Some(ibs) = interval_bound_sign(expr) {
+                return ibs;
+            }
+            if let Ok(rat) = crate::poly::ratsimp(expr)
+                && rat != *expr
+            {
+                if let Expr::Div(num, den) = &rat {
+                    let sn = self.csign(num);
+                    let sd = self.csign(den);
+                    let div_sign = combine_div_sign(sn, sd);
+                    if div_sign != Sign::Unknown {
+                        return div_sign;
+                    }
+                } else {
+                    let rs = self.csign_structural(&rat);
+                    if rs != Sign::Unknown {
+                        return rs;
+                    }
+                }
+            }
+        }
+        Sign::Unknown
+    }
+
+    #[cfg(feature = "poly")]
+    fn quadratic_sign(&self, expanded: &Expr) -> Option<Sign> {
+        let vars = expanded.variables();
+        for v in vars {
+            if let Some((a, b, c)) = extract_quadratic_coeffs(expanded, &v)
+                && !a.is_zero()
+            {
+                let sa = self.csign_structural(&a);
+                if !matches!(sa, Sign::Pos | Sign::Neg) {
+                    continue;
+                }
+                let disc = crate::poly::expand(&Expr::sub(
+                    Expr::pow(b, Expr::int(2)),
+                    Expr::mul(Expr::int(4), Expr::mul(a.clone(), c)),
+                ));
+                let sdisc = self.csign_structural(&disc);
+                match sdisc {
+                    Sign::Neg => return Some(sa),
+                    Sign::Zero => {
+                        return Some(if sa == Sign::Pos {
+                            Sign::NonNeg
+                        } else {
+                            Sign::NonPos
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        None
+    }
+
+    fn csign_structural(&self, expr: &Expr) -> Sign {
         match expr {
             Expr::Const(r) => {
                 if r.is_zero() {
@@ -466,6 +589,12 @@ impl Assumptions {
             #[cfg(feature = "complex")]
             Expr::I => Sign::Complex,
             Expr::Var(v) => {
+                if matches!(v.as_str(), "inf" | "%phi" | "%gamma") {
+                    return Sign::Pos;
+                }
+                if v == "minf" {
+                    return Sign::Neg;
+                }
                 if let Some(b) = self.var_bounds.get(v) {
                     let zero = BigRational::from_integer(0.into());
                     if let Some((l_val, l_strict)) = &b.lower {
@@ -505,21 +634,33 @@ impl Assumptions {
                     if props.contains(&PropertyKind::Zero) {
                         return Sign::Zero;
                     }
+                    if props.contains(&PropertyKind::NonZero) {
+                        return Sign::NonZero;
+                    }
+                    if props.contains(&PropertyKind::Complex) {
+                        return Sign::Complex;
+                    }
                 }
                 Sign::Unknown
             }
-            Expr::Neg(a) => match self.csign(a) {
+            Expr::Neg(a) => match self.csign_structural(a) {
                 Sign::Pos => Sign::Neg,
                 Sign::Neg => Sign::Pos,
                 Sign::Zero => Sign::Zero,
                 Sign::NonNeg => Sign::NonPos,
                 Sign::NonPos => Sign::NonNeg,
+                Sign::NonZero => Sign::NonZero,
                 Sign::Complex => Sign::Complex,
                 Sign::Unknown => Sign::Unknown,
             },
+            Expr::Abs(a) => match self.csign_structural(a) {
+                Sign::Pos | Sign::Neg | Sign::NonZero => Sign::Pos,
+                Sign::Zero => Sign::Zero,
+                _ => Sign::NonNeg,
+            },
             Expr::Add(a, b) => {
-                let sa = self.csign(a);
-                let sb = self.csign(b);
+                let sa = self.csign_structural(a);
+                let sb = self.csign_structural(b);
                 if sa == Sign::Zero {
                     return sb;
                 }
@@ -548,17 +689,49 @@ impl Assumptions {
                 if sa == Sign::NonPos && sb == Sign::NonPos {
                     return Sign::NonPos;
                 }
+                if let Expr::Neg(inner) = b.as_ref() {
+                    match (self.dag_path(a, inner), self.dag_path(inner, a)) {
+                        (Some(true), _) => return Sign::Pos,
+                        (_, Some(true)) => return Sign::Neg,
+                        (Some(false), Some(false)) => return Sign::Zero,
+                        (Some(false), None) => return Sign::NonNeg,
+                        (None, Some(false)) => return Sign::NonPos,
+                        _ => {}
+                    }
+                }
+                if expr.variables().is_empty()
+                    && let Some(val) = expr.eval(&HashMap::new())
+                    && val.is_finite()
+                {
+                    if val > 1e-9 {
+                        return Sign::Pos;
+                    }
+                    if val < -1e-9 {
+                        return Sign::Neg;
+                    }
+                }
                 Sign::Unknown
             }
             Expr::Sub(a, b) => {
                 if let (Expr::Const(ra), Expr::Const(rb)) = (a.as_ref(), b.as_ref()) {
-                    return self.csign(&Expr::constant(ra - rb));
+                    return self.csign_structural(&Expr::constant(ra - rb));
                 }
                 if a == b {
                     return Sign::Zero;
                 }
-                let sa = self.csign(a);
-                let sb = self.csign(b);
+                match (self.dag_path(a, b), self.dag_path(b, a)) {
+                    (Some(true), _) => return Sign::Pos,
+                    (_, Some(true)) => return Sign::Neg,
+                    (Some(false), Some(false)) => return Sign::Zero,
+                    (Some(false), None) => return Sign::NonNeg,
+                    (None, Some(false)) => return Sign::NonPos,
+                    _ => {}
+                }
+                if self.has_not_equal(a, b) {
+                    return Sign::NonZero;
+                }
+                let sa = self.csign_structural(a);
+                let sb = self.csign_structural(b);
                 if sb == Sign::Zero {
                     return sa;
                 }
@@ -571,10 +744,14 @@ impl Assumptions {
                         other => other,
                     };
                 }
-                if sa == Sign::Pos && (sb == Sign::Neg || sb == Sign::NonPos) {
+                if (sa == Sign::Pos && (sb == Sign::Neg || sb == Sign::NonPos))
+                    || (sa == Sign::NonNeg && sb == Sign::Neg)
+                {
                     return Sign::Pos;
                 }
-                if sa == Sign::Neg && (sb == Sign::Pos || sb == Sign::NonNeg) {
+                if (sa == Sign::Neg && (sb == Sign::Pos || sb == Sign::NonNeg))
+                    || (sa == Sign::NonPos && sb == Sign::Pos)
+                {
                     return Sign::Neg;
                 }
                 if sa == Sign::NonNeg && sb == Sign::NonPos {
@@ -583,11 +760,22 @@ impl Assumptions {
                 if sa == Sign::NonPos && sb == Sign::NonNeg {
                     return Sign::NonPos;
                 }
+                if expr.variables().is_empty()
+                    && let Some(val) = expr.eval(&HashMap::new())
+                    && val.is_finite()
+                {
+                    if val > 1e-9 {
+                        return Sign::Pos;
+                    }
+                    if val < -1e-9 {
+                        return Sign::Neg;
+                    }
+                }
                 Sign::Unknown
             }
             Expr::Mul(a, b) => {
-                let sa = self.csign(a);
-                let sb = self.csign(b);
+                let sa = self.csign_structural(a);
+                let sb = self.csign_structural(b);
                 if sa == Sign::Zero || sb == Sign::Zero {
                     return Sign::Zero;
                 }
@@ -602,17 +790,19 @@ impl Assumptions {
                     (Sign::Neg, Sign::NonPos) | (Sign::NonPos, Sign::Neg) => Sign::NonNeg,
                     (Sign::NonNeg, Sign::NonNeg) | (Sign::NonPos, Sign::NonPos) => Sign::NonNeg,
                     (Sign::NonNeg, Sign::NonPos) | (Sign::NonPos, Sign::NonNeg) => Sign::NonPos,
-                    (Sign::Complex, Sign::Pos | Sign::Neg)
-                    | (Sign::Pos | Sign::Neg, Sign::Complex) => Sign::Complex,
+                    (Sign::NonZero, Sign::Pos | Sign::Neg | Sign::NonZero)
+                    | (Sign::Pos | Sign::Neg, Sign::NonZero) => Sign::NonZero,
+                    (Sign::Complex, Sign::Pos | Sign::Neg | Sign::NonZero)
+                    | (Sign::Pos | Sign::Neg | Sign::NonZero, Sign::Complex) => Sign::Complex,
                     _ => Sign::Unknown,
                 }
             }
             Expr::Div(a, b) => {
-                let sb = self.csign(b);
+                let sb = self.csign_structural(b);
                 if sb == Sign::Zero {
                     return Sign::Unknown;
                 }
-                let sa = self.csign(a);
+                let sa = self.csign_structural(a);
                 if sa == Sign::Zero {
                     return Sign::Zero;
                 }
@@ -623,6 +813,8 @@ impl Assumptions {
                     (Sign::NonNeg, Sign::Neg) => Sign::NonPos,
                     (Sign::NonPos, Sign::Pos) => Sign::NonPos,
                     (Sign::NonPos, Sign::Neg) => Sign::NonNeg,
+                    (Sign::Pos | Sign::Neg | Sign::NonZero, Sign::NonZero | Sign::Unknown)
+                    | (Sign::NonZero, Sign::Pos | Sign::Neg) => Sign::NonZero,
                     _ => Sign::Unknown,
                 }
             }
@@ -634,13 +826,13 @@ impl Assumptions {
                 {
                     let (u, v) = crate::complex::rectform(expr);
                     return if v.is_zero() {
-                        self.csign(&u)
+                        self.csign_structural(&u)
                     } else {
                         Sign::Complex
                     };
                 }
-                let sb = self.csign(base);
-                let se = self.csign(exp);
+                let sb = self.csign_structural(base);
+                let se = self.csign_structural(exp);
                 #[cfg(feature = "complex")]
                 if sb == Sign::Complex || se == Sign::Complex {
                     return Sign::Complex;
@@ -656,7 +848,7 @@ impl Assumptions {
                         let int_val = r.to_integer();
                         if &int_val % 2 == 0.into() {
                             return match sb {
-                                Sign::Pos | Sign::Neg => Sign::Pos,
+                                Sign::Pos | Sign::Neg | Sign::NonZero => Sign::Pos,
                                 Sign::Zero => Sign::Zero,
                                 _ => Sign::NonNeg,
                             };
@@ -665,6 +857,13 @@ impl Assumptions {
                         }
                     } else if sb == Sign::Neg {
                         return Sign::Complex;
+                    } else if r.denom() % 2 == 0.into() && r.numer() > &0.into() {
+                        return match sb {
+                            Sign::Pos => Sign::Pos,
+                            Sign::Zero => Sign::Zero,
+                            Sign::NonNeg | Sign::Unknown => Sign::NonNeg,
+                            _ => Sign::Unknown,
+                        };
                     }
                 }
                 if sb == Sign::Pos && se != Sign::Complex {
@@ -680,20 +879,64 @@ impl Assumptions {
                         return Sign::Complex;
                     }
                     if u != *expr {
-                        return self.csign(&u);
+                        return self.csign_structural(&u);
                     }
                 }
-                match self.csign(inner) {
+                match self.csign_structural(inner) {
                     Sign::Pos | Sign::Neg | Sign::Zero | Sign::NonNeg | Sign::NonPos => Sign::Pos,
                     Sign::Complex => Sign::Complex,
-                    Sign::Unknown => Sign::Pos,
+                    Sign::NonZero | Sign::Unknown => Sign::Pos,
                 }
             }
-            Expr::Sqrt(inner) => match self.csign(inner) {
+            Expr::Sqrt(inner) => match self.csign_structural(inner) {
                 Sign::Pos => Sign::Pos,
                 Sign::Zero => Sign::Zero,
-                Sign::NonNeg => Sign::NonNeg,
+                Sign::NonNeg | Sign::Unknown => Sign::NonNeg,
                 Sign::Neg => Sign::Complex,
+                _ => Sign::Unknown,
+            },
+            Expr::Ln(inner) => match self.csign_structural(inner) {
+                Sign::Pos => {
+                    if self.is(inner, Comparison::GreaterThan, &Expr::int(1))
+                        == PredicateResult::True
+                    {
+                        Sign::Pos
+                    } else if self.is(inner, Comparison::Equal, &Expr::int(1))
+                        == PredicateResult::True
+                    {
+                        Sign::Zero
+                    } else if self.is(inner, Comparison::LessThan, &Expr::int(1))
+                        == PredicateResult::True
+                    {
+                        Sign::Neg
+                    } else if self.is(inner, Comparison::GreaterThanOrEqual, &Expr::int(1))
+                        == PredicateResult::True
+                    {
+                        Sign::NonNeg
+                    } else if self.is(inner, Comparison::LessThanOrEqual, &Expr::int(1))
+                        == PredicateResult::True
+                    {
+                        Sign::NonPos
+                    } else {
+                        Sign::Unknown
+                    }
+                }
+                Sign::Neg => Sign::Complex,
+                _ => Sign::Unknown,
+            },
+            Expr::Acos(_) => Sign::NonNeg,
+            Expr::Atan(inner) | Expr::Sinh(inner) | Expr::Tanh(inner) => {
+                match self.csign_structural(inner) {
+                    Sign::Complex => Sign::Complex,
+                    other => other,
+                }
+            }
+            Expr::Cosh(inner) => match self.csign_structural(inner) {
+                Sign::Complex => Sign::Complex,
+                _ => Sign::Pos,
+            },
+            Expr::Factorial(inner) => match self.csign_structural(inner) {
+                Sign::Pos | Sign::Zero | Sign::NonNeg => Sign::Pos,
                 _ => Sign::Unknown,
             },
             _ => Sign::Unknown,
@@ -977,4 +1220,151 @@ pub fn is(
     } else {
         Assumptions::new().is(lhs, op, rhs)
     }
+}
+
+#[cfg(feature = "poly")]
+fn interval_bound_sign(expr: &Expr) -> Option<Sign> {
+    fn bounds(e: &Expr) -> Option<(f64, f64)> {
+        match e {
+            Expr::Const(r) => {
+                use num_traits::ToPrimitive;
+                let v = r.to_f64()?;
+                if v.is_finite() { Some((v, v)) } else { None }
+            }
+            Expr::Pi => Some((std::f64::consts::PI, std::f64::consts::PI)),
+            Expr::E => Some((std::f64::consts::E, std::f64::consts::E)),
+            Expr::Sin(_) | Expr::Cos(_) => Some((-1.0, 1.0)),
+            Expr::Cosh(_) => Some((1.0, f64::INFINITY)),
+            Expr::Acos(_) => Some((0.0, std::f64::consts::PI)),
+            Expr::Neg(a) => {
+                let (l, u) = bounds(a)?;
+                Some((-u, -l))
+            }
+            Expr::Add(a, b) => {
+                let (l1, u1) = bounds(a)?;
+                let (l2, u2) = bounds(b)?;
+                Some((l1 + l2, u1 + u2))
+            }
+            Expr::Sub(a, b) => {
+                let (l1, u1) = bounds(a)?;
+                let (l2, u2) = bounds(b)?;
+                Some((l1 - u2, u1 - l2))
+            }
+            _ => None,
+        }
+    }
+
+    let (lo, hi) = bounds(expr)?;
+    if lo > 0.0 {
+        Some(Sign::Pos)
+    } else if hi < 0.0 {
+        Some(Sign::Neg)
+    } else if lo == 0.0 && hi == 0.0 {
+        Some(Sign::Zero)
+    } else if lo >= 0.0 {
+        Some(Sign::NonNeg)
+    } else if hi <= 0.0 {
+        Some(Sign::NonPos)
+    } else {
+        None
+    }
+}
+
+#[cfg(feature = "poly")]
+fn combine_div_sign(sa: Sign, sb: Sign) -> Sign {
+    if sb == Sign::Zero {
+        return Sign::Unknown;
+    }
+    if sa == Sign::Zero {
+        return Sign::Zero;
+    }
+    match (sa, sb) {
+        (Sign::Pos, Sign::Pos) | (Sign::Neg, Sign::Neg) => Sign::Pos,
+        (Sign::Pos, Sign::Neg) | (Sign::Neg, Sign::Pos) => Sign::Neg,
+        (Sign::NonNeg, Sign::Pos) => Sign::NonNeg,
+        (Sign::NonNeg, Sign::Neg) => Sign::NonPos,
+        (Sign::NonPos, Sign::Pos) => Sign::NonPos,
+        (Sign::NonPos, Sign::Neg) => Sign::NonNeg,
+        (Sign::Pos | Sign::Neg | Sign::NonZero, Sign::NonZero | Sign::Unknown)
+        | (Sign::NonZero, Sign::Pos | Sign::Neg) => Sign::NonZero,
+        _ => Sign::Unknown,
+    }
+}
+
+#[cfg(feature = "poly")]
+fn extract_quadratic_coeffs(expr: &Expr, var: &str) -> Option<(Expr, Expr, Expr)> {
+    fn collect_terms(e: &Expr, sign: bool, out: &mut Vec<(bool, Expr)>) {
+        match e {
+            Expr::Add(l, r) => {
+                collect_terms(l, sign, out);
+                collect_terms(r, sign, out);
+            }
+            Expr::Sub(l, r) => {
+                collect_terms(l, sign, out);
+                collect_terms(r, !sign, out);
+            }
+            Expr::Neg(inner) => collect_terms(inner, !sign, out),
+            other => out.push((sign, other.clone())),
+        }
+    }
+
+    fn split_var_power(e: &Expr, var: &str) -> Option<(usize, Expr)> {
+        if !e.variables().iter().any(|v| v == var) {
+            return Some((0, e.clone()));
+        }
+        match e {
+            Expr::Var(v) if v == var => Some((1, Expr::int(1))),
+            Expr::Pow(b, exp) if matches!(b.as_ref(), Expr::Var(v) if v == var) => {
+                if let Expr::Const(r) = exp.as_ref()
+                    && Rat::is_integer(r)
+                {
+                    use num_traits::ToPrimitive;
+                    let d = r.to_integer().to_usize()?;
+                    if d <= 2 {
+                        return Some((d, Expr::int(1)));
+                    }
+                }
+                None
+            }
+            Expr::Mul(l, r) => {
+                let (dl, cl) = split_var_power(l, var)?;
+                let (dr, cr) = split_var_power(r, var)?;
+                let deg = dl + dr;
+                if deg > 2 {
+                    return None;
+                }
+                let coeff = if cl.is_one() {
+                    cr
+                } else if cr.is_one() {
+                    cl
+                } else {
+                    Expr::mul(cl, cr)
+                };
+                Some((deg, coeff))
+            }
+            _ => None,
+        }
+    }
+
+    let mut terms = Vec::new();
+    collect_terms(expr, true, &mut terms);
+    let mut a = Expr::int(0);
+    let mut b = Expr::int(0);
+    let mut c = Expr::int(0);
+    for (pos, term) in terms {
+        let (deg, coeff) = split_var_power(&term, var)?;
+        let signed = if pos { coeff } else { Expr::neg(coeff) };
+        let target = match deg {
+            2 => &mut a,
+            1 => &mut b,
+            0 => &mut c,
+            _ => return None,
+        };
+        *target = if target.is_zero() {
+            signed
+        } else {
+            Expr::add(target.clone(), signed)
+        };
+    }
+    Some((a, b, c))
 }

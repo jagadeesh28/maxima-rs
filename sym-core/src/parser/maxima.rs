@@ -216,8 +216,8 @@ fn take_number<'a>(i: &mut &'a str) -> Option<&'a str> {
             n += 1;
         }
     }
-    // Check for exponent 'e' or 'E'
-    if n < bytes.len() && (bytes[n] == b'e' || bytes[n] == b'E') {
+    // Check for exponent 'e', 'E', 'b', or 'B' (Maxima bfloat literal)
+    if n < bytes.len() && matches!(bytes[n], b'e' | b'E' | b'b' | b'B') {
         let mut exp_pos = n + 1;
         if exp_pos < bytes.len() && (bytes[exp_pos] == b'+' || bytes[exp_pos] == b'-') {
             exp_pos += 1;
@@ -237,6 +237,10 @@ fn take_number<'a>(i: &mut &'a str) -> Option<&'a str> {
 fn parse_number_to_expr(s: &str) -> Option<Expr> {
     if let Ok(num) = s.parse::<i64>() {
         return Some(Expr::int(num));
+    }
+    if s.contains(['b', 'B']) {
+        let normalized = s.replace(['b', 'B'], "e");
+        return crate::parser::parse_exact_rational(&normalized).map(Expr::Const);
     }
     crate::parser::parse_exact_rational(s).map(Expr::Const)
 }
@@ -272,16 +276,21 @@ fn primary(i: &mut &str, guard: &mut RecursionDepthGuard) -> PResult<Expr> {
         return Ok(Expr::matrix(vec![items]));
     }
 
-    // 1. Parenthesized expression
+    // 1. Parenthesized expression or compound comma expression `(e1, e2, ..., en)`
     if i.starts_with('(') {
         *i = &i[1..];
-        let inner = expr(i, guard)?;
-        let _ = multispace0(i)?;
-        if i.starts_with(')') {
-            *i = &i[1..];
-            return Ok(inner);
-        } else {
-            return Err(winnow::error::ErrMode::Cut(ContextError::default()));
+        let mut last = expr(i, guard)?;
+        loop {
+            let _ = multispace0(i)?;
+            if i.starts_with(',') {
+                *i = &i[1..];
+                last = expr(i, guard)?;
+            } else if i.starts_with(')') {
+                *i = &i[1..];
+                return Ok(last);
+            } else {
+                return Err(winnow::error::ErrMode::Cut(ContextError::default()));
+            }
         }
     }
 
@@ -318,6 +327,16 @@ fn primary(i: &mut &str, guard: &mut RecursionDepthGuard) -> PResult<Expr> {
             if name == "matrix" {
                 return Ok(Expr::matrix(matrix_rows(i, guard)?));
             }
+            if name == "block" {
+                let _ = multispace0(i)?;
+                if i.starts_with('[') {
+                    skip_balanced_brackets(i)?;
+                    let _ = multispace0(i)?;
+                    if i.starts_with(',') {
+                        *i = &i[1..];
+                    }
+                }
+            }
             let args = call_args(i, guard)?;
             return build_call(&name, args);
         }
@@ -325,6 +344,37 @@ fn primary(i: &mut &str, guard: &mut RecursionDepthGuard) -> PResult<Expr> {
     }
 
     Err(winnow::error::ErrMode::Backtrack(ContextError::default()))
+}
+
+fn skip_balanced_brackets(i: &mut &str) -> PResult<()> {
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut prev_esc = false;
+    for (idx, ch) in i.char_indices() {
+        if in_str {
+            if prev_esc {
+                prev_esc = false;
+            } else if ch == '\\' {
+                prev_esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    *i = &i[idx + 1..];
+                    return Ok(());
+                }
+            }
+            _ => {}
+        }
+    }
+    cut()
 }
 
 fn cut<T>() -> PResult<T> {
@@ -643,6 +693,10 @@ fn build_call(name: &str, args: Vec<Expr>) -> PResult<Expr> {
             }
             Ok(Expr::laguerre_l(args.remove(0), args.remove(0)))
         }
+        "block" => args.into_iter().last().ok_or_else(|| {
+            winnow::error::ErrMode::Cut(ContextError::default())
+        }),
+        "ratdisrep" => arity_one(|u| u, &mut args),
         _ => cut(),
     }
 }
