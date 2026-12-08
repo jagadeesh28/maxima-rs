@@ -336,3 +336,111 @@ fn test_matrix_lossless_with_special_functions() {
     let decoded = sym_core::matrix::decode_matrix_symbol(&encoded).expect("decode matrix");
     assert_eq!(Expr::Matrix(decoded), m);
 }
+
+#[test]
+fn test_phase_p2_gamma_incomplete_exact_and_numerical() {
+    use std::collections::HashMap;
+    use sym_core::specfn::gamma::gamma_incomplete_f64;
+
+    let z = Expr::var("z");
+    // Gamma(1, z) = exp(-z)
+    assert_eq!(
+        SpecialFnKind::GammaIncomplete.eval_exact(&[Expr::int(1), z.clone()]),
+        Some(Expr::exp(Expr::neg(z.clone())))
+    );
+    // Gamma(2, z) = exp(-z) + z * exp(-z)
+    let g2 = SpecialFnKind::GammaIncomplete
+        .eval_exact(&[Expr::int(2), z.clone()])
+        .expect("Gamma(2, z)");
+    let mut env = HashMap::new();
+    env.insert("z".to_string(), 2.5_f64);
+    let g2_num = g2.eval(&env).unwrap();
+    let g2_cf = gamma_incomplete_f64(2.0, 2.5).unwrap();
+    assert!((g2_num - g2_cf).abs() < 1e-12, "g2={g2_num}, cf={g2_cf}");
+
+    // Gamma(1/2, z) = sqrt(pi) * erfc(sqrt(z))
+    let g_half = SpecialFnKind::GammaIncomplete
+        .eval_exact(&[Expr::frac(1, 2), z.clone()])
+        .expect("Gamma(1/2, z)");
+    assert_eq!(
+        g_half,
+        Expr::mul(Expr::sqrt(Expr::pi()), Expr::erfc(Expr::sqrt(z.clone())))
+    );
+
+    // Recurrence check: Gamma(a+1, z) = a * Gamma(a, z) + z^a * exp(-z) to < 1e-12
+    for &(a, zv) in &[(0.5, 1.2), (1.0, 2.5), (3.3, 2.1), (5.5, 4.0)] {
+        let lhs = gamma_incomplete_f64(a + 1.0, zv).unwrap();
+        let rhs = a * gamma_incomplete_f64(a, zv).unwrap() + zv.powf(a) * (-zv).exp();
+        assert!(
+            (lhs - rhs).abs() <= 1e-12 * lhs.abs().max(1.0),
+            "recurrence failed for a={a}, z={zv}: lhs={lhs}, rhs={rhs}"
+        );
+    }
+
+    // Analytical derivative: d/dz gamma_incomplete(a, z) = -z^(a-1) * exp(-z)
+    let a = Expr::var("a");
+    let d_gi = differentiate(&Expr::gamma_incomplete(a.clone(), z.clone()), "z");
+    assert_eq!(
+        d_gi,
+        Expr::neg(Expr::mul(
+            Expr::pow(z.clone(), Expr::sub(a, Expr::int(1))),
+            Expr::exp(Expr::neg(z.clone())),
+        ))
+    );
+
+    // Maxima parser + LaTeX
+    let parsed = parse_maxima("gamma_incomplete(a, z)").expect("parse gamma_incomplete");
+    assert_eq!(parsed, Expr::gamma_incomplete(Expr::var("a"), z));
+    assert_eq!(to_latex(&parsed), r"\Gamma\left(a, z\right)");
+}
+
+#[test]
+fn test_phase_p2_binomial_exact_identities_and_numerical() {
+    use std::collections::HashMap;
+    use sym_core::specfn::gamma::binomial_f64;
+
+    let n = Expr::var("n");
+    // Boundary identities: binomial(n, 0) = 1, binomial(n, n) = 1, binomial(n, 1) = n
+    assert_eq!(
+        SpecialFnKind::Binomial.eval_exact(&[n.clone(), Expr::int(0)]),
+        Some(Expr::int(1))
+    );
+    assert_eq!(
+        SpecialFnKind::Binomial.eval_exact(&[n.clone(), n.clone()]),
+        Some(Expr::int(1))
+    );
+    assert_eq!(
+        SpecialFnKind::Binomial.eval_exact(&[n.clone(), Expr::int(1)]),
+        Some(n.clone())
+    );
+    assert_eq!(
+        SpecialFnKind::Binomial.eval_exact(&[n.clone(), Expr::sub(n.clone(), Expr::int(1))]),
+        Some(n)
+    );
+
+    // Exact integer evaluation and symmetry
+    assert_eq!(
+        SpecialFnKind::Binomial.eval_exact(&[Expr::int(10), Expr::int(3)]),
+        Some(Expr::int(120))
+    );
+    assert_eq!(
+        SpecialFnKind::Binomial.eval_exact(&[Expr::int(10), Expr::int(7)]),
+        Some(Expr::int(120))
+    );
+    assert_eq!(
+        SpecialFnKind::Binomial.eval_exact(&[Expr::int(-3), Expr::int(2)]),
+        Some(Expr::int(6))
+    );
+
+    // Numerical agreement < 1e-12
+    let expr = Expr::binomial(Expr::int(12), Expr::int(5));
+    let val = expr.eval(&HashMap::new()).unwrap();
+    let f_val = binomial_f64(12.0, 5.0).unwrap();
+    assert!((val - 792.0).abs() < 1e-12);
+    assert!((f_val - 792.0).abs() < 1e-12);
+
+    // Maxima parser + LaTeX
+    let parsed = parse_maxima("binomial(n, k)").expect("parse binomial");
+    assert_eq!(parsed, Expr::binomial(Expr::var("n"), Expr::var("k")));
+    assert_eq!(to_latex(&parsed), r"\binom{n}{k}");
+}

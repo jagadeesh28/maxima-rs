@@ -569,6 +569,20 @@ fn build_call(name: &str, args: Vec<Expr>) -> PResult<Expr> {
             Ok(Expr::gamma(args.remove(0)))
         }
         #[cfg(feature = "specfn")]
+        "gamma_incomplete" => {
+            if args.len() != 2 {
+                return cut();
+            }
+            Ok(Expr::gamma_incomplete(args.remove(0), args.remove(0)))
+        }
+        #[cfg(feature = "specfn")]
+        "binomial" => {
+            if args.len() != 2 {
+                return cut();
+            }
+            Ok(Expr::binomial(args.remove(0), args.remove(0)))
+        }
+        #[cfg(feature = "specfn")]
         "beta" => {
             if args.len() != 2 {
                 return cut();

@@ -391,6 +391,18 @@ impl Expr {
         Expr::SpecialFn(crate::specfn::SpecialFnKind::Gamma, vec![z])
     }
 
+    /// `gamma_incomplete(a, z)` — Upper incomplete Gamma function
+    #[cfg(feature = "specfn")]
+    pub fn gamma_incomplete(a: Expr, z: Expr) -> Self {
+        Expr::SpecialFn(crate::specfn::SpecialFnKind::GammaIncomplete, vec![a, z])
+    }
+
+    /// `binomial(n, k)` — Binomial coefficient
+    #[cfg(feature = "specfn")]
+    pub fn binomial(n: Expr, k: Expr) -> Self {
+        Expr::SpecialFn(crate::specfn::SpecialFnKind::Binomial, vec![n, k])
+    }
+
     /// `beta(a, b)` — Euler Beta function
     #[cfg(feature = "specfn")]
     pub fn beta(a: Expr, b: Expr) -> Self {
@@ -707,7 +719,7 @@ impl Expr {
                 if let Some(exact) = kind.eval_exact(args) {
                     exact.eval(env)
                 } else {
-                    None
+                    kind.eval_f64(args, env)
                 }
             }
         }

@@ -16,6 +16,10 @@ use crate::expr::Expr;
 pub enum SpecialFnKind {
     /// $\Gamma(z)$ — Euler Gamma function
     Gamma,
+    /// $\Gamma(a, z)$ — Upper incomplete Gamma function
+    GammaIncomplete,
+    /// $\binom{n}{k}$ — Binomial coefficient
+    Binomial,
     /// $\beta(a, b)$ — Euler Beta function
     Beta,
     /// $\psi(n, z)$ — Polygamma function (or digamma if $n=0$)
@@ -57,6 +61,8 @@ impl SpecialFnKind {
     pub fn as_str(&self) -> &'static str {
         match self {
             SpecialFnKind::Gamma => "gamma",
+            SpecialFnKind::GammaIncomplete => "gamma_incomplete",
+            SpecialFnKind::Binomial => "binomial",
             SpecialFnKind::Beta => "beta",
             SpecialFnKind::Psi => "psi",
             SpecialFnKind::Erf => "erf",
@@ -81,6 +87,8 @@ impl SpecialFnKind {
     pub fn from_name(s: &str) -> Option<Self> {
         match s {
             "gamma" | "%gamma" => Some(SpecialFnKind::Gamma),
+            "gamma_incomplete" | "%gamma_incomplete" => Some(SpecialFnKind::GammaIncomplete),
+            "binomial" | "%binomial" => Some(SpecialFnKind::Binomial),
             "beta" | "%beta" => Some(SpecialFnKind::Beta),
             "psi" | "%psi" => Some(SpecialFnKind::Psi),
             "erf" | "%erf" => Some(SpecialFnKind::Erf),
@@ -113,6 +121,8 @@ impl SpecialFnKind {
             | SpecialFnKind::AiryBi
             | SpecialFnKind::AiryBiPrime => 1,
             SpecialFnKind::Beta
+            | SpecialFnKind::GammaIncomplete
+            | SpecialFnKind::Binomial
             | SpecialFnKind::BesselJ
             | SpecialFnKind::BesselY
             | SpecialFnKind::BesselI
@@ -130,11 +140,32 @@ impl SpecialFnKind {
     pub fn eval_exact(&self, args: &[Expr]) -> Option<Expr> {
         match self {
             SpecialFnKind::Gamma if !args.is_empty() => gamma::gamma_eval(&args[0]),
+            SpecialFnKind::GammaIncomplete if args.len() >= 2 => {
+                gamma::gamma_incomplete_eval(&args[0], &args[1])
+            }
+            SpecialFnKind::Binomial if args.len() >= 2 => gamma::binomial_eval(&args[0], &args[1]),
             SpecialFnKind::Beta if args.len() >= 2 => gamma::beta_eval(&args[0], &args[1]),
             SpecialFnKind::Erf if !args.is_empty() => gamma::erf_eval(&args[0]),
             SpecialFnKind::Erfc if !args.is_empty() => gamma::erfc_eval(&args[0]),
             SpecialFnKind::BesselJ if args.len() >= 2 => bessel::bessel_j_eval(&args[0], &args[1]),
             SpecialFnKind::BesselI if args.len() >= 2 => bessel::bessel_i_eval(&args[0], &args[1]),
+            _ => None,
+        }
+    }
+
+    /// Evaluate numerically in `f64` when exact symbolic reduction is unavailable.
+    pub fn eval_f64(&self, args: &[Expr], env: &std::collections::HashMap<String, f64>) -> Option<f64> {
+        match self {
+            SpecialFnKind::GammaIncomplete if args.len() >= 2 => {
+                let a = args[0].eval(env)?;
+                let z = args[1].eval(env)?;
+                gamma::gamma_incomplete_f64(a, z)
+            }
+            SpecialFnKind::Binomial if args.len() >= 2 => {
+                let n = args[0].eval(env)?;
+                let k = args[1].eval(env)?;
+                gamma::binomial_f64(n, k)
+            }
             _ => None,
         }
     }
@@ -150,6 +181,12 @@ impl SpecialFnKind {
         };
         match self {
             SpecialFnKind::Gamma => format!(r"\Gamma\left({}\right)", fmt_arg(0)),
+            SpecialFnKind::GammaIncomplete => {
+                format!(r"\Gamma\left({}, {}\right)", fmt_arg(0), fmt_arg(1))
+            }
+            SpecialFnKind::Binomial => {
+                format!(r"\binom{{{}}}{{{}}}", fmt_arg(0), fmt_arg(1))
+            }
             SpecialFnKind::Beta => {
                 format!(r"\mathrm{{B}}\left({}, {}\right)", fmt_arg(0), fmt_arg(1))
             }
@@ -197,6 +234,8 @@ impl std::str::FromStr for SpecialFnKind {
 pub fn diff_special_fn(kind: SpecialFnKind, args: &[Expr], var: &str) -> Expr {
     match kind {
         SpecialFnKind::Gamma => gamma::diff_gamma(args, var),
+        SpecialFnKind::GammaIncomplete => gamma::diff_gamma_incomplete(args, var),
+        SpecialFnKind::Binomial => gamma::diff_binomial(args, var),
         SpecialFnKind::Beta => gamma::diff_beta(args, var),
         SpecialFnKind::Psi => gamma::diff_psi(args, var),
         SpecialFnKind::Erf => gamma::diff_erf(args, var),
