@@ -4,4 +4,5 @@
 *.pdb
 .DS_Store
 Thumbs.db
+/References/maxima-master/*.*
 /References/maxima-5.50.0/docs/info/*.*
