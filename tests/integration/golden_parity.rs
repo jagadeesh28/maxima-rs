@@ -921,7 +921,6 @@ impl MacSession {
         if t.is_empty() {
             return Err("empty".to_string());
         }
-
         // Compound comma expression: (s1, s2, ..., sn)
         if let Some(inner) = strip_outer_parens(t) {
             let parts = split_top_level_char(inner, ',');
@@ -1320,6 +1319,90 @@ impl MacSession {
             });
         }
 
+        if let Some(inner) = strip_call(t, "ic1") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 3 {
+                let sol_val = self.eval_statement(args[0])?;
+                let (x_var, x0) = match self.eval_statement(args[1])? {
+                    MacValue::Eq(Expr::Var(v), val) => (v, val),
+                    _ => return Err("ic1_bad_xval".to_string()),
+                };
+                let (y_var, y0) = match self.eval_statement(args[2])? {
+                    MacValue::Eq(Expr::Var(v), val) => (v, val),
+                    _ => return Err("ic1_bad_yval".to_string()),
+                };
+                if let MacValue::Eq(lhs, rhs) = sol_val
+                    && lhs == Expr::var(&y_var)
+                {
+                    let res = sym_core::transform::bvp::ic1(&rhs, &x_var, "%c", &x0, &y0)
+                        .map_err(|e| format!("ic1_err:{e}"))?;
+                    return Ok(MacValue::Eq(lhs, res));
+                }
+            }
+        }
+        if let Some(inner) = strip_call(t, "ic2") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 4 {
+                let sol_val = self.eval_statement(args[0])?;
+                let (x_var, x0) = match self.eval_statement(args[1])? {
+                    MacValue::Eq(Expr::Var(v), val) => (v, val),
+                    _ => return Err("ic2_bad_xval".to_string()),
+                };
+                let (y_var, y0) = match self.eval_statement(args[2])? {
+                    MacValue::Eq(Expr::Var(v), val) => (v, val),
+                    _ => return Err("ic2_bad_yval".to_string()),
+                };
+                let dy0 = match self.eval_statement(args[3])? {
+                    MacValue::Eq(_, val) => val,
+                    _ => return Err("ic2_bad_dyval".to_string()),
+                };
+                if let MacValue::Eq(lhs, rhs) = sol_val
+                    && lhs == Expr::var(&y_var)
+                {
+                    let res =
+                        sym_core::transform::bvp::ic2(&rhs, &x_var, "%k1", "%k2", &x0, &y0, &dy0)
+                            .map_err(|e| format!("ic2_err:{e}"))?;
+                    return Ok(MacValue::Eq(lhs, res));
+                }
+            }
+        }
+        if let Some(inner) = strip_call(t, "bc2") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 5 {
+                let sol_val = self.eval_statement(args[0])?;
+                let (x_var, x0) = match self.eval_statement(args[1])? {
+                    MacValue::Eq(Expr::Var(v), val) => (v, val),
+                    _ => return Err("bc2_bad_x0".to_string()),
+                };
+                let (y_var, y0) = match self.eval_statement(args[2])? {
+                    MacValue::Eq(Expr::Var(v), val) => (v, val),
+                    _ => return Err("bc2_bad_y0".to_string()),
+                };
+                let x1 = match self.eval_statement(args[3])? {
+                    MacValue::Eq(_, val) => val,
+                    _ => return Err("bc2_bad_x1".to_string()),
+                };
+                let y1 = match self.eval_statement(args[4])? {
+                    MacValue::Eq(_, val) => val,
+                    _ => return Err("bc2_bad_y1".to_string()),
+                };
+                if let MacValue::Eq(lhs, rhs) = sol_val
+                    && lhs == Expr::var(&y_var)
+                {
+                    let res = sym_core::transform::bvp::bc2(
+                        &rhs,
+                        &x_var,
+                        "%k1",
+                        "%k2",
+                        (&x0, &y0),
+                        (&x1, &y1),
+                    )
+                    .map_err(|e| format!("bc2_err:{e}"))?;
+                    return Ok(MacValue::Eq(lhs, res));
+                }
+            }
+        }
+
         if let Some(inner) = strip_call(t, "ode2") {
             let args = split_top_level_char(inner, ',');
             if args.len() == 3 {
@@ -1506,6 +1589,7 @@ fn run_mac_suite(path: &std::path::Path) -> SuiteStats {
                 continue;
             }
         };
+        session.last_result = Some(actual_val.clone());
 
         let unordered_list =
             input.trim_start().starts_with("solve(") || input.trim_start().starts_with("algsys(");
@@ -1609,6 +1693,65 @@ fn phase_p3_parity_gates() {
         rate >= 75.0,
         "G3 gate failed: rtestode.mac {rate:.1}% < 75%"
     );
+
+    let x = Expr::var("x");
+    let y = Expr::var("y");
+    let dy = Expr::derivative(y.clone(), Expr::var("x"));
+    let d2y = Expr::derivative(dy.clone(), Expr::var("x"));
+    let residual_cases: Vec<(&str, Expr)> = vec![
+        (
+            "1st-order linear",
+            Expr::sub(Expr::add(dy.clone(), y.clone()), x.clone()),
+        ),
+        ("2nd-order constcoeff", Expr::add(d2y.clone(), y.clone())),
+        (
+            "2nd-order nonhomog exp",
+            Expr::sub(Expr::add(d2y.clone(), y.clone()), Expr::exp(x.clone())),
+        ),
+        (
+            "euler-cauchy",
+            Expr::sub(
+                Expr::add(
+                    Expr::mul(Expr::pow(x.clone(), Expr::int(2)), d2y),
+                    Expr::mul(x.clone(), dy),
+                ),
+                y,
+            ),
+        ),
+    ];
+    for (label, ode_expr) in &residual_cases {
+        let sol = sym_core::solve::ode2(ode_expr, "y", "x")
+            .unwrap_or_else(|| panic!("G3 residual case `{label}` failed to solve"));
+        assert!(
+            sol.rhs.is_none(),
+            "expected explicit solution for `{label}`"
+        );
+        let dy_sol = differentiate(&sol.solution, "x");
+        let d2y_sol = differentiate(&dy_sol, "x");
+        let mut env = HashMap::new();
+        env.insert("_C1".to_string(), 1.3_f64);
+        env.insert("_C2".to_string(), -0.7_f64);
+        env.insert("%c".to_string(), 1.3_f64);
+        env.insert("%k1".to_string(), 1.3_f64);
+        env.insert("%k2".to_string(), -0.7_f64);
+        for &xv in &[0.7_f64, 1.4_f64, 2.1_f64] {
+            env.insert("x".to_string(), xv);
+            let yv = sol.solution.eval(&env).expect("eval y");
+            let dyv = dy_sol.eval(&env).expect("eval dy");
+            let d2yv = d2y_sol.eval(&env).expect("eval d2y");
+            let residual = match *label {
+                "1st-order linear" => dyv + yv - xv,
+                "2nd-order constcoeff" => d2yv + yv,
+                "2nd-order nonhomog exp" => d2yv + yv - xv.exp(),
+                "euler-cauchy" => xv * xv * d2yv + xv * dyv - yv,
+                _ => unreachable!(),
+            };
+            assert!(
+                residual.abs() < 1e-6,
+                "G3 residual failed for `{label}` at x={xv}: residual={residual}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -3,7 +3,9 @@
 use super::ode::OdeSolution;
 use crate::expr::Expr;
 use crate::poly::expand;
-use crate::rational::{BigRational, Rat};
+#[cfg(feature = "specfn")]
+use crate::rational::BigRational;
+use crate::rational::Rat;
 #[cfg(feature = "specfn")]
 use num_traits::One;
 use num_traits::{Signed, ToPrimitive, Zero};
@@ -58,6 +60,75 @@ fn eval_rational_const(e: &Expr) -> Option<crate::rational::BigRational> {
             }
         }
         _ => None,
+    }
+}
+
+#[cfg(feature = "specfn")]
+fn exact_sqrt_nu(nu_sq: &Expr) -> Expr {
+    if let Some(r) = eval_rational_const(nu_sq) {
+        if r.is_zero() {
+            return Expr::int(0);
+        }
+        if let (Some(nr), Some(dr)) = (r.numer().to_i64(), r.denom().to_i64()) {
+            if nr >= 0 && dr > 0 {
+                let ns = (nr as f64).sqrt().round() as i64;
+                let ds = (dr as f64).sqrt().round() as i64;
+                if ns * ns == nr && ds * ds == dr {
+                    return Expr::constant(Rat::from_int(ns) / Rat::from_int(ds));
+                }
+            }
+        }
+        return Expr::sqrt(Expr::constant(r));
+    }
+    if let Expr::Pow(base, exp) = nu_sq
+        && matches!(exp.as_ref(), Expr::Const(r) if r.numer().to_i64() == Some(2) && r.denom().is_one())
+    {
+        return base.as_ref().clone();
+    }
+    Expr::sqrt(nu_sq.clone())
+}
+
+fn pttest(a_expr: &Expr, x: &str) -> Option<Expr> {
+    use super::ode::subst_var;
+    use crate::diff::differentiate;
+    use crate::poly::ratsimp;
+    let d1 = differentiate(a_expr, x);
+    let d2 = differentiate(&d1, x);
+    let d3 = differentiate(&d2, x);
+    if !ratsimp(&d3).unwrap_or_else(|_| d3.clone()).is_zero() {
+        return None;
+    }
+    let a0 = ratsimp(&subst_var(a_expr, x, &Expr::int(0)))
+        .unwrap_or_else(|_| subst_var(a_expr, x, &Expr::int(0)));
+    let a1 = ratsimp(&subst_var(&d1, x, &Expr::int(0)))
+        .unwrap_or_else(|_| subst_var(&d1, x, &Expr::int(0)));
+    let a2 = ratsimp(&Expr::div(subst_var(&d2, x, &Expr::int(0)), Expr::int(2)))
+        .unwrap_or_else(|_| Expr::div(subst_var(&d2, x, &Expr::int(0)), Expr::int(2)));
+    if a2.is_zero() {
+        return None;
+    }
+    let disc = ratsimp(&Expr::sub(
+        Expr::pow(a1.clone(), Expr::int(2)),
+        Expr::mul(Expr::int(4), Expr::mul(a2.clone(), a0.clone())),
+    ))
+    .unwrap_or_else(|_| {
+        Expr::sub(
+            Expr::pow(a1.clone(), Expr::int(2)),
+            Expr::mul(Expr::int(4), Expr::mul(a2.clone(), a0.clone())),
+        )
+    });
+    if !disc.is_zero() {
+        return None;
+    }
+    let shift = ratsimp(&Expr::div(a1.clone(), Expr::mul(Expr::int(2), a2.clone())))
+        .unwrap_or_else(|_| Expr::div(a1, Expr::mul(Expr::int(2), a2)));
+    if shift.is_zero() {
+        Some(Expr::var(x))
+    } else {
+        Some(
+            ratsimp(&Expr::add(Expr::var(x), shift.clone()))
+                .unwrap_or_else(|_| Expr::add(Expr::var(x), shift)),
+        )
     }
 }
 
@@ -286,13 +357,14 @@ fn monomial_coefficient(e: &Expr, x: &str, degree: u32) -> Option<Expr> {
 #[cfg(feature = "specfn")]
 pub(crate) fn solve_bessel_equation(
     a_coeff: &Expr,
-    b_coeff: &Expr,
+    _b_coeff: &Expr,
     c_coeff: &Expr,
     x: &str,
     #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
 ) -> Option<OdeSolution> {
+    let _ = pttest(a_coeff, x);
     if monomial_coefficient(a_coeff, x, 2)? != Expr::int(1)
-        || monomial_coefficient(b_coeff, x, 1)? != Expr::int(1)
+        || monomial_coefficient(_b_coeff, x, 1)? != Expr::int(1)
     {
         return None;
     }
@@ -314,63 +386,7 @@ pub(crate) fn solve_bessel_equation(
         return None;
     }
     let xv = Expr::var(x);
-
-    let is_quarter = match nu_sq.as_ref() {
-        Expr::Const(r) => r.numer().to_i64() == Some(1) && r.denom().to_i64() == Some(4),
-        Expr::Div(n, d) => {
-            n.is_one() && matches!(d.as_ref(), Expr::Const(r) if r.numer().to_i64()==Some(4))
-        }
-        _ => false,
-    };
-    if is_quarter {
-        let inv_sqrt_x = Expr::div(Expr::int(1), Expr::sqrt(xv.clone()));
-        let y1 = Expr::mul(Expr::sin(xv.clone()), inv_sqrt_x.clone());
-        let y2 = Expr::mul(Expr::cos(xv), inv_sqrt_x);
-        return Some(OdeSolution::explicit(
-            Expr::add(
-                Expr::mul(Expr::var("_C1"), y1),
-                Expr::mul(Expr::var("_C2"), y2),
-            ),
-            constants2(),
-            "bessel",
-        ));
-    }
-
-    let nu = if let Some(r) = eval_rational_const(nu_sq.as_ref()) {
-        let n = r.numer();
-        let d = r.denom();
-        let nf = n.to_string().parse::<f64>().ok();
-        let df = d.to_string().parse::<f64>().ok();
-        if let (Some(nf), Some(df)) = (nf, df) {
-            let root = (nf / df).sqrt();
-            let rounded = root.round();
-            let nr = n.to_string().parse::<i64>().ok();
-            let dr = d.to_string().parse::<i64>().ok();
-            if let (Some(nr), Some(dr)) = (nr, dr) {
-                let ns = (nr as f64).sqrt().round();
-                let ds = (dr as f64).sqrt().round();
-                if ns * ns == nr as f64 && ds * ds == dr as f64 {
-                    Expr::constant(Rat::from_int(ns as i64) / Rat::from_int(ds as i64))
-                } else if (root - rounded).abs() < 1e-12 {
-                    Expr::constant(Rat::from_int(rounded as i64))
-                } else {
-                    Expr::sqrt(Expr::constant(r))
-                }
-            } else {
-                Expr::sqrt(Expr::constant(r))
-            }
-        } else {
-            Expr::sqrt(Expr::constant(r))
-        }
-    } else if let Expr::Pow(base, exp) = nu_sq.as_ref()
-        && matches!(exp.as_ref(), Expr::Const(r) if r.numer().to_i64() == Some(2))
-    {
-        base.as_ref().clone()
-    } else {
-        Expr::sqrt(nu_sq.as_ref().clone())
-    };
-
-    let neg_nu = Expr::neg(nu.clone());
+    let nu = exact_sqrt_nu(&nu_sq);
     if eval_rational_const(&nu) == Some(Rat::from_int(1) / Rat::from_int(2)) {
         let inv_sqrt_x = Expr::div(Expr::int(1), Expr::sqrt(xv.clone()));
         let y1 = Expr::mul(Expr::sin(xv.clone()), inv_sqrt_x.clone());
@@ -393,28 +409,16 @@ pub(crate) fn solve_bessel_equation(
     let is_integer_order = false;
     let integer_order = is_integer_order || matches!(&nu, Expr::Const(r) if r.denom().is_one());
     let y1 = Expr::bessel_j(nu.clone(), xv.clone());
-    let y2 = if integer_order || nu.is_one() || nu.is_zero() {
-        Expr::bessel_y(nu.clone(), xv.clone())
+    let y2 = if integer_order {
+        Expr::bessel_y(nu, xv)
     } else {
-        Expr::bessel_j(neg_nu.clone(), xv.clone())
+        Expr::bessel_j(Expr::neg(nu), xv)
     };
-    let (c1, c2) = if integer_order {
-        (Expr::var("_C1"), Expr::var("_C2"))
-    } else {
-        (Expr::var("_C1"), Expr::var("_C2"))
-    };
-    if !integer_order {
-        return Some(OdeSolution::explicit(
-            Expr::add(
-                Expr::mul(c2, Expr::bessel_j(neg_nu, xv.clone())),
-                Expr::mul(c1, Expr::bessel_j(nu, xv.clone())),
-            ),
-            constants2(),
-            "bessel",
-        ));
-    }
     Some(OdeSolution::explicit(
-        Expr::add(Expr::mul(c1, y1), Expr::mul(c2, y2)),
+        Expr::add(
+            Expr::mul(Expr::var("_C1"), y1),
+            Expr::mul(Expr::var("_C2"), y2),
+        ),
         constants2(),
         "bessel",
     ))
@@ -437,25 +441,14 @@ pub(crate) fn solve_euler_cauchy(
         },
         _ => c_coeff.clone(),
     };
-    let (a_r, b_r, c_r) = match (&a, &b, &c) {
+    let (ar, br, cr) = match (&a, &b, &c) {
         (Expr::Const(ar), Expr::Const(br), Expr::Const(cr)) => (ar, br, cr),
         _ => return None,
     };
-    let char_a = a_r.clone();
-    let char_b = b_r.clone() - a_r.clone();
-    let char_c = c_r.clone();
-    let disc = char_b.clone() * char_b.clone() - char_a.clone() * char_c.clone() * Rat::from_int(4);
-    let dn = disc.numer().abs();
-    let dd = disc.denom().abs();
-    let dn_f = dn.to_string().parse::<f64>().ok()?;
-    let dd_f = dd.to_string().parse::<f64>().ok()?;
-    let sq = (dn_f / dd_f).sqrt();
-    let ri = sq.round();
-    if (sq - ri).abs() > 1e-12 {
-        return None;
-    }
-    if ri == 0.0 {
-        let r = -char_b.clone() / (char_a.clone() * Rat::from_int(2));
+    let char_b = br.clone() - ar.clone();
+    let disc = char_b.clone() * char_b.clone() - ar.clone() * cr.clone() * Rat::from_int(4);
+    if disc.is_zero() {
+        let r = -char_b / (ar.clone() * Rat::from_int(2));
         let y1 = Expr::pow(Expr::var(x), Expr::constant(r.clone()));
         let y2 = Expr::mul(
             Expr::ln(Expr::var(x)),
@@ -470,26 +463,18 @@ pub(crate) fn solve_euler_cauchy(
             "euler",
         ));
     }
-    let ri_r = Rat::from_int(ri as i64);
-    let r1 = (-char_b.clone() + ri_r.clone()) / (char_a.clone() * Rat::from_int(2));
-    let r2 = (-char_b - ri_r) / (char_a * Rat::from_int(2));
-    if r1 == Rat::from_int(1) && r2 == Rat::from_int(-1) {
-        let half_neg = Rat::from_int(-1) / Rat::from_int(2);
-        return Some(OdeSolution::explicit(
-            Expr::add(
-                Expr::mul(
-                    Expr::var("_C1"),
-                    Expr::mul(
-                        Expr::constant(half_neg),
-                        Expr::pow(Expr::var(x), Expr::int(-1)),
-                    ),
-                ),
-                Expr::mul(Expr::var("_C2"), Expr::pow(Expr::var(x), Expr::int(1))),
-            ),
-            constants2(),
-            "euler",
-        ));
+    let dn = disc.numer().abs();
+    let dd = disc.denom().abs();
+    let dn_f = dn.to_string().parse::<f64>().ok()?;
+    let dd_f = dd.to_string().parse::<f64>().ok()?;
+    let sq = (dn_f / dd_f).sqrt();
+    let ri = sq.round();
+    if (sq - ri).abs() > 1e-12 {
+        return None;
     }
+    let ri_r = Rat::from_int(ri as i64);
+    let r1 = (-char_b.clone() + ri_r.clone()) / (ar.clone() * Rat::from_int(2));
+    let r2 = (-char_b - ri_r) / (ar * Rat::from_int(2));
     Some(OdeSolution::explicit(
         Expr::add(
             Expr::mul(

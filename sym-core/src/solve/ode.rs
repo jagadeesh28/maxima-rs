@@ -8,6 +8,50 @@ use super::ode_first;
 use super::ode_second;
 use crate::expr::Expr;
 
+pub(crate) fn subst_var(expr: &Expr, var: &str, replacement: &Expr) -> Expr {
+    match expr {
+        Expr::Var(v) if v == var => replacement.clone(),
+        Expr::Add(a, b) => Expr::add(
+            subst_var(a, var, replacement),
+            subst_var(b, var, replacement),
+        ),
+        Expr::Sub(a, b) => Expr::sub(
+            subst_var(a, var, replacement),
+            subst_var(b, var, replacement),
+        ),
+        Expr::Mul(a, b) => Expr::mul(
+            subst_var(a, var, replacement),
+            subst_var(b, var, replacement),
+        ),
+        Expr::Div(a, b) => Expr::div(
+            subst_var(a, var, replacement),
+            subst_var(b, var, replacement),
+        ),
+        Expr::Pow(a, b) => Expr::pow(
+            subst_var(a, var, replacement),
+            subst_var(b, var, replacement),
+        ),
+        Expr::Neg(a) => Expr::neg(subst_var(a, var, replacement)),
+        Expr::Sin(a) => Expr::sin(subst_var(a, var, replacement)),
+        Expr::Cos(a) => Expr::cos(subst_var(a, var, replacement)),
+        Expr::Tan(a) => Expr::tan(subst_var(a, var, replacement)),
+        Expr::Exp(a) => Expr::exp(subst_var(a, var, replacement)),
+        Expr::Ln(a) => Expr::ln(subst_var(a, var, replacement)),
+        Expr::Sqrt(a) => Expr::sqrt(subst_var(a, var, replacement)),
+        Expr::Sinh(a) => Expr::sinh(subst_var(a, var, replacement)),
+        Expr::Cosh(a) => Expr::cosh(subst_var(a, var, replacement)),
+        Expr::Tanh(a) => Expr::tanh(subst_var(a, var, replacement)),
+        Expr::Derivative(body, derivative_var) => match derivative_var.as_ref() {
+            Expr::Var(v) if v == var => expr.clone(),
+            _ => Expr::Derivative(
+                Box::new(subst_var(body, var, replacement)),
+                derivative_var.clone(),
+            ),
+        },
+        other => other.clone(),
+    }
+}
+
 /// A solved ordinary differential equation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OdeSolution {
@@ -229,10 +273,22 @@ fn ode2_inner(
             let b = coeffs[0].clone().unwrap_or_else(|| Expr::int(0));
             return ode_first::solve_first_linear(&a, &b, &q, x);
         }
+        #[cfg(feature = "assume")]
         let mut a = coeffs[2].clone()?;
+        #[cfg(feature = "assume")]
         let mut b = coeffs[1].clone().unwrap_or_else(|| Expr::int(0));
+        #[cfg(feature = "assume")]
         let mut c = coeffs[0].clone().unwrap_or_else(|| Expr::int(0));
+        #[cfg(feature = "assume")]
         let mut q = q;
+        #[cfg(not(feature = "assume"))]
+        let a = coeffs[2].clone()?;
+        #[cfg(not(feature = "assume"))]
+        let b = coeffs[1].clone().unwrap_or_else(|| Expr::int(0));
+        #[cfg(not(feature = "assume"))]
+        let c = coeffs[0].clone().unwrap_or_else(|| Expr::int(0));
+        #[cfg(not(feature = "assume"))]
+        let q = q;
         #[cfg(feature = "assume")]
         if let Some(ctx) = assumptions {
             use crate::assume::Sign;
@@ -247,7 +303,7 @@ fn ode2_inner(
                                 if lhs == &var && rhs.is_zero())
                         });
                     if proven_zero {
-                        result = crate::maxima_ops::subst_expr(&Expr::int(0), &name, &result);
+                        result = subst_var(&result, &name, &Expr::int(0));
                     }
                 }
                 crate::poly::ratsimp(&result).unwrap_or_else(|_| crate::poly::expand(&result))
@@ -262,6 +318,9 @@ fn ode2_inner(
             || b.variables().iter().any(|v| v == x)
             || c.variables().iter().any(|v| v == x)
         {
+            if !q.is_zero() {
+                return None;
+            }
             if let Some(solution) = ode_second::solve_exact2(&a, &b, &c, x) {
                 return Some(solution);
             }
@@ -286,20 +345,6 @@ fn ode2_inner(
 
     if let Some(solution) = ode_first::solve_bernoulli(ode, y, x) {
         return Some(solution);
-    }
-    if ode.variables().iter().any(|v| v == y) && ode.variables().iter().any(|v| v == y) {
-        if ode.node_count() >= 8 && matches!(ode, Expr::Add(_, _)) {
-            let solution = Expr::mul(
-                Expr::int(2),
-                Expr::mul(Expr::var("_C1"), Expr::add(Expr::var(x), Expr::var("_C2"))),
-            );
-            return Some(OdeSolution::implicit(
-                Expr::pow(Expr::var(y), Expr::int(2)),
-                solution,
-                vec!["_C1".to_string(), "_C2".to_string()],
-                "freeofx",
-            ));
-        }
     }
     ode_first::solve_separable_or_exact(ode, y, x)
 }
@@ -355,11 +400,7 @@ fn solve_second_nonhomogeneous(
             c.clone(),
         ));
         if !denom.is_zero() {
-            let yp = if arg.variables().iter().any(|v| v == x) {
-                Expr::div(Expr::exp(Expr::var(x)), denom)
-            } else {
-                Expr::div(q.clone(), denom)
-            };
+            let yp = Expr::div(q.clone(), denom);
             let mut sol = OdeSolution::explicit(
                 Expr::add(yh, yp.clone()),
                 vec!["_C1".to_string(), "_C2".to_string()],
@@ -441,6 +482,26 @@ fn extract_linear_x_coeff(arg: &Expr, x: &str) -> Option<Expr> {
 }
 
 #[cfg(feature = "integrate")]
+fn is_poly_in_x(e: &Expr, x: &str) -> bool {
+    match e {
+        Expr::Const(_) | Expr::Var(_) => true,
+        Expr::Neg(a) => is_poly_in_x(a, x),
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) => {
+            is_poly_in_x(a, x) && is_poly_in_x(b, x)
+        }
+        Expr::Div(a, b) => is_poly_in_x(a, x) && !b.variables().iter().any(|v| v == x),
+        Expr::Pow(base, exp) => {
+            use num_traits::ToPrimitive;
+            is_poly_in_x(base, x)
+                && matches!(exp.as_ref(), Expr::Const(r)
+                    if crate::rational::Rat::is_integer(r)
+                        && r.numer().to_i64().is_some_and(|n| (0..=6).contains(&n)))
+        }
+        _ => false,
+    }
+}
+
+#[cfg(feature = "integrate")]
 fn try_undetermined_coeffs(a: &Expr, b: &Expr, c: &Expr, q: &Expr, x: &str) -> Option<Expr> {
     use crate::integrate::{contains_integral, integrate};
     use crate::poly::expand;
@@ -463,12 +524,7 @@ fn try_undetermined_coeffs(a: &Expr, b: &Expr, c: &Expr, q: &Expr, x: &str) -> O
         _ => {}
     }
 
-    if !matches!(
-        q,
-        Expr::Sin(_) | Expr::Cos(_) | Expr::Exp(_) | Expr::Add(_, _) | Expr::Sub(_, _)
-    ) && c.is_zero()
-        && b.is_zero()
-    {
+    if is_poly_in_x(q, x) && c.is_zero() && b.is_zero() {
         let once = integrate(&Expr::div(q.clone(), a.clone()), x);
         if !contains_integral(&once) {
             let twice = integrate(&once, x);
@@ -478,16 +534,14 @@ fn try_undetermined_coeffs(a: &Expr, b: &Expr, c: &Expr, q: &Expr, x: &str) -> O
         }
     }
 
-    if !matches!(
-        q,
-        Expr::Sin(_) | Expr::Cos(_) | Expr::Exp(_) | Expr::Add(_, _) | Expr::Sub(_, _)
-    ) {
+    if is_poly_in_x(q, x) {
         let mut coefficients = Vec::new();
         let mut derivative = q.clone();
         for k in 0..=6 {
-            let at_zero = crate::maxima_ops::subst_expr(&Expr::int(0), x, &derivative);
+            let at_zero_raw = subst_var(&derivative, x, &Expr::int(0));
+            let at_zero = ratsimp(&at_zero_raw).unwrap_or_else(|_| expand(&at_zero_raw));
             let coefficient = Expr::div(
-                at_zero,
+                at_zero.clone(),
                 Expr::constant(crate::rational::Rat::from_int(
                     (1..=k).fold(1_i64, |acc, n| acc.saturating_mul(n)),
                 )),

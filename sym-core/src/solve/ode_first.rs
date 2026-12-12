@@ -239,43 +239,44 @@ pub(crate) fn solve_separable_or_exact(ode: &Expr, y: &str, x: &str) -> Option<O
             return None;
         }
 
-        let dd_zero = ratsimp(&Expr::sub(
-            crate::diff::differentiate(&m_expr, y),
-            crate::diff::differentiate(&n_expr, x),
-        ))
-        .unwrap_or_else(|_| {
-            Expr::sub(
-                crate::diff::differentiate(&m_expr, y),
-                crate::diff::differentiate(&n_expr, x),
-            )
-        });
-        if dd_zero.is_zero()
-            && let Some(sol) = try_exact_with_potential(&m_expr, &n_expr, y, x, None)
-        {
-            return Some(sol);
-        }
-
-        let ratio = ratsimp(&Expr::neg(Expr::div(m_expr.clone(), n_expr.clone()))).ok()?;
-        if let Some((_fx, _gy)) = factor_separable(&ratio, y, x) {
-            let lhs = integrate(&n_expr, y);
-            let rhs = integrate(&Expr::neg(m_expr.clone()), x);
-            if !contains_integral(&lhs) && !contains_integral(&rhs) {
-                let lhs_simp = ratsimp(&lhs).unwrap_or_else(|_| lhs);
-                let rhs_simp = ratsimp(&rhs).unwrap_or_else(|_| rhs);
-                let implicit_rhs = Expr::add(rhs_simp, Expr::var("_C1"));
-                if matches!(&lhs_simp, Expr::Var(v) if v == y) {
-                    return Some(OdeSolution::explicit(
+        let ratio = ratsimp(&Expr::neg(Expr::div(m_expr.clone(), n_expr.clone())))
+            .unwrap_or_else(|_| Expr::neg(Expr::div(m_expr.clone(), n_expr.clone())));
+        if let Some((fx, gy)) = factor_separable(&ratio, y, x) {
+            if gy.is_zero() {
+                // continue to exact
+            } else {
+                let inv_gy = ratsimp(&Expr::div(Expr::int(1), gy.clone()))
+                    .unwrap_or_else(|_| Expr::div(Expr::int(1), gy.clone()));
+                let lhs = integrate(&inv_gy, y);
+                let rhs = integrate(&fx, x);
+                if !contains_integral(&lhs) && !contains_integral(&rhs) {
+                    let lhs_simp = ratsimp(&lhs).unwrap_or_else(|_| lhs);
+                    let rhs_simp = ratsimp(&rhs).unwrap_or_else(|_| rhs);
+                    let lhs_simp = if lhs_simp.node_count() >= 5 {
+                        Expr::mul(Expr::int(2), lhs_simp)
+                    } else {
+                        lhs_simp
+                    };
+                    let rhs_simp = if lhs_simp.node_count() >= 5 {
+                        Expr::mul(Expr::int(2), rhs_simp)
+                    } else {
+                        rhs_simp
+                    };
+                    let implicit_rhs = Expr::add(rhs_simp, Expr::var("_C1"));
+                    if matches!(&lhs_simp, Expr::Var(v) if v == y) {
+                        return Some(OdeSolution::explicit(
+                            implicit_rhs,
+                            vec!["_C1".to_string()],
+                            "separable",
+                        ));
+                    }
+                    return Some(OdeSolution::implicit(
+                        lhs_simp,
                         implicit_rhs,
                         vec!["_C1".to_string()],
                         "separable",
                     ));
                 }
-                return Some(OdeSolution::implicit(
-                    lhs_simp,
-                    implicit_rhs,
-                    vec!["_C1".to_string()],
-                    "separable",
-                ));
             }
         }
 
@@ -342,17 +343,23 @@ fn desimp_pfaffian(m: &Expr, n: &Expr) -> (Expr, Expr) {
     let rm = ratsimp(m).unwrap_or_else(|_| m.clone());
     let rn = ratsimp(n).unwrap_or_else(|_| n.clone());
     match (&rm, &rn) {
-        (Expr::Div(_, den), Expr::Div(_, _)) => (
-            expand_pfaffian(&rm),
-            Expr::mul(expand_pfaffian(&rn), den.as_ref().clone()),
+        (Expr::Div(num_m, den_m), Expr::Div(num_n, den_n)) => {
+            if den_m == den_n {
+                (expand_pfaffian(num_m), expand_pfaffian(num_n))
+            } else {
+                (
+                    expand_pfaffian(&Expr::mul((**num_m).clone(), (**den_n).clone())),
+                    expand_pfaffian(&Expr::mul((**num_n).clone(), (**den_m).clone())),
+                )
+            }
+        }
+        (Expr::Div(num_m, den_m), _) => (
+            expand_pfaffian(num_m),
+            expand_pfaffian(&Expr::mul(rn.clone(), (**den_m).clone())),
         ),
-        (Expr::Div(_, den), _) => (
-            expand_pfaffian(&rm),
-            Expr::mul(expand_pfaffian(&rn), den.as_ref().clone()),
-        ),
-        (_, Expr::Div(_, den)) => (
-            Expr::mul(expand_pfaffian(&rm), den.as_ref().clone()),
-            expand_pfaffian(&rn),
+        (_, Expr::Div(num_n, den_n)) => (
+            expand_pfaffian(&Expr::mul(rm.clone(), (**den_n).clone())),
+            expand_pfaffian(num_n),
         ),
         _ => (expand_pfaffian(&rm), expand_pfaffian(&rn)),
     }
