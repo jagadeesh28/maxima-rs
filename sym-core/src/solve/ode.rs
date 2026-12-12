@@ -8,6 +8,7 @@ use super::ode_first;
 use super::ode_second;
 use crate::expr::Expr;
 
+#[cfg(any(feature = "assume", feature = "specfn"))]
 pub(crate) fn subst_var(expr: &Expr, var: &str, replacement: &Expr) -> Expr {
     match expr {
         Expr::Var(v) if v == var => replacement.clone(),
@@ -182,25 +183,25 @@ fn linear_terms(e: &Expr, y: &str, x: &str) -> Option<Vec<(u8, Expr)>> {
             {
                 return Some(vec![(o, (**a).clone())]);
             }
-            if independent_of_y(a, y) {
-                if let Some(terms) = linear_terms(b, y, x) {
-                    return Some(
-                        terms
-                            .into_iter()
-                            .map(|(o, c)| (o, Expr::mul((**a).clone(), c)))
-                            .collect(),
-                    );
-                }
+            if independent_of_y(a, y)
+                && let Some(terms) = linear_terms(b, y, x)
+            {
+                return Some(
+                    terms
+                        .into_iter()
+                        .map(|(o, c)| (o, Expr::mul((**a).clone(), c)))
+                        .collect(),
+                );
             }
-            if independent_of_y(b, y) {
-                if let Some(terms) = linear_terms(a, y, x) {
-                    return Some(
-                        terms
-                            .into_iter()
-                            .map(|(o, c)| (o, Expr::mul((**b).clone(), c)))
-                            .collect(),
-                    );
-                }
+            if independent_of_y(b, y)
+                && let Some(terms) = linear_terms(a, y, x)
+            {
+                return Some(
+                    terms
+                        .into_iter()
+                        .map(|(o, c)| (o, Expr::mul((**b).clone(), c)))
+                        .collect(),
+                );
             }
             None
         }
@@ -617,11 +618,7 @@ fn try_undetermined_coeffs(a: &Expr, b: &Expr, c: &Expr, q: &Expr, x: &str) -> O
                 }
             }
             let yp = expand(&yp);
-            return if crate::poly::ratsimp(&yp).is_ok() {
-                Some(yp)
-            } else {
-                Some(yp)
-            };
+            return Some(yp);
         }
     }
     match q {
@@ -657,13 +654,7 @@ fn try_undetermined_coeffs(a: &Expr, b: &Expr, c: &Expr, q: &Expr, x: &str) -> O
             ))
         }
         Expr::Exp(arg) => {
-            let r = extract_linear_x_coeff(arg, x).unwrap_or_else(|| {
-                if matches!(arg.as_ref(), Expr::Var(v) if v == x) {
-                    Expr::int(1)
-                } else {
-                    Expr::int(1)
-                }
-            });
+            let r = extract_linear_x_coeff(arg, x).unwrap_or(Expr::int(1));
             let denom = expand(&Expr::add(
                 Expr::add(
                     Expr::mul(a.clone(), Expr::pow(r.clone(), Expr::int(2))),

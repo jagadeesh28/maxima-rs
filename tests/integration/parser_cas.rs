@@ -87,6 +87,7 @@ fn test_parse_and_execute_ode2() {
     let mut env = HashMap::new();
     env.insert("x".to_string(), 0.3);
     env.insert("_C1".to_string(), 1.0);
+    env.insert("%c".to_string(), 1.0);
     let v = residual.eval(&env).expect("residual eval");
     assert!(v.abs() < 1e-9);
 }

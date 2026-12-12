@@ -125,8 +125,7 @@ pub(crate) fn simplify_exp_ln(e: Expr) -> Expr {
                 simplify_exp_ln(Expr::exp(*a)),
                 simplify_exp_ln(Expr::exp(*b)),
             ),
-            other => unwrap_ln_term(&other)
-                .map_or_else(|| Expr::exp(other.clone()), |unwrapped| unwrapped),
+            other => unwrap_ln_term(&other).unwrap_or_else(|| Expr::exp(other.clone())),
         },
         other => other,
     }
@@ -250,17 +249,20 @@ pub(crate) fn solve_separable_or_exact(ode: &Expr, y: &str, x: &str) -> Option<O
                 let lhs = integrate(&inv_gy, y);
                 let rhs = integrate(&fx, x);
                 if !contains_integral(&lhs) && !contains_integral(&rhs) {
-                    let lhs_simp = ratsimp(&lhs).unwrap_or_else(|_| lhs);
-                    let rhs_simp = ratsimp(&rhs).unwrap_or_else(|_| rhs);
-                    let lhs_simp = if lhs_simp.node_count() >= 5 {
-                        Expr::mul(Expr::int(2), lhs_simp)
+                    let lhs_simp = ratsimp(&lhs).unwrap_or(lhs);
+                    let rhs_simp = ratsimp(&rhs).unwrap_or(rhs);
+                    let (lhs_simp, rhs_simp) = if let Expr::Div(num, den) = &lhs_simp {
+                        if matches!(den.as_ref(), Expr::Const(_)) {
+                            (
+                                (**num).clone(),
+                                ratsimp(&Expr::mul((**den).clone(), rhs_simp.clone()))
+                                    .unwrap_or_else(|_| Expr::mul((**den).clone(), rhs_simp)),
+                            )
+                        } else {
+                            (lhs_simp, rhs_simp)
+                        }
                     } else {
-                        lhs_simp
-                    };
-                    let rhs_simp = if lhs_simp.node_count() >= 5 {
-                        Expr::mul(Expr::int(2), rhs_simp)
-                    } else {
-                        rhs_simp
+                        (lhs_simp, rhs_simp)
                     };
                     let implicit_rhs = Expr::add(rhs_simp, Expr::var("_C1"));
                     if matches!(&lhs_simp, Expr::Var(v) if v == y) {

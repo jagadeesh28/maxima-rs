@@ -5,16 +5,16 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 | Suite | Total Pairs | Passed | Failed | Unsupported | Supported Pass Rate |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | `rtest1.mac` | 208 | 19 | 1 | 188 | 95.0% |
-| `rtest_trig.mac` | 187 | 71 | 45 | 71 | 61.2% |
+| `rtest_trig.mac` | 187 | 76 | 43 | 68 | 63.9% |
 | `rtest_integrate.mac` | 887 | 118 | 241 | 528 | 32.9% |
 | `rtest_limit.mac` | 289 | 36 | 6 | 247 | 85.7% |
 | `rtest_taylor.mac` | 242 | 48 | 15 | 179 | 76.2% |
 | `rtest_carg.mac` | 55 | 45 | 0 | 10 | 100.0% |
-| `rtest_sign.mac` | 656 | 295 | 171 | 190 | 63.3% |
-| `rtest_laplace.mac` | 112 | 3 | 1 | 108 | 75.0% |
-| `rtestode.mac` | 109 | 32 | 22 | 55 | 59.3% |
+| `rtest_sign.mac` | 656 | 301 | 171 | 184 | 63.8% |
+| `rtest_laplace.mac` | 112 | 4 | 1 | 107 | 80.0% |
+| `rtestode.mac` | 109 | 53 | 15 | 41 | 77.9% |
 | `rtest_algsys.mac` | 75 | 10 | 0 | 65 | 100.0% |
-| **Total** | **2820** | **677** | **502** | **1641** | **57.4%** |
+| **Total** | **2820** | **710** | **493** | **1617** | **59.0%** |
 
 ---
 
@@ -26,10 +26,8 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #198: `block ([?errorsw : true], errcatch (log (0)))` — expected `[]`, got `[ln(0)]`
 
 ### `rtest_trig.mac`
-- **Top unsupported:** `expected_parse_error` (25), `fn:subst` (11), `parse_error` (10), `fn:atan2` (8), `fn:float_trig_test` (3), `fn:csch` (2), `fn:acoth` (1), `fn:acsch` (1), `fn:append` (1), `fn:bfloat_trig_test` (1)
+- **Top unsupported:** `expected_parse_error` (25), `parse_error` (10), `fn:atan2` (8), `fn:append` (6), `fn:float_trig_test` (3), `fn:subst` (3), `fn:csch` (2), `fn:acoth` (1), `fn:acsch` (1), `fn:bfloat_trig_test` (1)
 - **Sample mismatches:**
-  - Pair #7: `ok` — expected `true`, got `ok`
-  - Pair #11: `ok` — expected `true`, got `ok`
   - Pair #69: `tan(n*2*%pi)` — expected `0`, got `tan((n * (2 * %pi)))`
   - Pair #70: `tan(n*%pi)` — expected `0`, got `tan((n * %pi))`
   - Pair #75: `acot(0.0)` — expected `1.570796326794897`, got `atan((1 / 0))`
@@ -38,6 +36,8 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #89: `sin(%i*y1/2)` — expected `sqrt(1-cos(%i*y1))/sqrt(2)`, got `sin(((%i * y1) / 2))`
   - Pair #90: `sin(%i*y2/2)` — expected `-sqrt(1-cos(%i*y2))/sqrt(2)`, got `sin(((%i * y2) / 2))`
   - Pair #91: `sin((2*%pi+%i*y2)/2)` — expected `sqrt(1-cos(2*%pi+%i*y2))/sqrt(2)`, got `sin((((2 * %pi) + (%i * y2)) / 2))`
+  - Pair #92: `sin((2*%pi+%i*y1)/2)` — expected `-sqrt(1-cos(2*%pi+%i*y1))/sqrt(2)`, got `sin((((2 * %pi) + (%i * y1)) / 2))`
+  - Pair #94: `sin((x1+%i*yneg)/2)` — expected `sqrt(1-cos(x1+%i*yneg))/sqrt(2)`, got `sin(((x1 + (%i * yneg)) / 2))`
 
 ### `rtest_integrate.mac`
 - **Top unsupported:** `fn:integrate` (138), `fn:diffcheck` (123), `fn:expand` (120), `expected_parse_error` (83), `fn:multthru` (13), `fn:round` (13), `fn:risch` (11), `fn:niceindices` (10), `fn:freeof` (3), `fn:diff` (2)
@@ -54,7 +54,7 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #23: `integrate(z^(v-1)*a^(b*z),z)` — expected `-z^v*gamma_incomplete(v,-log(a)*b*z)/(-b*z*log(a))^v`, got `integrate(((z ^ (v - 1)) * (a ^ (b * z))), z)`
 
 ### `rtest_limit.mac`
-- **Top unsupported:** `cas_none:limit` (106), `fn:limit` (69), `expected_parse_error` (27), `fn:tlimit` (15), `fn:gruntz` (13), `fn:integrate` (4), `fn:newcontext` (3), `fn:remove` (2), `assume_contradiction` (1), `cas_none:sum` (1)
+- **Top unsupported:** `cas_none:limit` (107), `fn:limit` (69), `expected_parse_error` (27), `fn:tlimit` (15), `fn:gruntz` (13), `fn:integrate` (4), `fn:newcontext` (3), `fn:killcontext` (2), `assume_contradiction` (1), `cas_none:sum` (1)
 - **Sample mismatches:**
   - Pair #106: `limit(log(-1+x*%i), x, 0, plus)` — expected `%i*%pi`, got `ln((-1))`
   - Pair #107: `limit(log(-1+x*%i), x, 0, minus)` — expected `-%i*%pi`, got `ln((-1))`
@@ -81,7 +81,7 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 - **Top unsupported:** `expected_parse_error` (8), `fn:abs` (1), `fn:signum` (1)
 
 ### `rtest_sign.mac`
-- **Top unsupported:** `expected_parse_error` (78), `parse_error:Syntax { message: "Parsing Failure: ContextError { context: [], cause: None }", remaining: "" }` (21), `fn:map` (14), `unsupported:declare` (9), `fn:remove` (8), `fn:second` (8), `parse_error` (8), `unsupported_relation` (7), `parse_error:Syntax { message: "Parsing Error: ContextError { context: [], cause: None }", remaining: "\"foo\"" }` (6), `fn:facts` (5)
+- **Top unsupported:** `expected_parse_error` (78), `parse_error:Syntax { message: "Parsing Failure: ContextError { context: [], cause: None }", remaining: "" }` (21), `fn:map` (14), `unsupported:declare` (9), `fn:second` (8), `parse_error` (8), `unsupported_relation` (7), `parse_error:Syntax { message: "Parsing Error: ContextError { context: [], cause: None }", remaining: "\"foo\"" }` (6), `fn:facts` (5), `fn:killcontext` (5)
 - **Sample mismatches:**
   - Pair #58: `sign(x^(1/4))` — expected `pz`, got `pnz`
   - Pair #59: `sign(x^(1/4) + 1)` — expected `pos`, got `pnz`
@@ -95,23 +95,23 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #96: `sign(sqrt(2)/2 - 1/sqrt(2))` — expected `zero`, got `pnz`
 
 ### `rtest_laplace.mac`
-- **Top unsupported:** `fn:laplace` (57), `expected_parse_error` (26), `fn:mycompare` (12), `fn:makefact` (5), `fn:remove` (3), `fn:assuming` (2), `fn:map` (1), `fn:newcontext` (1), `parse_error:Syntax { message: "Parsing Failure: ContextError { context: [], cause: None }", remaining: "" }` (1)
+- **Top unsupported:** `fn:laplace` (57), `expected_parse_error` (26), `fn:mycompare` (12), `fn:makefact` (5), `fn:assuming` (2), `parse_error:Syntax { message: "Parsing Failure: ContextError { context: [], cause: None }", remaining: "" }` (2), `fn:killcontext` (1), `fn:map` (1), `fn:newcontext` (1)
 - **Sample mismatches:**
   - Pair #111: `contexts` — expected `[initial,global]`, got `contexts`
 
 ### `rtestode.mac`
-- **Top unsupported:** `cas_none:ode2` (13), `expected_parse_error` (12), `fn:ode2` (7), `fn:ratsimp` (5), `fn:atvalue` (4), `fn:remove` (4), `fn:ic2` (3), `unsupported_relation` (2), `fn:bc2` (1), `fn:ic1` (1)
+- **Top unsupported:** `expected_parse_error` (12), `cas_none:ode2` (10), `fn:ratsimp` (7), `fn:atvalue` (4), `fn:ic2` (2), `unsupported_relation` (2), `fn:integrate` (1), `fn:kappa` (1), `fn:remove` (1), `unsupported:declare` (1)
 - **Sample mismatches:**
-  - Pair #8: `method` — expected `variationofparameters`, got `linear`
-  - Pair #11: `ode2((3*x^2+4*x+2)=(2*y-1)*'diff(y,x), y, x)` — expected `y^2-y = x^3+2*x^2+2*x+%c`, got `y = (((-1) + sqrt((((((4 * (x ^ 3)) + (8 * (x ^ 2))) + ((...`
+  - Pair #11: `ode2((3*x^2+4*x+2)=(2*y-1)*'diff(y,x), y, x)` — expected `y^2-y = x^3+2*x^2+2*x+%c`, got `((1/2 * (y ^ 2)) + (-1/2 * y)) = ((((1/2 * (x ^ 3)) + (x ...`
   - Pair #14: `method` — expected `exact`, got `separable`
   - Pair #16: `method` — expected `exact`, got `separable`
   - Pair #17: `intfactor` — expected `exp(2*y)/y`, got `intfactor`
-  - Pair #19: `method` — expected `exact`, got `separable`
-  - Pair #32: `method` — expected `euler`, got `exact`
-  - Pair #34: `method` — expected `bessel`, got `exact`
-  - Pair #39: `ode2( x^2*'diff(y,x,2)+x*'diff(y,x)+(x^2-1/9)*y=0, y, x)` — expected `y=bessel_j(-1/3,x)*%k2+bessel_j(1/3,x)*%k1`, got `y = ((%k1 * bessel_j(sqrt((1 / 9)), x)) + (%k2 * bessel_j...`
-  - Pair #40: `method` — expected `bessel`, got `exact`
+  - Pair #37: `ode2( (x-1)^2*'diff(y,x,2)+(x-1)*'diff(y,x)+((x-1)^2-4)*y...` — expected `y=%k1*bessel_j(2,x-1)+%k2*bessel_y(2,x-1)`, got `y = ((%k1 * bessel_j(2, (x + (-1)))) + (%k2 * bessel_y(2,...`
+  - Pair #39: `ode2( x^2*'diff(y,x,2)+x*'diff(y,x)+(x^2-1/9)*y=0, y, x)` — expected `y=bessel_j(-1/3,x)*%k2+bessel_j(1/3,x)*%k1`, got `y = ((%k1 * bessel_j(1/3, x)) + (%k2 * bessel_j((-1/3), x)))`
+  - Pair #48: `method` — expected `variationofparameters`, got `bessel`
+  - Pair #49: `yp` — expected `exp(x)/4`, got `yp`
+  - Pair #51: `method` — expected `freeofy`, got `bessel`
+  - Pair #53: `method` — expected `freeofx`, got `bessel`
 
 ### `rtest_algsys.mac`
 - **Top unsupported:** `fn:algsys` (56), `fn:ratsimp` (4), `fn:float` (2), `cas_none:float` (1), `fn:freeof` (1), `fn:map` (1)

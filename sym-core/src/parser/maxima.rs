@@ -1470,14 +1470,13 @@ mod cas_commands {
                 }
             }
             CasCommand::Ode2(e, y, x) => crate::solve::ode2(e, y, x).map(|s| {
-                let solution = if s.constants.len() == 1 {
+                if s.constants.len() == 1 {
                     crate::maxima_ops::subst_expr(&Expr::var("%c"), "_C1", &s.solution)
                 } else {
                     let with_k1 =
                         crate::maxima_ops::subst_expr(&Expr::var("%k1"), "_C1", &s.solution);
                     crate::maxima_ops::subst_expr(&Expr::var("%k2"), "_C2", &with_k1)
-                };
-                solution
+                }
             }),
             CasCommand::Integrate(e, v) => Some(crate::integrate::integrate(e, v)),
             CasCommand::Defint(e, v, a, b) => match defint(e, v, a, b) {

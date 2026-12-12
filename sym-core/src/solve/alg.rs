@@ -93,24 +93,19 @@ pub(crate) fn solve_polynomial_classified(
                 cur = Poly::constant(BigRational::one(), cur.ctx.clone());
             }
         }
-        4 => {
+        4 if coeff(&cur, 3).is_zero() && coeff(&cur, 1).is_zero() => {
             // Biquadratic: a*x^4 + b*x^2 + c = 0
-            if coeff(&cur, 3).is_zero() && coeff(&cur, 1).is_zero() {
-                let a = coeff(&cur, 4);
-                let b = coeff(&cur, 2);
-                let c = coeff(&cur, 0);
-                let u_roots = quadratic_expr_roots(
-                    &Expr::constant(a),
-                    &Expr::constant(b),
-                    &Expr::constant(c),
-                );
-                for u in u_roots {
-                    let sq = Expr::sqrt(u);
-                    roots.push(sq.clone());
-                    roots.push(Expr::neg(sq));
-                }
-                cur = Poly::constant(BigRational::one(), cur.ctx.clone());
+            let a = coeff(&cur, 4);
+            let b = coeff(&cur, 2);
+            let c = coeff(&cur, 0);
+            let u_roots =
+                quadratic_expr_roots(&Expr::constant(a), &Expr::constant(b), &Expr::constant(c));
+            for u in u_roots {
+                let sq = Expr::sqrt(u);
+                roots.push(sq.clone());
+                roots.push(Expr::neg(sq));
             }
+            cur = Poly::constant(BigRational::one(), cur.ctx.clone());
         }
         _ => {}
     }
@@ -279,6 +274,7 @@ fn cubic_cardano_roots(p: &Poly) -> Vec<Expr> {
 /// Solve a system of linear equations `eqs[i] = 0` in variables `vars`.
 ///
 /// Uses fraction-free Gaussian elimination over symbolic expressions (`ratsimp`).
+#[allow(clippy::needless_range_loop)]
 pub fn linsolve(eqs: &[Expr], vars: &[&str]) -> Option<Vec<Expr>> {
     let m = eqs.len();
     let n = vars.len();

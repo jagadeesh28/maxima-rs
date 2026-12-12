@@ -477,12 +477,11 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     if actual == expected {
         return true;
     }
-    if let (Expr::Add(a1, a2), Expr::Add(e1, e2)) = (actual, expected) {
-        if (exprs_equivalent(a1, e1) && exprs_equivalent(a2, e2))
-            || (exprs_equivalent(a1, e2) && exprs_equivalent(a2, e1))
-        {
-            return true;
-        }
+    if let (Expr::Add(a1, a2), Expr::Add(e1, e2)) = (actual, expected)
+        && ((exprs_equivalent(a1, e1) && exprs_equivalent(a2, e2))
+            || (exprs_equivalent(a1, e2) && exprs_equivalent(a2, e1)))
+    {
+        return true;
     }
     let diff = Expr::sub(actual.clone(), expected.clone());
     if let Ok(rat) = ratsimp(&diff)
@@ -1066,7 +1065,7 @@ impl MacSession {
         // declare(vars1, prop1, vars2, prop2, ...)
         if let Some(inner) = strip_call(t, "declare") {
             let args = split_top_level_char(inner, ',');
-            if args.len() >= 2 && args.len() % 2 == 0 {
+            if args.len() >= 2 && args.len().is_multiple_of(2) {
                 for pair in args.chunks_exact(2) {
                     let prop = match pair[1].trim() {
                         "real" => PropertyKind::Real,
@@ -1166,30 +1165,30 @@ impl MacSession {
                 other => Ok(other),
             };
         }
-        if let Some(inner) = strip_call(t, "realpart") {
-            if let Ok(MacValue::Expr(e)) = self.eval_statement(inner) {
-                return Ok(MacValue::Expr(sym_core::complex::rectform(&e).0));
-            }
+        if let Some(inner) = strip_call(t, "realpart")
+            && let Ok(MacValue::Expr(e)) = self.eval_statement(inner)
+        {
+            return Ok(MacValue::Expr(sym_core::complex::rectform(&e).0));
         }
-        if let Some(inner) = strip_call(t, "imagpart") {
-            if let Ok(MacValue::Expr(e)) = self.eval_statement(inner) {
-                return Ok(MacValue::Expr(sym_core::complex::rectform(&e).1));
-            }
+        if let Some(inner) = strip_call(t, "imagpart")
+            && let Ok(MacValue::Expr(e)) = self.eval_statement(inner)
+        {
+            return Ok(MacValue::Expr(sym_core::complex::rectform(&e).1));
         }
-        if let Some(inner) = strip_call(t, "conjugate") {
-            if let Ok(MacValue::Expr(e)) = self.eval_statement(inner) {
-                return Ok(MacValue::Expr(sym_core::complex::conjugate(&e)));
-            }
+        if let Some(inner) = strip_call(t, "conjugate")
+            && let Ok(MacValue::Expr(e)) = self.eval_statement(inner)
+        {
+            return Ok(MacValue::Expr(sym_core::complex::conjugate(&e)));
         }
-        if let Some(inner) = strip_call(t, "cabs") {
-            if let Ok(MacValue::Expr(e)) = self.eval_statement(inner) {
-                return Ok(MacValue::Expr(sym_core::complex::cabs(&e)));
-            }
+        if let Some(inner) = strip_call(t, "cabs")
+            && let Ok(MacValue::Expr(e)) = self.eval_statement(inner)
+        {
+            return Ok(MacValue::Expr(sym_core::complex::cabs(&e)));
         }
-        if let Some(inner) = strip_call(t, "rectform") {
-            if let Ok(MacValue::Expr(e)) = self.eval_statement(inner) {
-                return Ok(MacValue::Expr(sym_core::complex::rectform_expr(&e)));
-            }
+        if let Some(inner) = strip_call(t, "rectform")
+            && let Ok(MacValue::Expr(e)) = self.eval_statement(inner)
+        {
+            return Ok(MacValue::Expr(sym_core::complex::rectform_expr(&e)));
         }
 
         // List literal: [e1, e2, ...]
@@ -1317,6 +1316,14 @@ impl MacSession {
                 Some(index) => MacValue::Expr(index.clone()),
                 None => MacValue::Symbol("odeindex".to_string()),
             });
+        }
+
+        // Return bound session variables (including MacValue::Eq such as `soln` and `mbde`)
+        if is_valid_ident(t)
+            && !matches!(t, "method" | "intfactor" | "yp" | "odeindex")
+            && let Some(bound) = self.bindings.get(t)
+        {
+            return Ok(bound.clone());
         }
 
         if let Some(inner) = strip_call(t, "ic1") {
@@ -1462,48 +1469,48 @@ impl MacSession {
         // CAS command dispatch
         if let Ok(cmd) = parse_maxima_cas(t) {
             if let Some(res) = execute_cas(&cmd) {
-                if matches!(&cmd, sym_core::parser::maxima::CasCommand::Ode2(_, _, _)) {
-                    if let sym_core::parser::maxima::CasCommand::Ode2(ode, y, x) = &cmd {
-                        let mut ode_for_solver = ode.clone();
-                        for fact in self.assumptions.facts() {
-                            if let Fact::Rel(lhs, Comparison::Equal, rhs) = fact
-                                && rhs.is_zero()
-                                && let Expr::Var(name) = lhs
-                            {
-                                ode_for_solver = subst_expr(&Expr::int(0), name, &ode_for_solver);
-                            }
+                if matches!(&cmd, sym_core::parser::maxima::CasCommand::Ode2(_, _, _))
+                    && let sym_core::parser::maxima::CasCommand::Ode2(ode, y, x) = &cmd
+                {
+                    let mut ode_for_solver = ode.clone();
+                    for fact in self.assumptions.facts() {
+                        if let Fact::Rel(lhs, Comparison::Equal, rhs) = fact
+                            && rhs.is_zero()
+                            && let Expr::Var(name) = lhs
+                        {
+                            ode_for_solver = subst_expr(&Expr::int(0), name, &ode_for_solver);
                         }
-                        if let Some(sol) = sym_core::solve::ode2_with_assumptions(
-                            &ode_for_solver,
-                            y,
-                            x,
-                            Some(&self.assumptions),
-                        ) {
-                            self.ode_method = Some(sol.method.to_string());
-                            self.ode_intfactor = sol.intfactor.clone();
-                            self.ode_yp = sol.yp.clone();
-                            self.ode_index = sol.odeindex.clone();
+                    }
+                    if let Some(sol) = sym_core::solve::ode2_with_assumptions(
+                        &ode_for_solver,
+                        y,
+                        x,
+                        Some(&self.assumptions),
+                    ) {
+                        self.ode_method = Some(sol.method.to_string());
+                        self.ode_intfactor = sol.intfactor.clone();
+                        self.ode_yp = sol.yp.clone();
+                        self.ode_index = sol.odeindex.clone();
 
-                            let solution = if sol.constants.len() == 1 {
-                                subst_expr(&Expr::var("%c"), "_C1", &sol.solution)
+                        let solution = if sol.constants.len() == 1 {
+                            subst_expr(&Expr::var("%c"), "_C1", &sol.solution)
+                        } else {
+                            let k1 = subst_expr(&Expr::var("%k1"), "_C1", &sol.solution);
+                            subst_expr(&Expr::var("%k2"), "_C2", &k1)
+                        };
+                        if let Some(rhs) = sol.rhs {
+                            let rhs = if sol.constants.len() == 1 {
+                                subst_expr(&Expr::var("%c"), "_C1", &rhs)
                             } else {
-                                let k1 = subst_expr(&Expr::var("%k1"), "_C1", &sol.solution);
+                                let k1 = subst_expr(&Expr::var("%k1"), "_C1", &rhs);
                                 subst_expr(&Expr::var("%k2"), "_C2", &k1)
                             };
-                            if let Some(rhs) = sol.rhs {
-                                let rhs = if sol.constants.len() == 1 {
-                                    subst_expr(&Expr::var("%c"), "_C1", &rhs)
-                                } else {
-                                    let k1 = subst_expr(&Expr::var("%k1"), "_C1", &rhs);
-                                    subst_expr(&Expr::var("%k2"), "_C2", &k1)
-                                };
-                                return Ok(MacValue::Eq(solution, rhs));
-                            }
-                            return Ok(MacValue::Eq(Expr::var(y), solution));
+                            return Ok(MacValue::Eq(solution, rhs));
                         }
-                        let _ = res;
-                        return Err("cas_none:ode2".to_string());
+                        return Ok(MacValue::Eq(Expr::var(y), solution));
                     }
+                    let _ = res;
+                    return Err("cas_none:ode2".to_string());
                 }
                 return Ok(MacValue::Expr(res));
             }

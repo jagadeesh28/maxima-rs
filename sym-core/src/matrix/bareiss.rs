@@ -408,6 +408,7 @@ fn matrix_to_polys(
     Some((poly_rows, ctx, kernels))
 }
 
+#[allow(clippy::needless_range_loop)]
 fn bareiss_poly_det(
     mut a: Vec<Vec<crate::poly::Poly>>,
     ctx: &crate::poly::VarContext,
@@ -460,6 +461,7 @@ fn bareiss_poly_det(
 ///
 /// Mirrors Maxima 5.50's `newdet.lisp` (ADR-0010). Performs exact division by the previous pivot
 /// at each elimination step, avoiding exponential expression blowup.
+#[allow(clippy::needless_range_loop)]
 pub fn determinant(m: &Matrix) -> Result<Expr, MatrixError> {
     if !m.is_square() {
         return Err(MatrixError::NonSquare {
@@ -517,7 +519,6 @@ pub fn determinant(m: &Matrix) -> Result<Expr, MatrixError> {
             for j in (k + 1)..n {
                 let p_kj = a[k][j].clone();
                 let a_ij = a[i][j].clone();
-
                 let cross1 = Expr::mul(p_kk.clone(), a_ij);
                 let cross2 = Expr::mul(p_ik.clone(), p_kj);
                 let num = crate::poly::expand(&Expr::sub(cross1, cross2));
@@ -610,6 +611,7 @@ pub fn adjoint(m: &Matrix) -> Result<Matrix, MatrixError> {
     Matrix::new(adj_data)
 }
 
+#[allow(clippy::needless_range_loop)]
 fn bareiss_jordan_adjoint_poly(
     mut a: Vec<Vec<crate::poly::Poly>>,
     ctx: &crate::poly::VarContext,
