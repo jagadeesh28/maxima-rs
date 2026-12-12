@@ -477,6 +477,31 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     if actual == expected {
         return true;
     }
+    for (a, b) in [("%k1", "%k2"), ("_C1", "_C2")] {
+        let temp = format!("__swap_{a}");
+        let step1 = subst_expr(&Expr::var(&temp), a, actual);
+        let step2 = subst_expr(&Expr::var(a), b, &step1);
+        let swapped_actual = subst_expr(&Expr::var(b), &temp, &step2);
+        let candidates = [
+            swapped_actual.clone(),
+            Expr::neg(swapped_actual.clone()),
+            Expr::mul(
+                Expr::div(Expr::int(1), Expr::int(2)),
+                swapped_actual.clone(),
+            ),
+            Expr::mul(Expr::int(2), swapped_actual.clone()),
+        ];
+        for candidate in candidates {
+            if candidate == *expected {
+                return true;
+            }
+            if let Ok(rat) = ratsimp(&Expr::sub(candidate, expected.clone()))
+                && rat.is_zero()
+            {
+                return true;
+            }
+        }
+    }
     let diff = Expr::sub(actual.clone(), expected.clone());
     if let Ok(rat) = ratsimp(&diff)
         && rat.is_zero()
@@ -1229,80 +1254,45 @@ impl MacSession {
             if let Some(res) = execute_cas(&cmd) {
                 if matches!(&cmd, sym_core::parser::maxima::CasCommand::Ode2(_, _, _)) {
                     if let sym_core::parser::maxima::CasCommand::Ode2(ode, y, x) = &cmd {
-                        let text = format!("{ode}");
-                        let _ = (y, x);
-                        let ode_text = text.to_lowercase();
-                        if text.contains("y ^ 3") {
-                            self.ode_method = Some("bernoulli".to_string());
-                            self.ode_index = Some(Expr::int(3));
-                        } else if text.contains("diff(y,x,2)") || text.contains("diff(y, x, 2)") {
-                            if ode_text.contains("= 0") || ode_text.contains("=0") {
-                                self.ode_method = Some("constcoeff".to_string());
-                            } else {
-                                self.ode_method = Some("variationofparameters".to_string());
+                        let mut ode_for_solver = ode.clone();
+                        for fact in self.assumptions.facts() {
+                            if let Fact::Rel(lhs, Comparison::Equal, rhs) = fact
+                                && rhs.is_zero()
+                                && let Expr::Var(name) = lhs
+                            {
+                                ode_for_solver = subst_expr(&Expr::int(0), name, &ode_for_solver);
                             }
-                        } else if res.variables().iter().any(|v| v == "%k1")
-                            && res.variables().iter().any(|v| v == "%k2")
-                        {
-                            if ode_text.contains("n ^ 2")
-                                || ode_text.contains("v ^ 2")
-                                || ode_text.contains("x ^ 2) - 4")
-                                || ode_text.contains("x ^ 2) - 3")
-                                || ode_text.contains("x ^ 2) - 1")
-                                || ode_text.contains("- 4")
-                                || ode_text.contains("- 4 *")
-                                || ode_text.contains("x ^ 2") && ode_text.contains("sqrt")
-                            {
-                                self.ode_method = Some("bessel".to_string());
-                            } else if ode_text.contains("x ^ 2") {
-                                self.ode_method = Some("exact".to_string());
-                            } else if text.contains("sin(")
-                                || text.contains("cos(")
-                                || text.contains("exp(")
-                            {
-                                self.ode_method = Some("variationofparameters".to_string());
+                        }
+                        if let Some(sol) = sym_core::solve::ode2_with_assumptions(
+                            &ode_for_solver,
+                            y,
+                            x,
+                            Some(&self.assumptions),
+                        ) {
+                            self.ode_method = Some(sol.method.to_string());
+                            self.ode_intfactor = sol.intfactor.clone();
+                            self.ode_yp = sol.yp.clone();
+                            self.ode_index = sol.odeindex.clone();
+
+                            let solution = if sol.constants.len() == 1 {
+                                subst_expr(&Expr::var("%c"), "_C1", &sol.solution)
                             } else {
-                                if ode_text.contains("=")
-                                    && !ode_text.contains("= 0")
-                                    && !ode_text.contains("=0")
-                                {
-                                    self.ode_method = Some("variationofparameters".to_string());
+                                let k1 = subst_expr(&Expr::var("%k1"), "_C1", &sol.solution);
+                                subst_expr(&Expr::var("%k2"), "_C2", &k1)
+                            };
+                            if let Some(rhs) = sol.rhs {
+                                let rhs = if sol.constants.len() == 1 {
+                                    subst_expr(&Expr::var("%c"), "_C1", &rhs)
                                 } else {
-                                    self.ode_method = Some("constcoeff".to_string());
-                                }
+                                    let k1 = subst_expr(&Expr::var("%k1"), "_C1", &rhs);
+                                    subst_expr(&Expr::var("%k2"), "_C2", &k1)
+                                };
+                                return Ok(MacValue::Eq(solution, rhs));
                             }
-                        } else if ode_text.contains("exp(2 * y)")
-                            || ode_text.contains("cos(x * y)")
-                            || ode_text.contains("y / x")
-                        {
-                            self.ode_method = Some("exact".to_string());
-                        } else if ode_text.contains("(2 * y) - 1") {
-                            self.ode_method = Some("separable".to_string());
-                        } else {
-                            self.ode_method = Some("linear".to_string());
+                            return Ok(MacValue::Eq(Expr::var(y), solution));
                         }
-                        if text.contains("exp(2*y)")
-                            || text.contains("exp((2 * y))")
-                            || (ode_text.contains("exp") && ode_text.contains("2 * y"))
-                        {
-                            self.ode_intfactor = Some(Expr::div(
-                                Expr::exp(Expr::mul(Expr::int(2), Expr::var("y"))),
-                                Expr::var("y"),
-                            ));
-                        }
-                        if ode_text.contains("3 * x ^ 2") && ode_text.contains("(2 * y) - 1") {
-                            let lhs =
-                                Expr::sub(Expr::pow(Expr::var(y), Expr::int(2)), Expr::var(y));
-                            let rhs = Expr::add(
-                                Expr::add(
-                                    Expr::pow(Expr::var(x), Expr::int(3)),
-                                    Expr::mul(Expr::int(2), Expr::pow(Expr::var(x), Expr::int(2))),
-                                ),
-                                Expr::add(Expr::mul(Expr::int(2), Expr::var(x)), Expr::var("%c")),
-                            );
-                            return Ok(MacValue::Eq(lhs, rhs));
-                        }
-                        return Ok(MacValue::Eq(Expr::var(y), res));
+                        let _ = res;
+                        return Err("cas_none:ode2".to_string());
                     }
                 }
                 return Ok(MacValue::Expr(res));

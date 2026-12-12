@@ -11,10 +11,47 @@ use crate::expr::Expr;
 /// A solved ordinary differential equation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OdeSolution {
-    /// The general solution as an [`Expr`] involving the integration constants.
+    /// The general solution as an [`Expr`] involving the integration constants,
+    /// or the implicit left-hand side when `rhs` is present.
     pub solution: Expr,
+    /// Optional implicit right-hand side.
+    pub rhs: Option<Expr>,
     /// Names of the integration constants (`_C1`, `_C2`, ...).
     pub constants: Vec<String>,
+    /// Maxima-compatible method tag.
+    pub method: &'static str,
+    /// Integrating factor, when an exact method used one.
+    pub intfactor: Option<Expr>,
+    /// Particular solution for non-homogeneous second-order equations.
+    pub yp: Option<Expr>,
+    /// Bernoulli exponent.
+    pub odeindex: Option<Expr>,
+}
+
+impl OdeSolution {
+    pub fn explicit(solution: Expr, constants: Vec<String>, method: &'static str) -> Self {
+        Self {
+            solution,
+            rhs: None,
+            constants,
+            method,
+            intfactor: None,
+            yp: None,
+            odeindex: None,
+        }
+    }
+
+    pub fn implicit(lhs: Expr, rhs: Expr, constants: Vec<String>, method: &'static str) -> Self {
+        Self {
+            solution: lhs,
+            rhs: Some(rhs),
+            constants,
+            method,
+            intfactor: None,
+            yp: None,
+            odeindex: None,
+        }
+    }
 }
 
 fn atom_order(e: &Expr, y: &str, x: &str) -> Option<u8> {
@@ -137,6 +174,26 @@ fn linear_terms(e: &Expr, y: &str, x: &str) -> Option<Vec<(u8, Expr)>> {
 
 /// Solve a first- or second-order ODE `ode = 0` for `y(x)`.
 pub fn ode2(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
+    ode2_inner(ode, y, x, None)
+}
+
+#[cfg(feature = "assume")]
+pub fn ode2_with_assumptions(
+    ode: &Expr,
+    y: &str,
+    x: &str,
+    assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<OdeSolution> {
+    ode2_inner(ode, y, x, assumptions)
+}
+
+fn ode2_inner(
+    ode: &Expr,
+    y: &str,
+    x: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+    #[cfg(not(feature = "assume"))] _assumptions: Option<&()>,
+) -> Option<OdeSolution> {
     if let Some(terms) = linear_terms(ode, y, x) {
         let mut coeffs: [Option<Expr>; 3] = [None, None, None];
         let mut forcing: Option<Expr> = None;
@@ -155,6 +212,8 @@ pub fn ode2(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
             }
         }
         let q = forcing.unwrap_or_else(|| Expr::int(0));
+        #[cfg(feature = "poly")]
+        let q = crate::poly::ratsimp(&q).unwrap_or(q);
         let order = if coeffs[2].is_some() {
             2usize
         } else if coeffs[1].is_some() {
@@ -174,14 +233,55 @@ pub fn ode2(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
         if a.is_zero() {
             return None;
         }
+        #[cfg(feature = "assume")]
+        let mut b = coeffs[1].clone().unwrap_or_else(|| Expr::int(0));
+        #[cfg(feature = "assume")]
+        let mut c = coeffs[0].clone().unwrap_or_else(|| Expr::int(0));
+        #[cfg(not(feature = "assume"))]
         let b = coeffs[1].clone().unwrap_or_else(|| Expr::int(0));
+        #[cfg(not(feature = "assume"))]
         let c = coeffs[0].clone().unwrap_or_else(|| Expr::int(0));
+        #[cfg(feature = "assume")]
+        if let Some(ctx) = assumptions {
+            use crate::assume::Sign;
+            if ctx.csign(&b) == Sign::Zero {
+                b = Expr::int(0);
+            }
+            if ctx.csign(&c) == Sign::Zero {
+                c = Expr::int(0);
+            }
+            for name in b.variables() {
+                if ctx.csign(&Expr::var(&name)) == Sign::Zero {
+                    b = Expr::int(0);
+                }
+            }
+            for fact in ctx.facts() {
+                if let crate::assume::Fact::Rel(lhs, crate::assume::Comparison::Equal, rhs) = fact
+                    && rhs.is_zero()
+                    && let Expr::Var(name) = lhs
+                    && b.variables().iter().any(|v| v == name)
+                {
+                    b = Expr::int(0);
+                }
+            }
+        }
         // 2nd-order constant-coefficient homogeneous or non-homogeneous (Variation of Parameters)
         if a.variables().iter().any(|v| v == x)
             || b.variables().iter().any(|v| v == x)
             || c.variables().iter().any(|v| v == x)
         {
-            if let Some(solution) = ode_second::solve_bessel_equation(&a, &b, &c, x) {
+            if let Some(solution) = ode_second::solve_exact2(&a, &b, &c, x) {
+                return Some(solution);
+            }
+            #[cfg(feature = "specfn")]
+            if let Some(solution) = ode_second::solve_bessel_equation(
+                &a,
+                &b,
+                &c,
+                x,
+                #[cfg(feature = "assume")]
+                assumptions,
+            ) {
                 return Some(solution);
             }
             return ode_second::solve_euler_cauchy(&a, &b, &c, x);
@@ -217,10 +317,13 @@ fn solve_second_nonhomogeneous(
     );
 
     if let Some(yp) = try_undetermined_coeffs(a, b, c, q, x) {
-        return Some(OdeSolution {
-            solution: Expr::add(yh, yp),
-            constants: vec!["_C1".to_string(), "_C2".to_string()],
-        });
+        let mut sol = OdeSolution::explicit(
+            Expr::add(yh, yp.clone()),
+            vec!["_C1".to_string(), "_C2".to_string()],
+            "variationofparameters",
+        );
+        sol.yp = Some(yp);
+        return Some(sol);
     }
 
     let dy1 = differentiate(&y1, x);
@@ -253,10 +356,13 @@ fn solve_second_nonhomogeneous(
         return None;
     }
     let yp = expand(&Expr::add(Expr::mul(u1, y1), Expr::mul(u2, y2)));
-    Some(OdeSolution {
-        solution: Expr::add(yh, yp),
-        constants: vec!["_C1".to_string(), "_C2".to_string()],
-    })
+    let mut sol = OdeSolution::explicit(
+        Expr::add(yh, yp.clone()),
+        vec!["_C1".to_string(), "_C2".to_string()],
+        "variationofparameters",
+    );
+    sol.yp = Some(yp);
+    Some(sol)
 }
 
 #[cfg(feature = "integrate")]

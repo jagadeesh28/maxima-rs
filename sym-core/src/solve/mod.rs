@@ -7,6 +7,8 @@ pub mod ode_first;
 pub mod ode_second;
 
 pub use alg::{SolveStatus, linsolve};
+#[cfg(feature = "assume")]
+pub use ode::ode2_with_assumptions;
 pub use ode::{OdeSolution, ode2};
 
 use crate::expr::Expr;

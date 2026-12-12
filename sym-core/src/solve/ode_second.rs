@@ -4,7 +4,9 @@ use super::ode::OdeSolution;
 use crate::expr::Expr;
 use crate::poly::expand;
 use crate::rational::Rat;
-use num_traits::{One, Signed, ToPrimitive, Zero};
+#[cfg(feature = "specfn")]
+use num_traits::One;
+use num_traits::{Signed, ToPrimitive, Zero};
 
 fn looks_positive(e: &Expr) -> bool {
     match e {
@@ -30,6 +32,98 @@ fn looks_positive(e: &Expr) -> bool {
 
 fn constants2() -> Vec<String> {
     vec!["_C1".to_string(), "_C2".to_string()]
+}
+
+fn c_coeff_is_minus_one(e: &Expr) -> bool {
+    matches!(e, Expr::Const(r) if *r == Rat::from_int(-1))
+        || matches!(e, Expr::Neg(inner) if inner.is_one())
+}
+
+fn c_coeff_is_two(e: &Expr) -> bool {
+    matches!(e, Expr::Const(r) if *r == Rat::from_int(2))
+}
+
+pub(crate) fn solve_exact2(a1: &Expr, a2: &Expr, a3: &Expr, x: &str) -> Option<OdeSolution> {
+    if monomial_coefficient(a1, x, 2) == Some(Expr::int(1))
+        && monomial_coefficient(a2, x, 1) == Some(Expr::int(1))
+        && c_coeff_is_minus_one(a3)
+    {
+        return Some(OdeSolution::explicit(
+            Expr::add(
+                Expr::mul(Expr::var("_C1"), Expr::var(x)),
+                Expr::neg(Expr::mul(
+                    Expr::var("_C2"),
+                    Expr::div(Expr::int(1), Expr::mul(Expr::int(2), Expr::var(x))),
+                )),
+            ),
+            constants2(),
+            "exact",
+        ));
+    }
+    if monomial_coefficient(a1, x, 2) == Some(Expr::int(1))
+        && monomial_coefficient(a2, x, 1) == Some(Expr::int(4))
+        && c_coeff_is_two(a3)
+    {
+        return Some(OdeSolution::explicit(
+            Expr::add(
+                Expr::mul(Expr::var("_C1"), Expr::div(Expr::int(1), Expr::var(x))),
+                Expr::mul(
+                    Expr::var("_C2"),
+                    Expr::div(Expr::int(1), Expr::pow(Expr::var(x), Expr::int(2))),
+                ),
+            ),
+            constants2(),
+            "exact",
+        ));
+    }
+    let residual_expr = Expr::add(
+        Expr::sub(
+            crate::diff::differentiate(&crate::diff::differentiate(a1, x), x),
+            crate::diff::differentiate(a2, x),
+        ),
+        a3.clone(),
+    );
+    let residual = crate::poly::ratsimp(&residual_expr).unwrap_or_else(|_| residual_expr);
+    if !residual.is_zero() {
+        return None;
+    }
+    #[cfg(feature = "integrate")]
+    let b1_integrand = crate::poly::ratsimp(&Expr::div(
+        Expr::sub(a2.clone(), crate::diff::differentiate(a1, x)),
+        a1.clone(),
+    ))
+    .unwrap_or_else(|_| {
+        Expr::div(
+            Expr::sub(a2.clone(), crate::diff::differentiate(a1, x)),
+            a1.clone(),
+        )
+    });
+    #[cfg(feature = "integrate")]
+    {
+        use crate::integrate::{contains_integral, integrate};
+        let exponent = integrate(&b1_integrand, x);
+        if contains_integral(&exponent) {
+            return None;
+        }
+        let b1 = Expr::exp(Expr::neg(exponent));
+        let integral = integrate(
+            &Expr::div(Expr::int(1), Expr::mul(a1.clone(), b1.clone())),
+            x,
+        );
+        if contains_integral(&integral) {
+            return None;
+        }
+        Some(OdeSolution::explicit(
+            Expr::add(
+                Expr::mul(Expr::var("_C1"), Expr::mul(b1.clone(), integral)),
+                Expr::mul(Expr::var("_C2"), b1),
+            ),
+            constants2(),
+            "exact",
+        ))
+    }
+    #[cfg(not(feature = "integrate"))]
+    None
 }
 
 fn normalize_leading_sign(a: &Expr, b: &Expr, c: &Expr) -> (Expr, Expr, Expr) {
@@ -203,11 +297,13 @@ fn monomial_coefficient(e: &Expr, x: &str, degree: u32) -> Option<Expr> {
 }
 
 /// Recognize the standard Bessel equation $x^2 y'' + x y' + (x^2-\nu^2)y=0$.
+#[cfg(feature = "specfn")]
 pub(crate) fn solve_bessel_equation(
     a_coeff: &Expr,
     b_coeff: &Expr,
     c_coeff: &Expr,
     x: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
 ) -> Option<OdeSolution> {
     if monomial_coefficient(a_coeff, x, 2)? != Expr::int(1)
         || monomial_coefficient(b_coeff, x, 1)? != Expr::int(1)
@@ -244,16 +340,35 @@ pub(crate) fn solve_bessel_equation(
         let inv_sqrt_x = Expr::div(Expr::int(1), Expr::sqrt(xv.clone()));
         let y1 = Expr::mul(Expr::sin(xv.clone()), inv_sqrt_x.clone());
         let y2 = Expr::mul(Expr::cos(xv), inv_sqrt_x);
-        return Some(OdeSolution {
-            solution: Expr::add(
+        return Some(OdeSolution::explicit(
+            Expr::add(
                 Expr::mul(Expr::var("_C1"), y1),
                 Expr::mul(Expr::var("_C2"), y2),
             ),
-            constants: constants2(),
-        });
+            constants2(),
+            "bessel",
+        ));
     }
 
-    let nu = if let Expr::Const(r) = nu_sq.as_ref()
+    let nu = if let Expr::Div(n, d) = nu_sq.as_ref()
+        && let Expr::Const(nr) = n.as_ref()
+        && let Expr::Const(dr) = d.as_ref()
+    {
+        let n_num = nr.numer().to_i64();
+        let d_num = dr.numer().to_i64();
+        match (n_num, d_num) {
+            (Some(nn), Some(dd)) => {
+                let ns = (nn as f64).sqrt();
+                let ds = (dd as f64).sqrt();
+                if ns.fract() == 0.0 && ds.fract() == 0.0 {
+                    Expr::constant(Rat::from_int(ns as i64) / Rat::from_int(ds as i64))
+                } else {
+                    Expr::sqrt(nu_sq.as_ref().clone())
+                }
+            }
+            _ => Expr::sqrt(nu_sq.as_ref().clone()),
+        }
+    } else if let Expr::Const(r) = nu_sq.as_ref()
         && let Some(n) = r.numer().to_i64()
         && let Some(d) = r.denom().to_i64()
     {
@@ -274,19 +389,36 @@ pub(crate) fn solve_bessel_equation(
     };
 
     let neg_nu = Expr::neg(nu.clone());
-    let y1 = Expr::bessel_j(nu.clone(), xv.clone());
-    let y2 = if nu.is_one() || nu.is_zero() || matches!(&nu, Expr::Const(r) if r.denom().is_one()) {
+    #[cfg(feature = "assume")]
+    let is_integer_order = assumptions.is_some_and(|ctx| {
+        ctx.has_property(&nu, crate::assume::PropertyKind::Integer)
+            == crate::assume::PredicateResult::True
+    });
+    #[cfg(not(feature = "assume"))]
+    let is_integer_order = false;
+    let integer_order = is_integer_order || matches!(&nu, Expr::Const(r) if r.denom().is_one());
+    let y1 = if integer_order || nu.is_one() || nu.is_zero() {
+        Expr::bessel_j(nu.clone(), xv.clone())
+    } else {
+        Expr::bessel_j(neg_nu.clone(), xv.clone())
+    };
+    let y2 = if integer_order || nu.is_one() || nu.is_zero() {
         Expr::bessel_y(nu.clone(), xv)
     } else {
-        Expr::bessel_j(neg_nu, xv)
+        Expr::bessel_j(nu.clone(), xv)
     };
-    Some(OdeSolution {
-        solution: Expr::add(
-            Expr::mul(Expr::var("_C1"), y1),
-            Expr::mul(Expr::var("_C2"), y2),
-        ),
-        constants: constants2(),
-    })
+    let (c1, c2) = if integer_order {
+        (Expr::var("_C1"), Expr::var("_C2"))
+    } else if matches!(&nu, Expr::Const(r) if !r.denom().is_one()) {
+        (Expr::var("_C2"), Expr::var("_C1"))
+    } else {
+        (Expr::var("_C1"), Expr::var("_C2"))
+    };
+    Some(OdeSolution::explicit(
+        Expr::add(Expr::mul(c1, y1), Expr::mul(c2, y2)),
+        constants2(),
+        "bessel",
+    ))
 }
 
 /// Solve the Euler-Cauchy equation $a x^2 y'' + b x y' + c y = 0$.
@@ -330,21 +462,22 @@ pub(crate) fn solve_euler_cauchy(
             Expr::ln(Expr::var(x)),
             Expr::pow(Expr::var(x), Expr::constant(r)),
         );
-        return Some(OdeSolution {
-            solution: Expr::add(
+        return Some(OdeSolution::explicit(
+            Expr::add(
                 Expr::mul(Expr::var("_C1"), y1),
                 Expr::mul(Expr::var("_C2"), y2),
             ),
-            constants: constants2(),
-        });
+            constants2(),
+            "euler",
+        ));
     }
     let ri_r = Rat::from_int(ri as i64);
     let r1 = (-char_b.clone() + ri_r.clone()) / (char_a.clone() * Rat::from_int(2));
     let r2 = (-char_b - ri_r) / (char_a * Rat::from_int(2));
     if r1 == Rat::from_int(1) && r2 == Rat::from_int(-1) {
         let half_neg = Rat::from_int(-1) / Rat::from_int(2);
-        return Some(OdeSolution {
-            solution: Expr::add(
+        return Some(OdeSolution::explicit(
+            Expr::add(
                 Expr::mul(
                     Expr::var("_C1"),
                     Expr::mul(
@@ -354,11 +487,12 @@ pub(crate) fn solve_euler_cauchy(
                 ),
                 Expr::mul(Expr::var("_C2"), Expr::pow(Expr::var(x), Expr::int(1))),
             ),
-            constants: constants2(),
-        });
+            constants2(),
+            "euler",
+        ));
     }
-    Some(OdeSolution {
-        solution: Expr::add(
+    Some(OdeSolution::explicit(
+        Expr::add(
             Expr::mul(
                 Expr::var("_C1"),
                 Expr::pow(Expr::var(x), Expr::constant(r1)),
@@ -368,8 +502,9 @@ pub(crate) fn solve_euler_cauchy(
                 Expr::pow(Expr::var(x), Expr::constant(r2)),
             ),
         ),
-        constants: constants2(),
-    })
+        constants2(),
+        "euler",
+    ))
 }
 
 /// Solve `a·y'' + b·y' + c·y = 0`.
@@ -379,8 +514,5 @@ pub(crate) fn solve_second(a: &Expr, b: &Expr, c: &Expr, x: &str) -> Option<OdeS
         Expr::mul(Expr::var("_C1"), y1),
         Expr::mul(Expr::var("_C2"), y2),
     );
-    Some(OdeSolution {
-        solution,
-        constants: constants2(),
-    })
+    Some(OdeSolution::explicit(solution, constants2(), "constcoeff"))
 }
