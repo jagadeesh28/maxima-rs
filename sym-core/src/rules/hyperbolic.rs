@@ -114,6 +114,111 @@ pub fn hyperbolic_rules() -> Vec<SourcedRule<MathLang, MathAnalysis>> {
             RuleProvenance::new("trigi.lisp", "simp-%atan", "atan(0) -> 0", false),
             rewrite!("atan-zero"; "(atan 0)" => "0"),
         ),
+        SourcedRule::new(
+            "asin-neg",
+            RuleProvenance::new("trigi.lisp", "simp-%asin", "asin(-x) -> -asin(x)", false),
+            rewrite!("asin-neg"; "(asin (neg ?x))" => "(neg (asin ?x))"),
+        ),
+        SourcedRule::new(
+            "atan-neg",
+            RuleProvenance::new("trigi.lisp", "simp-%atan", "atan(-x) -> -atan(x)", false),
+            rewrite!("atan-neg"; "(atan (neg ?x))" => "(neg (atan ?x))"),
+        ),
+        SourcedRule::new(
+            "asin-one",
+            RuleProvenance::new("trigi.lisp", "simp-%asin", "asin(1) -> %pi/2", false),
+            rewrite!("asin-one"; "(asin 1)" => "(/ pi 2)"),
+        ),
+        SourcedRule::new(
+            "asin-half",
+            RuleProvenance::new("trigi.lisp", "simp-%asin", "asin(1/2) -> %pi/6", false),
+            rewrite!("asin-half"; "(asin (/ 1 2))" => "(/ pi 6)"),
+        ),
+        SourcedRule::new(
+            "asin-inv-sqrt2",
+            RuleProvenance::new(
+                "trigi.lisp",
+                "simp-%asin",
+                "asin(1/sqrt(2)) -> %pi/4",
+                false,
+            ),
+            rewrite!("asin-inv-sqrt2"; "(asin (/ 1 (sqrt 2)))" => "(/ pi 4)"),
+        ),
+        SourcedRule::new(
+            "asin-sqrt3-half",
+            RuleProvenance::new(
+                "trigi.lisp",
+                "simp-%asin",
+                "asin(sqrt(3)/2) -> %pi/3",
+                false,
+            ),
+            rewrite!("asin-sqrt3-half"; "(asin (/ (sqrt 3) 2))" => "(/ pi 3)"),
+        ),
+        SourcedRule::new(
+            "acos-zero",
+            RuleProvenance::new("trigi.lisp", "simp-%acos", "acos(0) -> %pi/2", false),
+            rewrite!("acos-zero"; "(acos 0)" => "(/ pi 2)"),
+        ),
+        SourcedRule::new(
+            "acos-neg-one",
+            RuleProvenance::new("trigi.lisp", "simp-%acos", "acos(-1) -> %pi", false),
+            rewrite!("acos-neg-one"; "(acos -1)" => "pi"),
+        ),
+        SourcedRule::new(
+            "acos-half",
+            RuleProvenance::new("trigi.lisp", "simp-%acos", "acos(1/2) -> %pi/3", false),
+            rewrite!("acos-half"; "(acos (/ 1 2))" => "(/ pi 3)"),
+        ),
+        SourcedRule::new(
+            "acos-inv-sqrt2",
+            RuleProvenance::new(
+                "trigi.lisp",
+                "simp-%acos",
+                "acos(1/sqrt(2)) -> %pi/4",
+                false,
+            ),
+            rewrite!("acos-inv-sqrt2"; "(acos (/ 1 (sqrt 2)))" => "(/ pi 4)"),
+        ),
+        SourcedRule::new(
+            "acos-sqrt3-half",
+            RuleProvenance::new(
+                "trigi.lisp",
+                "simp-%acos",
+                "acos(sqrt(3)/2) -> %pi/6",
+                false,
+            ),
+            rewrite!("acos-sqrt3-half"; "(acos (/ (sqrt 3) 2))" => "(/ pi 6)"),
+        ),
+        SourcedRule::new(
+            "acos-neg-sqrt3-half",
+            RuleProvenance::new(
+                "trigi.lisp",
+                "simp-%acos",
+                "acos(-sqrt(3)/2) -> 5*%pi/6",
+                false,
+            ),
+            rewrite!("acos-neg-sqrt3-half"; "(acos (neg (/ (sqrt 3) 2)))" => "(/ (* 5 pi) 6)"),
+        ),
+        SourcedRule::new(
+            "atan-one",
+            RuleProvenance::new("trigi.lisp", "simp-%atan", "atan(1) -> %pi/4", false),
+            rewrite!("atan-one"; "(atan 1)" => "(/ pi 4)"),
+        ),
+        SourcedRule::new(
+            "atan-sqrt3",
+            RuleProvenance::new("trigi.lisp", "simp-%atan", "atan(sqrt(3)) -> %pi/3", false),
+            rewrite!("atan-sqrt3"; "(atan (sqrt 3))" => "(/ pi 3)"),
+        ),
+        SourcedRule::new(
+            "atan-inv-sqrt3",
+            RuleProvenance::new(
+                "trigi.lisp",
+                "simp-%atan",
+                "atan(1/sqrt(3)) -> %pi/6",
+                false,
+            ),
+            rewrite!("atan-inv-sqrt3"; "(atan (/ 1 (sqrt 3)))" => "(/ pi 6)"),
+        ),
         // ── Inverse-trig cancellations (trigi.lisp) ─────────────────────
         // Maxima: trigi.lisp:simp-%asin — asin(sin(x)) -> x (principal branch)
         SourcedRule::new(

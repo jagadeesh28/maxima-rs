@@ -51,6 +51,27 @@ pub(crate) fn linear_in(expr: &Expr, var: &str) -> Option<(BigRational, Expr)> {
     Some((a, Expr::constant(b)))
 }
 
+/// Interpret `expr` as `a*var + b`, with symbolic parameters allowed in `a` and `b`.
+pub(crate) fn linear_in_symbolic(expr: &Expr, var: &str) -> Option<(Expr, Expr)> {
+    use crate::diff::differentiate;
+    use crate::poly::{expand, ratsimp};
+
+    if crate::cancel::is_cancelled() || is_constant_wrt(expr, var) {
+        return None;
+    }
+    let d1 =
+        ratsimp(&differentiate(expr, var)).unwrap_or_else(|_| expand(&differentiate(expr, var)));
+    if d1.is_zero() || !is_constant_wrt(&d1, var) {
+        return None;
+    }
+    let b_raw = Expr::sub(expr.clone(), Expr::mul(d1.clone(), Expr::var(var)));
+    let b = ratsimp(&b_raw).unwrap_or_else(|_| expand(&b_raw));
+    if !is_constant_wrt(&b, var) {
+        return None;
+    }
+    Some((d1, b))
+}
+
 /// Build the unevaluated integral noun form `∫ expr d(var)`.
 pub(crate) fn noun(expr: &Expr, var: &str) -> Expr {
     Expr::integral(expr.clone(), Expr::var(var))
@@ -319,6 +340,10 @@ fn integrate_product(
     if is_constant_wrt(b, var) {
         return Expr::mul(b.clone(), integrate_with_assumptions(a, var, assumptions));
     }
+    #[cfg(feature = "specfn")]
+    if let Some(r) = sin::try_integrate_product_special(expr, var) {
+        return r;
+    }
     if let Some(r) = ibp::try_ibp(expr, var) {
         return r;
     }
@@ -343,6 +368,10 @@ fn integrate_product(expr: &Expr, a: &Expr, b: &Expr, var: &str, _assumptions: O
     }
     if is_constant_wrt(b, var) {
         return Expr::mul(b.clone(), integrate(a, var));
+    }
+    #[cfg(feature = "specfn")]
+    if let Some(r) = sin::try_integrate_product_special(expr, var) {
+        return r;
     }
     if let Some(r) = ibp::try_ibp(expr, var) {
         return r;
@@ -369,6 +398,11 @@ fn integrate_quotient(expr: &Expr, a: &Expr, b: &Expr, var: &str) -> Expr {
             && !coef.is_zero()
         {
             return lrt::log_over_linear(a, b, &coef);
+        }
+        if let Some((coef, _)) = linear_in_symbolic(b, var)
+            && !coef.is_zero()
+        {
+            return Expr::mul(Expr::div(a.clone(), coef), Expr::ln(b.clone()));
         }
         if let Some(r) = integrate_power_denominator(a, b, var) {
             return r;
@@ -477,6 +511,16 @@ fn integrate_pow(expr: &Expr, base: &Expr, exp: &Expr, var: &str) -> Expr {
                 Expr::pow(base.clone(), Expr::constant(new_exp)),
                 Expr::constant(scale),
             );
+        }
+        if let Some((coef, _)) = linear_in_symbolic(base, var)
+            && !coef.is_zero()
+        {
+            if n == Rat::from_int(-1) {
+                return Expr::div(Expr::ln(base.clone()), coef);
+            }
+            let new_exp = &n + BigRational::one();
+            let scale = Expr::mul(coef, Expr::constant(new_exp.clone()));
+            return Expr::div(Expr::pow(base.clone(), Expr::constant(new_exp)), scale);
         }
     }
     if let Some(r) = sin::integrate_elementary(expr, var) {

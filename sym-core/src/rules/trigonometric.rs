@@ -71,6 +71,61 @@ pub fn trigonometric_rules() -> Vec<SourcedRule<MathLang, MathAnalysis>> {
             RuleProvenance::new("trigi.lisp", "simp-%cos", "cos(2*%pi) -> 1", false),
             rewrite!("cos-two-pi"; "(cos (* 2 pi))" => "1"),
         ),
+        SourcedRule::new(
+            "sin-pi-sixth",
+            RuleProvenance::new("trigi.lisp", "simp-%sin", "sin(%pi/6) -> 1/2", false),
+            rewrite!("sin-pi-sixth"; "(sin (/ pi 6))" => "(/ 1 2)"),
+        ),
+        SourcedRule::new(
+            "cos-pi-sixth",
+            RuleProvenance::new("trigi.lisp", "simp-%cos", "cos(%pi/6) -> sqrt(3)/2", false),
+            rewrite!("cos-pi-sixth"; "(cos (/ pi 6))" => "(/ (sqrt 3) 2)"),
+        ),
+        SourcedRule::new(
+            "tan-pi-sixth",
+            RuleProvenance::new("trigi.lisp", "simp-%tan", "tan(%pi/6) -> 1/sqrt(3)", false),
+            rewrite!("tan-pi-sixth"; "(tan (/ pi 6))" => "(/ 1 (sqrt 3))"),
+        ),
+        SourcedRule::new(
+            "sin-pi-fourth",
+            RuleProvenance::new("trigi.lisp", "simp-%sin", "sin(%pi/4) -> 1/sqrt(2)", false),
+            rewrite!("sin-pi-fourth"; "(sin (/ pi 4))" => "(/ 1 (sqrt 2))"),
+        ),
+        SourcedRule::new(
+            "cos-pi-fourth",
+            RuleProvenance::new("trigi.lisp", "simp-%cos", "cos(%pi/4) -> 1/sqrt(2)", false),
+            rewrite!("cos-pi-fourth"; "(cos (/ pi 4))" => "(/ 1 (sqrt 2))"),
+        ),
+        SourcedRule::new(
+            "tan-pi-fourth",
+            RuleProvenance::new("trigi.lisp", "simp-%tan", "tan(%pi/4) -> 1", false),
+            rewrite!("tan-pi-fourth"; "(tan (/ pi 4))" => "1"),
+        ),
+        SourcedRule::new(
+            "sin-pi-third",
+            RuleProvenance::new("trigi.lisp", "simp-%sin", "sin(%pi/3) -> sqrt(3)/2", false),
+            rewrite!("sin-pi-third"; "(sin (/ pi 3))" => "(/ (sqrt 3) 2)"),
+        ),
+        SourcedRule::new(
+            "cos-pi-third",
+            RuleProvenance::new("trigi.lisp", "simp-%cos", "cos(%pi/3) -> 1/2", false),
+            rewrite!("cos-pi-third"; "(cos (/ pi 3))" => "(/ 1 2)"),
+        ),
+        SourcedRule::new(
+            "tan-pi-third",
+            RuleProvenance::new("trigi.lisp", "simp-%tan", "tan(%pi/3) -> sqrt(3)", false),
+            rewrite!("tan-pi-third"; "(tan (/ pi 3))" => "(sqrt 3)"),
+        ),
+        SourcedRule::new(
+            "cos-add-pi",
+            RuleProvenance::new("trigi.lisp", "simp-%cos", "cos(x + %pi) -> -cos(x)", false),
+            rewrite!("cos-add-pi"; "(cos (+ ?x pi))" => "(neg (cos ?x))"),
+        ),
+        SourcedRule::new(
+            "sin-add-pi",
+            RuleProvenance::new("trigi.lisp", "simp-%sin", "sin(x + %pi) -> -sin(x)", false),
+            rewrite!("sin-add-pi"; "(sin (+ ?x pi))" => "(neg (sin ?x))"),
+        ),
         // ── Parity / Symmetry (trigi.lisp) ──────────────────────────────
         // Maxima: trigi.lisp:simp-%sin — sin(-x) -> -sin(x)
         SourcedRule::new(

@@ -1,8 +1,8 @@
 //! Integration by parts for `x^n` multiplied by `exp`/`sin`/`cos` of a linear argument.
 
-use super::{Expr, as_const, linear_in};
+use super::{Expr, as_const, linear_in_symbolic};
 use crate::rational::Rat;
-use num_traits::{ToPrimitive, Zero};
+use num_traits::ToPrimitive;
 
 /// Attempt integration by parts on a product `x^n * f(a x + b)`.
 pub(crate) fn try_ibp(expr: &Expr, var: &str) -> Option<Expr> {
@@ -42,12 +42,8 @@ fn x_power(var: &str, k: u32) -> Expr {
 }
 
 fn linear_coeff_expr(w: &Expr, var: &str) -> Option<Expr> {
-    let (a, _) = linear_in(w, var)?;
-    if a.is_zero() {
-        None
-    } else {
-        Some(Expr::constant(a))
-    }
+    let (a, _) = linear_in_symbolic(w, var)?;
+    if a.is_zero() { None } else { Some(a) }
 }
 
 fn trig_powers(n: u32, w: &Expr, var: &str, a: &Expr) -> (Expr, Expr) {
@@ -127,6 +123,23 @@ fn ibp_power_times(pow_expr: &Expr, other: &Expr, var: &str) -> Option<Expr> {
             let e = Expr::exp(w);
             let mut acc = Expr::div(e.clone(), a.clone());
             for k in 1..=n {
+                if crate::cancel::is_cancelled() {
+                    return None;
+                }
+                let term = Expr::div(Expr::mul(x_power(var, k), e.clone()), a.clone());
+                let sub = Expr::mul(Expr::div(Expr::int(i64::from(k)), a.clone()), acc);
+                acc = Expr::sub(term, sub);
+            }
+            Some(acc)
+        }
+        Expr::Pow(base, w) if matches!(base.as_ref(), Expr::E) => {
+            let a = linear_coeff_expr(w, var)?;
+            let e = Expr::exp((**w).clone());
+            let mut acc = Expr::div(e.clone(), a.clone());
+            for k in 1..=n {
+                if crate::cancel::is_cancelled() {
+                    return None;
+                }
                 let term = Expr::div(Expr::mul(x_power(var, k), e.clone()), a.clone());
                 let sub = Expr::mul(Expr::div(Expr::int(i64::from(k)), a.clone()), acc);
                 acc = Expr::sub(term, sub);

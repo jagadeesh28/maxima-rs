@@ -482,7 +482,16 @@ fn build_call(name: &str, args: Vec<Expr>) -> PResult<Expr> {
         "cot" => arity_one(|u| Expr::div(Expr::cos(u.clone()), Expr::sin(u)), &mut args),
         "asec" => arity_one(|u| Expr::acos(Expr::div(Expr::int(1), u)), &mut args),
         "acsc" => arity_one(|u| Expr::asin(Expr::div(Expr::int(1), u)), &mut args),
-        "acot" => arity_one(|u| Expr::atan(Expr::div(Expr::int(1), u)), &mut args),
+        "acot" => arity_one(
+            |u| {
+                if u.is_zero() {
+                    Expr::div(Expr::pi(), Expr::int(2))
+                } else {
+                    Expr::atan(Expr::div(Expr::int(1), u))
+                }
+            },
+            &mut args,
+        ),
         "asinh" => arity_one(
             |u| {
                 Expr::ln(Expr::add(

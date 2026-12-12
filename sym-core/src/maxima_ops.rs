@@ -740,3 +740,110 @@ fn expr_to_i64(e: &Expr) -> Option<i64> {
         _ => None,
     }
 }
+
+#[cfg(feature = "assume")]
+fn is_integer_multiple_of_pi(arg: &Expr, assumptions: Option<&crate::assume::Assumptions>) -> bool {
+    use crate::assume::{PredicateResult, PropertyKind};
+    let is_integer = |e: &Expr| -> bool {
+        match e {
+            Expr::Const(r) => Rat::is_integer(r),
+            Expr::Neg(inner) => matches!(inner.as_ref(), Expr::Const(r) if Rat::is_integer(r)),
+            _ => assumptions.is_some_and(|ctx| {
+                ctx.has_property(e, PropertyKind::Integer) == PredicateResult::True
+            }),
+        }
+    };
+    match arg {
+        Expr::Pi => true,
+        Expr::Neg(inner) => is_integer_multiple_of_pi(inner, assumptions),
+        Expr::Mul(a, b) => {
+            (is_integer(a) && is_integer_multiple_of_pi(b, assumptions))
+                || (is_integer(b) && is_integer_multiple_of_pi(a, assumptions))
+        }
+        _ => false,
+    }
+}
+
+#[cfg(feature = "assume")]
+fn split_half_arg(arg: &Expr) -> Option<Expr> {
+    match arg {
+        Expr::Div(num, den) if matches!(den.as_ref(), Expr::Const(r) if *r == Rat::from_int(2)) => {
+            Some((**num).clone())
+        }
+        Expr::Mul(a, b) if matches!(a.as_ref(), Expr::Const(r) if *r == Rat::from_int(1) / Rat::from_int(2)) => {
+            Some((**b).clone())
+        }
+        Expr::Mul(a, b) if matches!(b.as_ref(), Expr::Const(r) if *r == Rat::from_int(1) / Rat::from_int(2)) => {
+            Some((**a).clone())
+        }
+        _ => None,
+    }
+}
+
+#[cfg(feature = "assume")]
+fn simplify_trig_inner(
+    expr: &Expr,
+    assumptions: Option<&crate::assume::Assumptions>,
+    halfangles: bool,
+    depth: usize,
+) -> Expr {
+    if depth > 256 || crate::cancel::is_cancelled() {
+        return expr.clone();
+    }
+    match expr {
+        Expr::Sin(arg) => {
+            let arg = simplify_trig_inner(arg, assumptions, halfangles, depth + 1);
+            if is_integer_multiple_of_pi(&arg, assumptions) {
+                Expr::int(0)
+            } else if halfangles && let Some(u) = split_half_arg(&arg) {
+                let mag = Expr::div(
+                    Expr::sqrt(Expr::sub(Expr::int(1), Expr::cos(u.clone()))),
+                    Expr::sqrt(Expr::int(2)),
+                );
+                if let Some(ctx) = assumptions
+                    && ctx.sign(&u) == crate::assume::Sign::Neg
+                {
+                    Expr::neg(mag)
+                } else {
+                    mag
+                }
+            } else {
+                Expr::sin(arg)
+            }
+        }
+        Expr::Cos(arg) => {
+            let arg = simplify_trig_inner(arg, assumptions, halfangles, depth + 1);
+            if halfangles && let Some(u) = split_half_arg(&arg) {
+                Expr::div(
+                    Expr::sqrt(Expr::add(Expr::int(1), Expr::cos(u))),
+                    Expr::sqrt(Expr::int(2)),
+                )
+            } else {
+                Expr::cos(arg)
+            }
+        }
+        Expr::Tan(arg) => {
+            let arg = simplify_trig_inner(arg, assumptions, halfangles, depth + 1);
+            if is_integer_multiple_of_pi(&arg, assumptions) {
+                Expr::int(0)
+            } else {
+                Expr::tan(arg)
+            }
+        }
+        Expr::Sinh(arg) => Expr::sinh(simplify_trig_inner(arg, assumptions, halfangles, depth + 1)),
+        Expr::Cosh(arg) => Expr::cosh(simplify_trig_inner(arg, assumptions, halfangles, depth + 1)),
+        Expr::Tanh(arg) => Expr::tanh(simplify_trig_inner(arg, assumptions, halfangles, depth + 1)),
+        _ => map_children(expr, &|c| {
+            simplify_trig_inner(c, assumptions, halfangles, depth + 1)
+        }),
+    }
+}
+
+#[cfg(feature = "assume")]
+pub fn simplify_trig_with_assumptions(
+    expr: &Expr,
+    assumptions: Option<&crate::assume::Assumptions>,
+    halfangles: bool,
+) -> Expr {
+    simplify_trig_inner(expr, assumptions, halfangles, 0)
+}

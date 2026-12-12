@@ -8,7 +8,7 @@ use super::ode_first;
 use super::ode_second;
 use crate::expr::Expr;
 
-#[cfg(any(feature = "assume", feature = "specfn"))]
+#[cfg(any(feature = "assume", feature = "specfn", feature = "integrate"))]
 pub(crate) fn subst_var(expr: &Expr, var: &str, replacement: &Expr) -> Expr {
     match expr {
         Expr::Var(v) if v == var => replacement.clone(),
@@ -385,14 +385,9 @@ fn solve_second_nonhomogeneous(
         )
     };
 
-    if let Expr::Exp(arg) = q {
-        let r = extract_linear_x_coeff(arg, x).unwrap_or_else(|| {
-            if arg.variables().iter().any(|v| v == x) {
-                Expr::int(1)
-            } else {
-                Expr::int(0)
-            }
-        });
+    if let Expr::Exp(arg) = q
+        && let Some(r) = extract_linear_x_coeff(arg, x)
+    {
         let denom = crate::poly::expand(&Expr::add(
             Expr::add(
                 Expr::mul(a.clone(), Expr::pow(r.clone(), Expr::int(2))),
@@ -557,40 +552,51 @@ fn try_undetermined_coeffs(a: &Expr, b: &Expr, c: &Expr, q: &Expr, x: &str) -> O
         }
         if !coefficients.is_empty() {
             let mut ans = vec![Expr::int(0); coefficients.len()];
-            for k in (0..coefficients.len()).rev() {
-                let mut rhs = coefficients[k].clone();
-                if k + 1 < coefficients.len() && !b.is_zero() {
-                    rhs = Expr::sub(
-                        rhs,
-                        Expr::mul(
-                            b.clone(),
-                            Expr::mul(Expr::int((k + 1) as i64), ans[k + 1].clone()),
-                        ),
-                    );
-                }
-                if k + 2 < coefficients.len() && !a.is_zero() {
-                    rhs = Expr::sub(
-                        rhs,
-                        Expr::mul(
-                            a.clone(),
-                            Expr::mul(Expr::int(((k + 2) * (k + 1)) as i64), ans[k + 2].clone()),
-                        ),
-                    );
-                }
-                if !c.is_zero() {
+            if !c.is_zero() {
+                for k in (0..coefficients.len()).rev() {
+                    let mut rhs = coefficients[k].clone();
+                    if k + 1 < coefficients.len() && !b.is_zero() {
+                        rhs = Expr::sub(
+                            rhs,
+                            Expr::mul(
+                                b.clone(),
+                                Expr::mul(Expr::int((k + 1) as i64), ans[k + 1].clone()),
+                            ),
+                        );
+                    }
+                    if k + 2 < coefficients.len() && !a.is_zero() {
+                        rhs = Expr::sub(
+                            rhs,
+                            Expr::mul(
+                                a.clone(),
+                                Expr::mul(
+                                    Expr::int(((k + 2) * (k + 1)) as i64),
+                                    ans[k + 2].clone(),
+                                ),
+                            ),
+                        );
+                    }
                     ans[k] = ratsimp(&Expr::div(rhs.clone(), c.clone()))
                         .unwrap_or_else(|_| Expr::div(rhs.clone(), c.clone()));
-                } else if !b.is_zero() {
-                    ans[k] = ratsimp(&Expr::div(
-                        rhs.clone(),
-                        Expr::mul(b.clone(), Expr::int((k + 1) as i64)),
-                    ))
-                    .unwrap_or(Expr::div(
-                        rhs,
-                        Expr::mul(b.clone(), Expr::int((k + 1) as i64)),
-                    ));
-                } else {
-                    ans[k] = Expr::int(0);
+                }
+            } else if !b.is_zero() {
+                for k in (0..coefficients.len()).rev() {
+                    let mut rhs = coefficients[k].clone();
+                    if k + 1 < coefficients.len() && !a.is_zero() {
+                        rhs = Expr::sub(
+                            rhs,
+                            Expr::mul(
+                                a.clone(),
+                                Expr::mul(
+                                    Expr::int(((k + 2) * (k + 1)) as i64),
+                                    ans[k + 1].clone(),
+                                ),
+                            ),
+                        );
+                    }
+                    let denom = Expr::mul(b.clone(), Expr::int((k + 1) as i64));
+                    ans[k] = ratsimp(&Expr::div(rhs.clone(), denom.clone()))
+                        .unwrap_or_else(|_| Expr::div(rhs, denom));
                 }
             }
             let mut yp = Expr::int(0);
@@ -654,7 +660,7 @@ fn try_undetermined_coeffs(a: &Expr, b: &Expr, c: &Expr, q: &Expr, x: &str) -> O
             ))
         }
         Expr::Exp(arg) => {
-            let r = extract_linear_x_coeff(arg, x).unwrap_or(Expr::int(1));
+            let r = extract_linear_x_coeff(arg, x)?;
             let denom = expand(&Expr::add(
                 Expr::add(
                     Expr::mul(a.clone(), Expr::pow(r.clone(), Expr::int(2))),

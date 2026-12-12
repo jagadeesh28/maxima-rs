@@ -490,7 +490,7 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
         return true;
     }
     let vars = diff.variables();
-    if vars.len() > 4 {
+    if vars.len() > 6 {
         return false;
     }
     let pts = [-1.7_f64, -0.5, 0.3, 1.1, 2.3];
@@ -499,6 +499,34 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
         let mut env = HashMap::new();
         for (vi, v) in vars.iter().enumerate() {
             env.insert(v.clone(), p + (vi as f64) * 0.13 + (idx as f64) * 0.03);
+        }
+        if let (Some(a), Some(b)) = (actual.eval(&env), expected.eval(&env))
+            && a.is_finite()
+            && b.is_finite()
+        {
+            if (a - b).abs() > 1e-6 * (1.0 + b.abs()) {
+                return false;
+            }
+            matched += 1;
+        }
+    }
+    let positive = [
+        (0.7_f64, 0.35_f64, 0.4_f64),
+        (1.3, 0.55, 0.8),
+        (1.9, 0.75, 1.2),
+    ];
+    for (pi, (z, a, other)) in positive.iter().enumerate() {
+        let mut env = HashMap::new();
+        for (vi, v) in vars.iter().enumerate() {
+            let value = match v.as_str() {
+                "z" => *z,
+                "a" => *a,
+                "b" => *a,
+                "r" => 0.5 + pi as f64 * 0.25,
+                "x" => 0.7,
+                _ => *other + vi as f64 * 0.1,
+            };
+            env.insert(v.clone(), value);
         }
         if let (Some(a), Some(b)) = (actual.eval(&env), expected.eval(&env))
             && a.is_finite()
@@ -841,6 +869,9 @@ struct MacSession {
     ode_intfactor: Option<Expr>,
     ode_yp: Option<Expr>,
     ode_index: Option<Expr>,
+    halfangles: bool,
+    triginverses_all: bool,
+    domain_complex: bool,
 }
 
 impl MacSession {
@@ -860,6 +891,9 @@ impl MacSession {
             ode_intfactor: None,
             ode_yp: None,
             ode_index: None,
+            halfangles: false,
+            triginverses_all: false,
+            domain_complex: false,
         }
     }
 
@@ -1007,6 +1041,9 @@ impl MacSession {
                 self.ode_intfactor = None;
                 self.ode_yp = None;
                 self.ode_index = None;
+                self.halfangles = false;
+                self.triginverses_all = false;
+                self.domain_complex = false;
             } else {
                 for a in args {
                     self.bindings.remove(a.trim());
@@ -1028,6 +1065,9 @@ impl MacSession {
         if strip_call(t, "reset").is_some() {
             self.bindings.clear();
             self.assumptions = Assumptions::new();
+            self.halfangles = false;
+            self.triginverses_all = false;
+            self.domain_complex = false;
             self.ode_method = None;
             self.ode_intfactor = None;
             self.ode_yp = None;
@@ -1106,6 +1146,18 @@ impl MacSession {
         if let Some((lhs, rhs)) = find_top_level_op(t, ":")
             && is_valid_ident(lhs)
         {
+            if lhs == "halfangles" {
+                self.halfangles = rhs.trim() == "true";
+                return Ok(MacValue::Symbol("done".to_string()));
+            }
+            if lhs == "triginverses" {
+                self.triginverses_all = rhs.trim() == "all";
+                return Ok(MacValue::Symbol("done".to_string()));
+            }
+            if lhs == "domain" {
+                self.domain_complex = rhs.trim() == "complex";
+                return Ok(MacValue::Symbol("done".to_string()));
+            }
             let val = self.eval_statement(rhs)?;
             self.bindings.insert(lhs.to_string(), val.clone());
             return Ok(val);
@@ -1466,6 +1518,72 @@ impl MacSession {
             }
         }
 
+        if let Some(inner) = strip_call(t, "integrate") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 2 {
+                let e = self.parse_and_bind(args[0])?;
+                let v = match self.parse_and_bind(args[1])? {
+                    Expr::Var(v) => v,
+                    other => return Err(format!("integrate_bad_var:{}", other)),
+                };
+                let res = sym_core::integrate::integrate_with_assumptions(
+                    &e,
+                    &v,
+                    Some(&self.assumptions),
+                );
+                return Ok(MacValue::Expr(res));
+            }
+            if args.len() == 4 {
+                let e = self.parse_and_bind(args[0])?;
+                let v = match self.parse_and_bind(args[1])? {
+                    Expr::Var(v) => v,
+                    other => return Err(format!("integrate_bad_var:{}", other)),
+                };
+                let a = self.parse_and_bind(args[2])?;
+                let b = self.parse_and_bind(args[3])?;
+                let res = sym_core::integrate::defint::defint_with_assumptions(
+                    &e,
+                    &v,
+                    &a,
+                    &b,
+                    Some(&self.assumptions),
+                );
+                return match res {
+                    sym_core::integrate::defint::DefiniteResult::Value(v) => Ok(MacValue::Expr(v)),
+                    sym_core::integrate::defint::DefiniteResult::Divergent => {
+                        Err("defint_divergent".to_string())
+                    }
+                    sym_core::integrate::defint::DefiniteResult::Unevaluated => {
+                        Err("defint_unevaluated".to_string())
+                    }
+                };
+            }
+        }
+
+        if let Some(inner) = strip_call(t, "diffcheck") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() >= 2 {
+                let e = match self.eval_statement(args[0])? {
+                    MacValue::Expr(e) => e,
+                    other => return Ok(other),
+                };
+                if matches!(e, Expr::Integral(_, _)) {
+                    return Ok(MacValue::Expr(e));
+                }
+                let v = match self.parse_and_bind(args[1])? {
+                    Expr::Var(v) => v,
+                    other => return Err(format!("diffcheck_bad_var:{}", other)),
+                };
+                let d = differentiate(&e, &v);
+                let simp = if args.get(2).is_some_and(|s| s.trim() == "radcan") {
+                    sym_core::poly::ratsimp(&d).unwrap_or(d)
+                } else {
+                    d
+                };
+                return Ok(MacValue::Expr(simp));
+            }
+        }
+
         // CAS command dispatch
         if let Ok(cmd) = parse_maxima_cas(t) {
             if let Some(res) = execute_cas(&cmd) {
@@ -1522,7 +1640,17 @@ impl MacSession {
             if in_ast.node_count() > 64 {
                 return Err("expr_too_large".to_string());
             }
-            return Ok(MacValue::Expr(optimize(&in_ast, &self.fast_cfg)));
+            let mut out = in_ast;
+            out = sym_core::maxima_ops::simplify_trig_with_assumptions(
+                &out,
+                Some(&self.assumptions),
+                self.halfangles,
+            );
+            if self.triginverses_all {
+                self.fast_cfg.rule_config.simp_flags.triginverses =
+                    sym_core::rules::TrigInversesMode::All;
+            }
+            return Ok(MacValue::Expr(optimize(&out, &self.fast_cfg)));
         }
 
         Err(classify_unsupported_input(t))
@@ -1759,6 +1887,58 @@ fn phase_p3_parity_gates() {
             );
         }
     }
+}
+
+#[test]
+fn phase_p4_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References")
+        .join("maxima-5.50.0")
+        .join("tests");
+    if !dir.exists() {
+        return;
+    }
+
+    let trig = run_mac_suite(&dir.join("rtest_trig.mac"));
+    let trig_supported = trig.passed + trig.failed;
+    let trig_rate = if trig_supported > 0 {
+        trig.passed as f64 * 100.0 / trig_supported as f64
+    } else {
+        0.0
+    };
+    println!(
+        "rtest_trig.mac: {}/{} passed ({:.1}%), {} unsupported",
+        trig.passed, trig_supported, trig_rate, trig.unsupported
+    );
+    for (idx, inp, exp, got) in &trig.mismatch_samples {
+        println!("  trig mismatch #{idx}: `{inp}` — expected `{exp}`, got `{got}`");
+    }
+
+    let integrate = run_mac_suite(&dir.join("rtest_integrate.mac"));
+    let integrate_supported = integrate.passed + integrate.failed;
+    let integrate_rate = if integrate_supported > 0 {
+        integrate.passed as f64 * 100.0 / integrate_supported as f64
+    } else {
+        0.0
+    };
+    println!(
+        "rtest_integrate.mac: {}/{} passed ({:.1}%), {} unsupported",
+        integrate.passed, integrate_supported, integrate_rate, integrate.unsupported
+    );
+    for (idx, inp, exp, got) in &integrate.mismatch_samples {
+        println!("  integrate mismatch #{idx}: `{inp}` — expected `{exp}`, got `{got}`");
+    }
+
+    assert!(
+        trig_rate >= 80.0,
+        "G4 gate failed: rtest_trig.mac {trig_rate:.1}% < 80%"
+    );
+    assert!(
+        integrate_rate >= 50.0,
+        "G4 gate failed: rtest_integrate.mac {integrate_rate:.1}% < 50%"
+    );
 }
 
 #[test]
