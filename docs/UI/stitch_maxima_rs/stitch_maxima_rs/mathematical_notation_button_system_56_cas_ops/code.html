@@ -1,0 +1,302 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mathematical Notation Button System (56+ CAS Ops)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'canvas-obsidian': '#070B14',
+        'surface-slate': '#0F172A',
+        'brand-indigo': '#6366F1',
+        'math-constant': '#22D3EE',
+        'verified-emerald': '#34D399',
+        'light-primary': '#3525CD',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#4F46E5',
+        'light-on-primary-container': '#DAD7FF',
+        'light-secondary': '#006877',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#3FE1FD',
+        'light-on-secondary-container': '#00616F',
+        'light-tertiary': '#005339',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#006E4C',
+        'light-on-tertiary-container': '#5FF4B8',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF8FF',
+        'light-on-background': '#131B2E',
+        'light-surface': '#FAF8FF',
+        'light-surface-dim': '#D2D9F4',
+        'light-surface-bright': '#FAF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F3FF',
+        'light-surface-container': '#EAEDFF',
+        'light-surface-container-high': '#E2E7FF',
+        'light-surface-container-highest': '#DAE2FD',
+        'light-on-surface': '#131B2E',
+        'light-surface-variant': '#E3E0F4',
+        'light-on-surface-variant': '#464555',
+        'light-outline': '#777587',
+        'light-outline-variant': '#C7C4D8',
+        'light-inverse-surface': '#283044',
+        'light-inverse-on-surface': '#EEF0FF',
+        'light-inverse-primary': '#C3C0FF',
+        'dark-primary': '#C3C0FF',
+        'dark-on-primary': '#1D00A5',
+        'dark-primary-container': '#4F46E5',
+        'dark-on-primary-container': '#DAD7FF',
+        'dark-secondary': '#5DE6FF',
+        'dark-on-secondary': '#00363E',
+        'dark-secondary-container': '#00CBE6',
+        'dark-on-secondary-container': '#00515D',
+        'dark-tertiary': '#45DFA4',
+        'dark-on-tertiary': '#003825',
+        'dark-tertiary-container': '#006E4C',
+        'dark-on-tertiary-container': '#5FF4B8',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#0B1326',
+        'dark-on-background': '#DAE2FD',
+        'dark-surface': '#0B1326',
+        'dark-surface-dim': '#0B1326',
+        'dark-surface-bright': '#31394D',
+        'dark-surface-container-lowest': '#060E20',
+        'dark-surface-container-low': '#131B2E',
+        'dark-surface-container': '#171F33',
+        'dark-surface-container-high': '#222A3D',
+        'dark-surface-container-highest': '#2D3449',
+        'dark-on-surface': '#DAE2FD',
+        'dark-surface-variant': '#464555',
+        'dark-on-surface-variant': '#C7C4D8',
+        'dark-outline': '#918FA1',
+        'dark-outline-variant': '#464555',
+        'dark-inverse-surface': '#DAE2FD',
+        'dark-inverse-on-surface': '#283044',
+        'dark-inverse-primary': '#4D44E3',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+        'rail': '56px',
+        'sidebar': '268px',
+      },
+      fontFamily: {
+        'display': ['"Red Hat Text"', 'sans-serif'],
+        'headline': ['"Red Hat Text"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'drawer-enter': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'drawer-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'drawer-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@400;500;600&amp;family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Specification Header -->
+    <header class="h-14 px-xl border-b border-dark-outline-variant bg-dark-surface-container-low flex items-center justify-between gap-lg shrink-0">
+      <div class="flex items-center gap-md">
+        <div class="w-8 h-8 rounded bg-dark-primary-container text-light-on-primary flex items-center justify-center font-headline text-headline-md" aria-hidden="true">M</div>
+        <div class="flex flex-col">
+          <span data-design-text-token="title-sm" class="font-title text-title-sm text-dark-on-surface">Mathematical Notation Button System · <span class="text-dark-primary">56+ CAS Ops</span></span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">COMPONENT SPECIFICATION · REPLACING VERBOSE TEXT BUTTONS WITH STANDARD MATH GLYPHS</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-sm">
+        <span class="px-md py-xs rounded-full border border-brand-indigo/40 bg-dark-primary-container/20 font-label text-label-sm text-dark-primary">9 Math Domains</span>
+        <span class="px-md py-xs rounded-full border border-dark-outline-variant bg-dark-surface-container font-label text-label-sm text-dark-on-surface-variant">Zero Emojis</span>
+        <span class="px-md py-xs rounded-full border border-verified-emerald/40 bg-dark-tertiary-container/20 font-label text-label-sm text-dark-tertiary">WCAG AA Contrast</span>
+      </div>
+    </header>
+
+    <!-- 6-Domain Grid -->
+    <main class="flex-1 p-xl grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-lg items-stretch">
+      <!-- 1. Algebra & Rational -->
+      <section class="p-lg rounded-md border border-dark-outline-variant bg-dark-surface-container-low flex flex-col gap-md">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-dark-primary">Σ Algebra &amp; Rational</h2>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">12 ops</span>
+        </div>
+        <div class="grid grid-cols-4 gap-sm">
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">≡</span><span class="font-label text-label-sm text-dark-on-surface-variant">simp</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">(a+b)ⁿ</span><span class="font-label text-label-sm text-dark-on-surface-variant">expand</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">∏(x−r)</span><span class="font-label text-label-sm text-dark-on-surface-variant">factor</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">p/q</span><span class="font-label text-label-sm text-dark-on-surface-variant">ratsimp</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">Σ A/(x−r)</span><span class="font-label text-label-sm text-dark-on-surface-variant">partfrac</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">√x</span><span class="font-label text-label-sm text-dark-on-surface-variant">radcan</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">sin(a+b)</span><span class="font-label text-label-sm text-dark-on-surface-variant">trigexp</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">sin²→</span><span class="font-label text-label-sm text-dark-on-surface-variant">trigred</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">s²+c²=1</span><span class="font-label text-label-sm text-dark-on-surface-variant">trigsimp</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">Pₙ,Tₙ</span><span class="font-label text-label-sm text-dark-on-surface-variant">ortho</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">num</span><span class="font-label text-label-sm text-dark-on-surface-variant">num</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">den</span><span class="font-label text-label-sm text-dark-on-surface-variant">denom</span></button>
+        </div>
+      </section>
+
+      <!-- 2. Calculus & Series -->
+      <section class="p-lg rounded-md border border-dark-outline-variant bg-dark-surface-container-low flex flex-col gap-md">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-dark-primary">∫ Calculus &amp; Series</h2>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">9 ops</span>
+        </div>
+        <div class="grid grid-cols-4 gap-sm">
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">d/dx</span><span class="font-label text-label-sm text-dark-on-surface-variant">diff</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">∫ dx</span><span class="font-label text-label-sm text-dark-on-surface-variant">integrate</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-brand-indigo bg-dark-primary-container/25 text-dark-primary"><span class="font-mono text-mono-md">∫ₐᵇ</span><span class="font-label text-label-sm">defint</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">lim</span><span class="font-label text-label-sm text-dark-on-surface-variant">limit</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">Σ cₙxⁿ</span><span class="font-label text-label-sm text-dark-on-surface-variant">taylor</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">Σₖ</span><span class="font-label text-label-sm text-dark-on-surface-variant">sum</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">∏ₖ</span><span class="font-label text-label-sm text-dark-on-surface-variant">product</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">bf₃₂</span><span class="font-label text-label-sm text-dark-on-surface-variant">bfloat</span></button>
+        </div>
+      </section>
+
+      <!-- 3. Solvers & ODEs -->
+      <section class="p-lg rounded-md border border-dark-outline-variant bg-dark-surface-container-low flex flex-col gap-md">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-dark-primary">= Solvers &amp; ODEs</h2>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">8 ops</span>
+        </div>
+        <div class="grid grid-cols-4 gap-sm">
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">f(x)=0</span><span class="font-label text-label-sm text-dark-on-surface-variant">solve</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">y&#39;&#39;+py&#39;</span><span class="font-label text-label-sm text-dark-on-surface-variant">ode2</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">y(x₀)</span><span class="font-label text-label-sm text-dark-on-surface-variant">ic1</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">y,y&#39;(x₀)</span><span class="font-label text-label-sm text-dark-on-surface-variant">ic2</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">y(a),y(b)</span><span class="font-label text-label-sm text-dark-on-surface-variant">bc2</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">f|ₓ₌ₐ</span><span class="font-label text-label-sm text-dark-on-surface-variant">subst</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">q, r</span><span class="font-label text-label-sm text-dark-on-surface-variant">divide</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">f(x₀)</span><span class="font-label text-label-sm text-dark-on-surface-variant">eval</span></button>
+        </div>
+      </section>
+
+      <!-- 4. Matrix & Linear Algebra -->
+      <section class="p-lg rounded-md border border-dark-outline-variant bg-dark-surface-container-low flex flex-col gap-md">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-dark-primary">[A] Matrix &amp; Linear Algebra</h2>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">8 ops</span>
+        </div>
+        <div class="grid grid-cols-4 gap-sm">
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">|A|</span><span class="font-label text-label-sm text-dark-on-surface-variant">det</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">A⁻¹</span><span class="font-label text-label-sm text-dark-on-surface-variant">invert</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">Aᵀ</span><span class="font-label text-label-sm text-dark-on-surface-variant">transp</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">tr(A)</span><span class="font-label text-label-sm text-dark-on-surface-variant">trace</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">λᵢ</span><span class="font-label text-label-sm text-dark-on-surface-variant">eigs</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">p(λ)</span><span class="font-label text-label-sm text-dark-on-surface-variant">charpoly</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">adj(A)</span><span class="font-label text-label-sm text-dark-on-surface-variant">adjoint</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">[aᵢⱼ]</span><span class="font-label text-label-sm text-dark-on-surface-variant">builder</span></button>
+        </div>
+      </section>
+
+      <!-- 5. Complex & Residues -->
+      <section class="p-lg rounded-md border border-dark-outline-variant bg-dark-surface-container-low flex flex-col gap-md">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-dark-primary">ℂ Complex &amp; Residues</h2>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">8 ops</span>
+        </div>
+        <div class="grid grid-cols-4 gap-sm">
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">u+iv</span><span class="font-label text-label-sm text-dark-on-surface-variant">rectform</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">reⁱᶿ</span><span class="font-label text-label-sm text-dark-on-surface-variant">polar</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">Re(z)</span><span class="font-label text-label-sm text-dark-on-surface-variant">realpart</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">Im(z)</span><span class="font-label text-label-sm text-dark-on-surface-variant">imagpart</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">z̄</span><span class="font-label text-label-sm text-dark-on-surface-variant">conj</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">|z|</span><span class="font-label text-label-sm text-dark-on-surface-variant">cabs</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">arg(z)</span><span class="font-label text-label-sm text-dark-on-surface-variant">carg</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">Res</span><span class="font-label text-label-sm text-dark-on-surface-variant">residue</span></button>
+        </div>
+      </section>
+
+      <!-- 6. Specialized -->
+      <section class="p-lg rounded-md border border-dark-outline-variant bg-dark-surface-container-low flex flex-col gap-md">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-dark-primary">ℒ ∇ ≷ rs · Specialized</h2>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">12 ops</span>
+        </div>
+        <div class="grid grid-cols-4 gap-sm">
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">ℒ{f}</span><span class="font-label text-label-sm text-dark-on-surface-variant">laplace</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">ℒ⁻¹</span><span class="font-label text-label-sm text-dark-on-surface-variant">ilt</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">∇f</span><span class="font-label text-label-sm text-dark-on-surface-variant">grad</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">J_f</span><span class="font-label text-label-sm text-dark-on-surface-variant">jacob</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">H_f</span><span class="font-label text-label-sm text-dark-on-surface-variant">hessian</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">x &gt; 0</span><span class="font-label text-label-sm text-dark-on-surface-variant">assume</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">sgn</span><span class="font-label text-label-sm text-dark-on-surface-variant">csign</span></button>
+          <button type="button" class="spec-op flex flex-col items-center justify-center gap-xs p-sm rounded border border-dark-outline-variant bg-dark-surface-container hover:border-brand-indigo"><span class="font-mono text-mono-md">rs{}</span><span class="font-label text-label-sm text-dark-on-surface-variant">codegen</span></button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer Palette Tokens & States -->
+    <footer class="px-xl py-md border-t border-dark-outline-variant bg-dark-surface-container-low flex flex-wrap items-center justify-between gap-lg">
+      <div class="flex items-center gap-lg flex-wrap">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Palette Tokens:</span>
+        <div class="flex items-center gap-xs"><span class="w-3 h-3 rounded-sm bg-canvas-obsidian border border-dark-outline-variant"></span><span class="font-mono text-mono-sm">Canvas</span></div>
+        <div class="flex items-center gap-xs"><span class="w-3 h-3 rounded-sm bg-surface-slate border border-dark-outline-variant"></span><span class="font-mono text-mono-sm">Surface</span></div>
+        <div class="flex items-center gap-xs"><span class="w-3 h-3 rounded-sm bg-brand-indigo"></span><span class="font-mono text-mono-sm">Primary</span></div>
+        <div class="flex items-center gap-xs"><span class="w-3 h-3 rounded-sm bg-math-constant"></span><span class="font-mono text-mono-sm">Constants</span></div>
+        <div class="flex items-center gap-xs"><span class="w-3 h-3 rounded-sm bg-verified-emerald"></span><span class="font-mono text-mono-sm">Verified</span></div>
+      </div>
+
+      <div class="flex items-center gap-sm">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">States:</span>
+        <span class="px-md py-xs rounded border border-dark-outline-variant bg-dark-surface-container font-label text-label-sm">Default</span>
+        <span class="px-md py-xs rounded border border-brand-indigo bg-dark-surface-container font-label text-label-sm">Hover</span>
+        <span class="px-md py-xs rounded border border-brand-indigo bg-dark-primary-container/25 font-label text-label-sm text-dark-primary">Active</span>
+        <span class="px-md py-xs rounded border border-dark-outline-variant bg-dark-surface-container-lowest font-label text-label-sm text-dark-on-surface-variant">Disabled</span>
+      </div>
+    </footer>
+  </div>
+
+
+</body></html>
