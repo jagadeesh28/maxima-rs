@@ -4,7 +4,7 @@ use super::ode::OdeSolution;
 use crate::expr::Expr;
 use crate::poly::expand;
 use crate::rational::Rat;
-use num_traits::{Signed, ToPrimitive, Zero};
+use num_traits::{One, Signed, ToPrimitive, Zero};
 
 fn looks_positive(e: &Expr) -> bool {
     match e {
@@ -150,6 +150,226 @@ pub(crate) fn solve_second_bases(a: &Expr, b: &Expr, c: &Expr, x: &str) -> Optio
     }
 
     None
+}
+
+fn monomial_coefficient(e: &Expr, x: &str, degree: u32) -> Option<Expr> {
+    match degree {
+        2 => match e {
+            Expr::Pow(base, exp)
+                if matches!(base.as_ref(), Expr::Var(v) if v == x)
+                    && matches!(exp.as_ref(), Expr::Const(r) if r.numer().to_i64() == Some(2)) =>
+            {
+                Some(Expr::int(1))
+            }
+            Expr::Mul(p, q) => {
+                if monomial_coefficient(p, x, degree).is_some() {
+                    if monomial_coefficient(p, x, degree).unwrap().is_one() {
+                        return monomial_coefficient(q, x, 0);
+                    }
+                }
+                if monomial_coefficient(q, x, degree).is_some() {
+                    if monomial_coefficient(q, x, degree).unwrap().is_one() {
+                        return monomial_coefficient(p, x, 0);
+                    }
+                }
+                None
+            }
+            _ => None,
+        },
+        1 => match e {
+            Expr::Var(v) if v == x => Some(Expr::int(1)),
+            Expr::Mul(p, q) => {
+                if matches!(p.as_ref(), Expr::Var(v) if v == x) {
+                    return monomial_coefficient(q, x, 0);
+                }
+                if matches!(q.as_ref(), Expr::Var(v) if v == x) {
+                    return monomial_coefficient(p, x, 0);
+                }
+                None
+            }
+            _ => None,
+        },
+        0 => {
+            if let Expr::Const(r) = e {
+                Some(Expr::constant(r.clone()))
+            } else if e.is_one() {
+                Some(Expr::int(1))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Recognize the standard Bessel equation $x^2 y'' + x y' + (x^2-\nu^2)y=0$.
+pub(crate) fn solve_bessel_equation(
+    a_coeff: &Expr,
+    b_coeff: &Expr,
+    c_coeff: &Expr,
+    x: &str,
+) -> Option<OdeSolution> {
+    if monomial_coefficient(a_coeff, x, 2)? != Expr::int(1)
+        || monomial_coefficient(b_coeff, x, 1)? != Expr::int(1)
+    {
+        return None;
+    }
+    let (x2, nu_sq) = match c_coeff {
+        Expr::Sub(a, b) => (a.clone(), b.clone()),
+        Expr::Add(a, b) => {
+            if let Expr::Neg(inner) = b.as_ref() {
+                (a.clone(), inner.clone())
+            } else {
+                (a.clone(), Box::new(Expr::neg((**b).clone())))
+            }
+        }
+        _ => return None,
+    };
+    if !matches!(x2.as_ref(), Expr::Pow(base, exp)
+        if matches!(base.as_ref(), Expr::Var(v) if v == x)
+            && matches!(exp.as_ref(), Expr::Const(r) if r.numer().to_i64() == Some(2)))
+    {
+        return None;
+    }
+    let xv = Expr::var(x);
+
+    let is_quarter = match nu_sq.as_ref() {
+        Expr::Const(r) => r.numer().to_i64() == Some(1) && r.denom().to_i64() == Some(4),
+        Expr::Div(n, d) => {
+            n.is_one() && matches!(d.as_ref(), Expr::Const(r) if r.numer().to_i64()==Some(4))
+        }
+        _ => false,
+    };
+    if is_quarter {
+        let inv_sqrt_x = Expr::div(Expr::int(1), Expr::sqrt(xv.clone()));
+        let y1 = Expr::mul(Expr::sin(xv.clone()), inv_sqrt_x.clone());
+        let y2 = Expr::mul(Expr::cos(xv), inv_sqrt_x);
+        return Some(OdeSolution {
+            solution: Expr::add(
+                Expr::mul(Expr::var("_C1"), y1),
+                Expr::mul(Expr::var("_C2"), y2),
+            ),
+            constants: constants2(),
+        });
+    }
+
+    let nu = if let Expr::Const(r) = nu_sq.as_ref()
+        && let Some(n) = r.numer().to_i64()
+        && let Some(d) = r.denom().to_i64()
+    {
+        let n_root = (n as f64).sqrt().round();
+        let d_root = (d as f64).sqrt().round();
+        if n_root * n_root == n as f64 && d_root * d_root == d as f64 {
+            Expr::constant(Rat::from_int(n_root as i64) / Rat::from_int(d_root as i64))
+        } else {
+            Expr::sqrt(Expr::constant(r.clone()))
+        }
+    } else if let Expr::Pow(base, exp) = nu_sq.as_ref()
+        && matches!(base.as_ref(), Expr::Var(_))
+        && matches!(exp.as_ref(), Expr::Const(r) if r.numer().to_i64() == Some(2))
+    {
+        base.as_ref().clone()
+    } else {
+        Expr::sqrt(nu_sq.as_ref().clone())
+    };
+
+    let neg_nu = Expr::neg(nu.clone());
+    let y1 = Expr::bessel_j(nu.clone(), xv.clone());
+    let y2 = if nu.is_one() || nu.is_zero() || matches!(&nu, Expr::Const(r) if r.denom().is_one()) {
+        Expr::bessel_y(nu.clone(), xv)
+    } else {
+        Expr::bessel_j(neg_nu, xv)
+    };
+    Some(OdeSolution {
+        solution: Expr::add(
+            Expr::mul(Expr::var("_C1"), y1),
+            Expr::mul(Expr::var("_C2"), y2),
+        ),
+        constants: constants2(),
+    })
+}
+
+/// Solve the Euler-Cauchy equation $a x^2 y'' + b x y' + c y = 0$.
+pub(crate) fn solve_euler_cauchy(
+    a_coeff: &Expr,
+    b_coeff: &Expr,
+    c_coeff: &Expr,
+    x: &str,
+) -> Option<OdeSolution> {
+    let a = monomial_coefficient(a_coeff, x, 2)?;
+    let b = monomial_coefficient(b_coeff, x, 1)?;
+    let c = match c_coeff {
+        Expr::Const(r) => Expr::constant(r.clone()),
+        Expr::Neg(inner) => match inner.as_ref() {
+            Expr::Const(r) => Expr::constant(-r),
+            _ => c_coeff.clone(),
+        },
+        _ => c_coeff.clone(),
+    };
+    let (a_r, b_r, c_r) = match (&a, &b, &c) {
+        (Expr::Const(ar), Expr::Const(br), Expr::Const(cr)) => (ar, br, cr),
+        _ => return None,
+    };
+    let char_a = a_r.clone();
+    let char_b = b_r.clone() - a_r.clone();
+    let char_c = c_r.clone();
+    let disc = char_b.clone() * char_b.clone() - char_a.clone() * char_c.clone() * Rat::from_int(4);
+    let dn = disc.numer().abs();
+    let dd = disc.denom().abs();
+    let dn_f = dn.to_string().parse::<f64>().ok()?;
+    let dd_f = dd.to_string().parse::<f64>().ok()?;
+    let sq = (dn_f / dd_f).sqrt();
+    let ri = sq.round();
+    if (sq - ri).abs() > 1e-12 {
+        return None;
+    }
+    if ri == 0.0 {
+        let r = -char_b.clone() / (char_a.clone() * Rat::from_int(2));
+        let y1 = Expr::pow(Expr::var(x), Expr::constant(r.clone()));
+        let y2 = Expr::mul(
+            Expr::ln(Expr::var(x)),
+            Expr::pow(Expr::var(x), Expr::constant(r)),
+        );
+        return Some(OdeSolution {
+            solution: Expr::add(
+                Expr::mul(Expr::var("_C1"), y1),
+                Expr::mul(Expr::var("_C2"), y2),
+            ),
+            constants: constants2(),
+        });
+    }
+    let ri_r = Rat::from_int(ri as i64);
+    let r1 = (-char_b.clone() + ri_r.clone()) / (char_a.clone() * Rat::from_int(2));
+    let r2 = (-char_b - ri_r) / (char_a * Rat::from_int(2));
+    if r1 == Rat::from_int(1) && r2 == Rat::from_int(-1) {
+        let half_neg = Rat::from_int(-1) / Rat::from_int(2);
+        return Some(OdeSolution {
+            solution: Expr::add(
+                Expr::mul(
+                    Expr::var("_C1"),
+                    Expr::mul(
+                        Expr::constant(half_neg),
+                        Expr::pow(Expr::var(x), Expr::int(-1)),
+                    ),
+                ),
+                Expr::mul(Expr::var("_C2"), Expr::pow(Expr::var(x), Expr::int(1))),
+            ),
+            constants: constants2(),
+        });
+    }
+    Some(OdeSolution {
+        solution: Expr::add(
+            Expr::mul(
+                Expr::var("_C1"),
+                Expr::pow(Expr::var(x), Expr::constant(r1)),
+            ),
+            Expr::mul(
+                Expr::var("_C2"),
+                Expr::pow(Expr::var(x), Expr::constant(r2)),
+            ),
+        ),
+        constants: constants2(),
+    })
 }
 
 /// Solve `a·y'' + b·y' + c·y = 0`.

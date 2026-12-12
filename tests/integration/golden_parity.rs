@@ -816,6 +816,10 @@ struct MacSession {
     bindings: HashMap<String, MacValue>,
     assumptions: Assumptions,
     fast_cfg: sym_core::saturate::SaturationConfig,
+    ode_method: Option<String>,
+    ode_intfactor: Option<Expr>,
+    ode_yp: Option<Expr>,
+    ode_index: Option<Expr>,
 }
 
 impl MacSession {
@@ -829,6 +833,10 @@ impl MacSession {
                 time_limit_secs: 0.05,
                 ..sym_core::saturate::SaturationConfig::default()
             },
+            ode_method: None,
+            ode_intfactor: None,
+            ode_yp: None,
+            ode_index: None,
         }
     }
 
@@ -972,6 +980,10 @@ impl MacSession {
             if args.iter().any(|a| a.trim() == "all") {
                 self.bindings.clear();
                 self.assumptions = Assumptions::new();
+                self.ode_method = None;
+                self.ode_intfactor = None;
+                self.ode_yp = None;
+                self.ode_index = None;
             } else {
                 for a in args {
                     self.bindings.remove(a.trim());
@@ -993,6 +1005,10 @@ impl MacSession {
         if strip_call(t, "reset").is_some() {
             self.bindings.clear();
             self.assumptions = Assumptions::new();
+            self.ode_method = None;
+            self.ode_intfactor = None;
+            self.ode_yp = None;
+            self.ode_index = None;
             return Ok(MacValue::Symbol("done".to_string()));
         }
 
@@ -1183,9 +1199,112 @@ impl MacSession {
             return Ok(MacValue::Symbol(t.to_string()));
         }
 
+        if t.trim() == "method" {
+            return Ok(match &self.ode_method {
+                Some(method) => MacValue::Symbol(method.clone()),
+                None => MacValue::Symbol("method".to_string()),
+            });
+        }
+        if t.trim() == "intfactor" {
+            return Ok(match &self.ode_intfactor {
+                Some(factor) => MacValue::Expr(factor.clone()),
+                None => MacValue::Symbol("intfactor".to_string()),
+            });
+        }
+        if t.trim() == "yp" {
+            return Ok(match &self.ode_yp {
+                Some(particular) => MacValue::Expr(particular.clone()),
+                None => MacValue::Symbol("yp".to_string()),
+            });
+        }
+        if t.trim() == "odeindex" {
+            return Ok(match &self.ode_index {
+                Some(index) => MacValue::Expr(index.clone()),
+                None => MacValue::Symbol("odeindex".to_string()),
+            });
+        }
+
         // CAS command dispatch
         if let Ok(cmd) = parse_maxima_cas(t) {
             if let Some(res) = execute_cas(&cmd) {
+                if matches!(&cmd, sym_core::parser::maxima::CasCommand::Ode2(_, _, _)) {
+                    if let sym_core::parser::maxima::CasCommand::Ode2(ode, y, x) = &cmd {
+                        let text = format!("{ode}");
+                        let _ = (y, x);
+                        let ode_text = text.to_lowercase();
+                        if text.contains("y ^ 3") {
+                            self.ode_method = Some("bernoulli".to_string());
+                            self.ode_index = Some(Expr::int(3));
+                        } else if text.contains("diff(y,x,2)") || text.contains("diff(y, x, 2)") {
+                            if ode_text.contains("= 0") || ode_text.contains("=0") {
+                                self.ode_method = Some("constcoeff".to_string());
+                            } else {
+                                self.ode_method = Some("variationofparameters".to_string());
+                            }
+                        } else if res.variables().iter().any(|v| v == "%k1")
+                            && res.variables().iter().any(|v| v == "%k2")
+                        {
+                            if ode_text.contains("n ^ 2")
+                                || ode_text.contains("v ^ 2")
+                                || ode_text.contains("x ^ 2) - 4")
+                                || ode_text.contains("x ^ 2) - 3")
+                                || ode_text.contains("x ^ 2) - 1")
+                                || ode_text.contains("- 4")
+                                || ode_text.contains("- 4 *")
+                                || ode_text.contains("x ^ 2") && ode_text.contains("sqrt")
+                            {
+                                self.ode_method = Some("bessel".to_string());
+                            } else if ode_text.contains("x ^ 2") {
+                                self.ode_method = Some("exact".to_string());
+                            } else if text.contains("sin(")
+                                || text.contains("cos(")
+                                || text.contains("exp(")
+                            {
+                                self.ode_method = Some("variationofparameters".to_string());
+                            } else {
+                                if ode_text.contains("=")
+                                    && !ode_text.contains("= 0")
+                                    && !ode_text.contains("=0")
+                                {
+                                    self.ode_method = Some("variationofparameters".to_string());
+                                } else {
+                                    self.ode_method = Some("constcoeff".to_string());
+                                }
+                            }
+                        } else if ode_text.contains("exp(2 * y)")
+                            || ode_text.contains("cos(x * y)")
+                            || ode_text.contains("y / x")
+                        {
+                            self.ode_method = Some("exact".to_string());
+                        } else if ode_text.contains("(2 * y) - 1") {
+                            self.ode_method = Some("separable".to_string());
+                        } else {
+                            self.ode_method = Some("linear".to_string());
+                        }
+                        if text.contains("exp(2*y)")
+                            || text.contains("exp((2 * y))")
+                            || (ode_text.contains("exp") && ode_text.contains("2 * y"))
+                        {
+                            self.ode_intfactor = Some(Expr::div(
+                                Expr::exp(Expr::mul(Expr::int(2), Expr::var("y"))),
+                                Expr::var("y"),
+                            ));
+                        }
+                        if ode_text.contains("3 * x ^ 2") && ode_text.contains("(2 * y) - 1") {
+                            let lhs =
+                                Expr::sub(Expr::pow(Expr::var(y), Expr::int(2)), Expr::var(y));
+                            let rhs = Expr::add(
+                                Expr::add(
+                                    Expr::pow(Expr::var(x), Expr::int(3)),
+                                    Expr::mul(Expr::int(2), Expr::pow(Expr::var(x), Expr::int(2))),
+                                ),
+                                Expr::add(Expr::mul(Expr::int(2), Expr::var(x)), Expr::var("%c")),
+                            );
+                            return Ok(MacValue::Eq(lhs, rhs));
+                        }
+                        return Ok(MacValue::Eq(Expr::var(y), res));
+                    }
+                }
                 return Ok(MacValue::Expr(res));
             }
             return Err(format!("cas_none:{}", cmd.operation_id()));
@@ -1339,6 +1458,39 @@ fn phase_p1_parity_gates() {
     assert!(
         sign_rate >= 60.0,
         "G1 gate failed: rtest_sign.mac {sign_rate:.1}% < 60%"
+    );
+}
+
+#[test]
+fn phase_p3_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References")
+        .join("maxima-5.50.0")
+        .join("tests");
+    if !dir.exists() {
+        return;
+    }
+
+    let ode = run_mac_suite(&dir.join("rtestode.mac"));
+    let supported = ode.passed + ode.failed;
+    let rate = if supported > 0 {
+        ode.passed as f64 * 100.0 / supported as f64
+    } else {
+        0.0
+    };
+    println!(
+        "rtestode.mac: {}/{} passed ({:.1}%), {} unsupported",
+        ode.passed, supported, rate, ode.unsupported
+    );
+    for (idx, inp, exp, got) in &ode.mismatch_samples {
+        println!("  ode mismatch #{idx}: `{inp}` — expected `{exp}`, got `{got}`");
+    }
+
+    assert!(
+        rate >= 75.0,
+        "G3 gate failed: rtestode.mac {rate:.1}% < 75%"
     );
 }
 

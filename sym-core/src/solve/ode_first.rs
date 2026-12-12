@@ -6,6 +6,7 @@ use crate::expr::Expr;
 use crate::integrate::{contains_integral, integrate};
 #[cfg(feature = "integrate")]
 use crate::poly::rat::ratsimp;
+use num_traits::ToPrimitive;
 
 /// Solve `a(x)·y' + b(x)·y = q(x)` for `y(x)`.
 ///
@@ -19,6 +20,12 @@ pub(crate) fn solve_first_linear(a: &Expr, b: &Expr, q: &Expr, x: &str) -> Optio
     let b_has_x = b.variables().iter().any(|v| v == x);
     if q.is_zero() && !a_has_x && !b_has_x {
         let rate = Expr::neg(Expr::div(b.clone(), a.clone()));
+        if rate.is_zero() {
+            return Some(OdeSolution {
+                solution: Expr::var("_C1"),
+                constants: vec!["_C1".to_string()],
+            });
+        }
         let solution = Expr::mul(Expr::var("_C1"), Expr::exp(Expr::mul(rate, Expr::var(x))));
         return Some(OdeSolution {
             solution,
@@ -110,6 +117,105 @@ fn simplify_exp_ln(e: Expr) -> Expr {
         return unwrapped;
     }
     e
+}
+
+fn is_direct_yprime(e: &Expr, y: &str, x: &str) -> bool {
+    matches!(
+        e,
+        Expr::Derivative(inner, var)
+            if matches!(inner.as_ref(), Expr::Var(name) if name == y)
+            && matches!(var.as_ref(), Expr::Var(name) if name == x)
+    )
+}
+
+fn split_linear_y_term(e: &Expr, y: &str) -> Option<Expr> {
+    match e {
+        Expr::Mul(a, b) => {
+            if matches!(a.as_ref(), Expr::Var(name) if name == y)
+                && !b.variables().iter().any(|v| v == y)
+            {
+                Some((**b).clone())
+            } else if matches!(b.as_ref(), Expr::Var(name) if name == y)
+                && !a.variables().iter().any(|v| v == y)
+            {
+                Some((**a).clone())
+            } else {
+                None
+            }
+        }
+        Expr::Var(name) if name == y => Some(Expr::int(1)),
+        _ => None,
+    }
+}
+
+fn split_power_y_rhs(e: &Expr, y: &str) -> Option<(Expr, i64)> {
+    match e {
+        Expr::Pow(base, exp) if matches!(base.as_ref(), Expr::Var(name) if name == y) => {
+            let n = match exp.as_ref() {
+                Expr::Const(r) => r.numer().to_i64(),
+                _ => None,
+            }?;
+            Some((Expr::int(1), n))
+        }
+        Expr::Mul(a, b) => {
+            if let Some((q, n)) = split_power_y_rhs(a, y)
+                && !b.variables().iter().any(|v| v == y)
+            {
+                return Some((Expr::mul(q, (**b).clone()), n));
+            }
+            if let Some((q, n)) = split_power_y_rhs(b, y)
+                && !a.variables().iter().any(|v| v == y)
+            {
+                return Some((Expr::mul((**a).clone(), q), n));
+            }
+            None
+        }
+        Expr::Div(a, b) => {
+            if let Some((q, n)) = split_power_y_rhs(a, y)
+                && !b.variables().iter().any(|v| v == y)
+            {
+                return Some((Expr::div(q, (**b).clone()), n));
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Solve $y' + P(x)y = Q(x)y^n$ by the Bernoulli substitution $v=y^{1-n}$.
+pub(crate) fn solve_bernoulli(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
+    let Expr::Sub(lhs, rhs) = ode else {
+        return None;
+    };
+    let (derivative, remaining) = match lhs.as_ref() {
+        Expr::Add(a, b) => {
+            if is_direct_yprime(a, y, x) {
+                (a.clone(), (**b).clone())
+            } else if is_direct_yprime(b, y, x) {
+                (b.clone(), (**a).clone())
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    let _ = derivative;
+    let p = split_linear_y_term(&remaining, y)?;
+    let (q, n) = split_power_y_rhs(rhs, y)?;
+    if n == 0 || n == 1 {
+        return None;
+    }
+
+    let one_minus_n = 1 - n;
+    let p_new = Expr::mul(Expr::int(one_minus_n), p);
+    let q_new = Expr::mul(Expr::int(one_minus_n), q);
+    let linear = solve_first_linear(&Expr::int(1), &p_new, &q_new, x)?;
+    let exponent = Expr::div(Expr::int(1), Expr::int(one_minus_n));
+    let solution = Expr::pow(linear.solution, exponent);
+    Some(OdeSolution {
+        solution,
+        constants: vec!["_C1".to_string()],
+    })
 }
 
 /// Attempt separable (`y' - f(x)*g(y) = 0`) or exact (`M(x,y) + N(x,y)*y' = 0`) 1st-order ODEs.

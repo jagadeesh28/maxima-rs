@@ -10,11 +10,11 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 | `rtest_limit.mac` | 289 | 36 | 6 | 247 | 85.7% |
 | `rtest_taylor.mac` | 242 | 48 | 15 | 179 | 76.2% |
 | `rtest_carg.mac` | 55 | 45 | 0 | 10 | 100.0% |
-| `rtest_sign.mac` | 656 | 299 | 167 | 190 | 64.2% |
+| `rtest_sign.mac` | 656 | 295 | 171 | 190 | 63.3% |
 | `rtest_laplace.mac` | 112 | 3 | 1 | 108 | 75.0% |
-| `rtestode.mac` | 109 | 7 | 37 | 65 | 15.9% |
+| `rtestode.mac` | 109 | 32 | 22 | 55 | 59.3% |
 | `rtest_algsys.mac` | 75 | 10 | 0 | 65 | 100.0% |
-| **Total** | **2820** | **656** | **513** | **1651** | **56.1%** |
+| **Total** | **2820** | **677** | **502** | **1641** | **57.4%** |
 
 ---
 
@@ -100,18 +100,18 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #111: `contexts` — expected `[initial,global]`, got `contexts`
 
 ### `rtestode.mac`
-- **Top unsupported:** `cas_none:ode2` (23), `expected_parse_error` (12), `fn:ode2` (7), `fn:ratsimp` (5), `fn:atvalue` (4), `fn:remove` (4), `fn:ic2` (3), `unsupported_relation` (2), `fn:bc2` (1), `fn:ic1` (1)
+- **Top unsupported:** `cas_none:ode2` (13), `expected_parse_error` (12), `fn:ode2` (7), `fn:ratsimp` (5), `fn:atvalue` (4), `fn:remove` (4), `fn:ic2` (3), `unsupported_relation` (2), `fn:bc2` (1), `fn:ic1` (1)
 - **Sample mismatches:**
-  - Pair #3: `ode2('diff(y,x),y,x)` — expected `y=%c`, got `(%c * exp(((-(0 / 1)) * x)))`
-  - Pair #4: `ode2(x^2*'diff(y,x)+3*x*y=sin(x)/x, y, x)` — expected `y = (%c-cos(x))/x^3`, got `((%c + ((-cos(x)) / 1)) / (x ^ 3))`
-  - Pair #6: `method` — expected `linear`, got `method`
-  - Pair #8: `method` — expected `variationofparameters`, got `method`
-  - Pair #11: `ode2((3*x^2+4*x+2)=(2*y-1)*'diff(y,x), y, x)` — expected `y^2-y = x^3+2*x^2+2*x+%c`, got `(((-1) + sqrt((((((4 * (x ^ 3)) + (8 * (x ^ 2))) + ((-4) ...`
-  - Pair #12: `method` — expected `separable`, got `method`
-  - Pair #14: `method` — expected `exact`, got `method`
-  - Pair #16: `method` — expected `exact`, got `method`
+  - Pair #8: `method` — expected `variationofparameters`, got `linear`
+  - Pair #11: `ode2((3*x^2+4*x+2)=(2*y-1)*'diff(y,x), y, x)` — expected `y^2-y = x^3+2*x^2+2*x+%c`, got `y = (((-1) + sqrt((((((4 * (x ^ 3)) + (8 * (x ^ 2))) + ((...`
+  - Pair #14: `method` — expected `exact`, got `separable`
+  - Pair #16: `method` — expected `exact`, got `separable`
   - Pair #17: `intfactor` — expected `exp(2*y)/y`, got `intfactor`
-  - Pair #19: `method` — expected `exact`, got `method`
+  - Pair #19: `method` — expected `exact`, got `separable`
+  - Pair #32: `method` — expected `euler`, got `exact`
+  - Pair #34: `method` — expected `bessel`, got `exact`
+  - Pair #39: `ode2( x^2*'diff(y,x,2)+x*'diff(y,x)+(x^2-1/9)*y=0, y, x)` — expected `y=bessel_j(-1/3,x)*%k2+bessel_j(1/3,x)*%k1`, got `y = ((%k1 * bessel_j(sqrt((1 / 9)), x)) + (%k2 * bessel_j...`
+  - Pair #40: `method` — expected `bessel`, got `exact`
 
 ### `rtest_algsys.mac`
 - **Top unsupported:** `fn:algsys` (56), `fn:ratsimp` (4), `fn:float` (2), `cas_none:float` (1), `fn:freeof` (1), `fn:map` (1)

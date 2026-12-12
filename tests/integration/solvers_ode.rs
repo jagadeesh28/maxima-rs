@@ -213,3 +213,56 @@ fn test_phase_p3_maxima_ode2_constants() {
     assert!(second_solution.variables().iter().any(|v| v == "%k1"));
     assert!(second_solution.variables().iter().any(|v| v == "%k2"));
 }
+
+#[test]
+fn test_phase_p3_euler_cauchy() {
+    let ode = Expr::add(
+        Expr::mul(Expr::pow(Expr::var("x"), Expr::int(2)), ysecond()),
+        Expr::add(
+            Expr::mul(Expr::int(5), Expr::mul(Expr::var("x"), yprime())),
+            Expr::mul(Expr::int(4), Expr::var("y")),
+        ),
+    );
+    let sol = ode2(&ode, "y", "x").expect("Euler-Cauchy solution");
+    let d1 = differentiate(&sol.solution, "x");
+    let d2 = differentiate(&d1, "x");
+    let residual = Expr::add(
+        Expr::mul(Expr::pow(Expr::var("x"), Expr::int(2)), d2),
+        Expr::add(
+            Expr::mul(Expr::int(5), Expr::mul(Expr::var("x"), d1)),
+            Expr::mul(Expr::int(4), sol.solution.clone()),
+        ),
+    );
+    let v = eval_with(&residual, &[("x", 1.7), ("_C1", 1.0), ("_C2", -0.3)]);
+    assert!(v.abs() < 1e-9, "Euler-Cauchy residual {v}");
+}
+
+#[test]
+fn test_phase_p3_bernoulli() {
+    let ode = Expr::sub(
+        Expr::add(
+            yprime(),
+            Expr::mul(Expr::div(Expr::int(2), Expr::var("x")), Expr::var("y")),
+        ),
+        Expr::mul(
+            Expr::div(Expr::int(1), Expr::pow(Expr::var("x"), Expr::int(2))),
+            Expr::pow(Expr::var("y"), Expr::int(3)),
+        ),
+    );
+    let sol = ode2(&ode, "y", "x").expect("Bernoulli solution");
+    let residual = Expr::sub(
+        Expr::add(
+            differentiate(&sol.solution, "x"),
+            Expr::mul(
+                Expr::div(Expr::int(2), Expr::var("x")),
+                sol.solution.clone(),
+            ),
+        ),
+        Expr::mul(
+            Expr::div(Expr::int(1), Expr::pow(Expr::var("x"), Expr::int(2))),
+            Expr::pow(sol.solution, Expr::int(3)),
+        ),
+    );
+    let v = eval_with(&residual, &[("x", 1.7), ("_C1", 1.0)]);
+    assert!(v.abs() < 1e-7, "Bernoulli residual {v}");
+}

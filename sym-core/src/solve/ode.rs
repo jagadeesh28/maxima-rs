@@ -101,6 +101,26 @@ fn linear_terms(e: &Expr, y: &str, x: &str) -> Option<Vec<(u8, Expr)>> {
             {
                 return Some(vec![(o, (**a).clone())]);
             }
+            if independent_of_y(a, y) {
+                if let Some(terms) = linear_terms(b, y, x) {
+                    return Some(
+                        terms
+                            .into_iter()
+                            .map(|(o, c)| (o, Expr::mul((**a).clone(), c)))
+                            .collect(),
+                    );
+                }
+            }
+            if independent_of_y(b, y) {
+                if let Some(terms) = linear_terms(a, y, x) {
+                    return Some(
+                        terms
+                            .into_iter()
+                            .map(|(o, c)| (o, Expr::mul((**b).clone(), c)))
+                            .collect(),
+                    );
+                }
+            }
             None
         }
         Expr::Div(a, b) => {
@@ -161,7 +181,10 @@ pub fn ode2(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
             || b.variables().iter().any(|v| v == x)
             || c.variables().iter().any(|v| v == x)
         {
-            return None;
+            if let Some(solution) = ode_second::solve_bessel_equation(&a, &b, &c, x) {
+                return Some(solution);
+            }
+            return ode_second::solve_euler_cauchy(&a, &b, &c, x);
         }
         if q.is_zero() {
             return ode_second::solve_second(&a, &b, &c, x);
@@ -169,6 +192,9 @@ pub fn ode2(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
         return solve_second_nonhomogeneous(&a, &b, &c, &q, x);
     }
 
+    if let Some(solution) = ode_first::solve_bernoulli(ode, y, x) {
+        return Some(solution);
+    }
     ode_first::solve_separable_or_exact(ode, y, x)
 }
 
