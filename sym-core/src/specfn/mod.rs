@@ -154,7 +154,11 @@ impl SpecialFnKind {
     }
 
     /// Evaluate numerically in `f64` when exact symbolic reduction is unavailable.
-    pub fn eval_f64(&self, args: &[Expr], env: &std::collections::HashMap<String, f64>) -> Option<f64> {
+    pub fn eval_f64(
+        &self,
+        args: &[Expr],
+        env: &std::collections::HashMap<String, f64>,
+    ) -> Option<f64> {
         match self {
             SpecialFnKind::GammaIncomplete if args.len() >= 2 => {
                 let a = args[0].eval(env)?;

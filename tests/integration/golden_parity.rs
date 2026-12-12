@@ -1044,12 +1044,12 @@ impl MacSession {
                         _ => return Err("unsupported:declare".to_string()),
                     };
                     let vars_str = pair[0].trim();
-                    let var_list: Vec<&str> = if vars_str.starts_with('[') && vars_str.ends_with(']')
-                    {
-                        split_top_level_char(&vars_str[1..vars_str.len() - 1], ',')
-                    } else {
-                        vec![vars_str]
-                    };
+                    let var_list: Vec<&str> =
+                        if vars_str.starts_with('[') && vars_str.ends_with(']') {
+                            split_top_level_char(&vars_str[1..vars_str.len() - 1], ',')
+                        } else {
+                            vec![vars_str]
+                        };
                     for v in var_list {
                         let expr = Expr::var(v.trim());
                         self.assumptions = self
@@ -1106,24 +1106,22 @@ impl MacSession {
                             MacValue::Expr(e) => MacValue::Expr(
                                 sym_core::complex::carg_with_assumptions(&e, &self.assumptions),
                             ),
-                            MacValue::Symbol(sym) => MacValue::Expr(
-                                sym_core::complex::carg_with_assumptions(
+                            MacValue::Symbol(sym) => {
+                                MacValue::Expr(sym_core::complex::carg_with_assumptions(
                                     &Expr::var(&sym),
                                     &self.assumptions,
-                                ),
-                            ),
+                                ))
+                            }
                             other => other,
                         })
                         .collect(),
                 )),
-                MacValue::Expr(e) => Ok(MacValue::Expr(
-                    sym_core::complex::carg_with_assumptions(&e, &self.assumptions),
-                )),
+                MacValue::Expr(e) => Ok(MacValue::Expr(sym_core::complex::carg_with_assumptions(
+                    &e,
+                    &self.assumptions,
+                ))),
                 MacValue::Symbol(sym) => Ok(MacValue::Expr(
-                    sym_core::complex::carg_with_assumptions(
-                        &Expr::var(&sym),
-                        &self.assumptions,
-                    ),
+                    sym_core::complex::carg_with_assumptions(&Expr::var(&sym), &self.assumptions),
                 )),
                 other => Ok(other),
             };

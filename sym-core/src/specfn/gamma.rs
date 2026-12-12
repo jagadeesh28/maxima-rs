@@ -264,10 +264,8 @@ pub fn gamma_incomplete_eval(a: &Expr, z: &Expr) -> Option<Expr> {
                 let k = shifted.to_integer().to_i64()?;
                 if (-10..=10).contains(&k) {
                     let exp_neg_z = Expr::exp(Expr::neg(z.clone()));
-                    let mut cur = Expr::mul(
-                        Expr::sqrt(Expr::pi()),
-                        Expr::erfc(Expr::sqrt(z.clone())),
-                    );
+                    let mut cur =
+                        Expr::mul(Expr::sqrt(Expr::pi()), Expr::erfc(Expr::sqrt(z.clone())));
                     if k > 0 {
                         let mut cur_a = half.clone();
                         for _ in 0..k {

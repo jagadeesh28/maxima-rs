@@ -6,6 +6,7 @@
 use maxima_rs::prelude::*;
 use std::collections::HashMap;
 use sym_core::diff::differentiate;
+use sym_core::parser::maxima::{execute_cas, parse_maxima_cas};
 use sym_core::solve::ode2;
 
 fn yprime() -> Expr {
@@ -199,4 +200,16 @@ fn test_phase50_ode_b_nonzero_c_zero_var_coeff_and_nonhomogeneous() {
         Expr::sin(Expr::mul(Expr::int(2), Expr::var("x"))),
     );
     assert!(eval_with(&res_nh, &[("x", 0.5), ("_C1", 1.0), ("_C2", -0.5)]).abs() < 1e-8);
+}
+
+#[test]
+fn test_phase_p3_maxima_ode2_constants() {
+    let first = parse_maxima_cas("ode2('diff(y,x)+y=0,y,x)").expect("parse first-order ode");
+    let first_solution = execute_cas(&first).expect("solve first-order ode");
+    assert!(first_solution.variables().iter().any(|v| v == "%c"));
+
+    let second = parse_maxima_cas("ode2('diff(y,x,2)-y=0,y,x)").expect("parse second-order ode");
+    let second_solution = execute_cas(&second).expect("solve second-order ode");
+    assert!(second_solution.variables().iter().any(|v| v == "%k1"));
+    assert!(second_solution.variables().iter().any(|v| v == "%k2"));
 }
