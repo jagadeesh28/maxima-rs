@@ -1,6 +1,0 @@
-*.info
-nelder_mead-index.lisp
-texinfo.tex
-*.t2p
-*.html
-*.pdf

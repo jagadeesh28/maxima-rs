@@ -1,2 +1,0 @@
-load("coeflist.lisp")$
-load("miller-format.lisp")$
