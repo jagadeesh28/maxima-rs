@@ -5,8 +5,8 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 | Suite | Total Pairs | Passed | Failed | Unsupported | Supported Pass Rate |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | `rtest1.mac` | 208 | 19 | 1 | 188 | 95.0% |
-| `rtest_trig.mac` | 187 | 88 | 31 | 68 | 73.9% |
-| `rtest_integrate.mac` | 887 | 133 | 308 | 446 | 30.2% |
+| `rtest_trig.mac` | 187 | 96 | 23 | 68 | 80.7% |
+| `rtest_integrate.mac` | 887 | 197 | 244 | 446 | 44.7% |
 | `rtest_limit.mac` | 289 | 36 | 6 | 247 | 85.7% |
 | `rtest_taylor.mac` | 242 | 48 | 15 | 179 | 76.2% |
 | `rtest_carg.mac` | 55 | 45 | 0 | 10 | 100.0% |
@@ -14,7 +14,7 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 | `rtest_laplace.mac` | 112 | 4 | 1 | 107 | 80.0% |
 | `rtestode.mac` | 109 | 53 | 15 | 41 | 77.9% |
 | `rtest_algsys.mac` | 75 | 10 | 0 | 65 | 100.0% |
-| **Total** | **2820** | **741** | **544** | **1535** | **57.7%** |
+| **Total** | **2820** | **813** | **472** | **1535** | **63.3%** |
 
 ---
 
@@ -28,30 +28,30 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 ### `rtest_trig.mac`
 - **Top unsupported:** `expected_parse_error` (25), `parse_error` (10), `fn:atan2` (8), `fn:append` (6), `fn:float_trig_test` (3), `fn:subst` (3), `fn:csch` (2), `fn:acoth` (1), `fn:acsch` (1), `fn:bfloat_trig_test` (1)
 - **Sample mismatches:**
-  - Pair #69: `tan(n*2*%pi)` — expected `0`, got `tan((n * (2 * %pi)))`
-  - Pair #90: `sin(%i*y2/2)` — expected `-sqrt(1-cos(%i*y2))/sqrt(2)`, got `(sqrt((1 - cos((%i * y2)))) / sqrt(2))`
-  - Pair #91: `sin((2*%pi+%i*y2)/2)` — expected `sqrt(1-cos(2*%pi+%i*y2))/sqrt(2)`, got `(sqrt((1 - cos((%i * y2)))) / sqrt(2))`
-  - Pair #92: `sin((2*%pi+%i*y1)/2)` — expected `-sqrt(1-cos(2*%pi+%i*y1))/sqrt(2)`, got `(sqrt((1 - cos((%i * y1)))) / sqrt(2))`
-  - Pair #95: `sin((2*%pi+%i*yneg)/2)` — expected `sqrt(1-cos(2*%pi+%i*yneg))/sqrt(2)`, got `(sqrt((1 - cos((%i * yneg)))) / sqrt(2))`
-  - Pair #97: `sin((2*%pi+%i*ypos)/2)` — expected `-sqrt(1-cos(2*%pi+%i*ypos))/sqrt(2)`, got `(sqrt((1 - cos((%i * ypos)))) / sqrt(2))`
-  - Pair #104: `cos((%pi+%i*y2)/2)` — expected `sqrt(1+cos(%pi+%i*y2))/sqrt(2)`, got `(sqrt((1 + (-cos((%i * y2))))) / sqrt(2))`
-  - Pair #105: `cos((%pi+%i*y1)/2)` — expected `-sqrt(1+cos(%pi+%i*y1))/sqrt(2)`, got `(sqrt((1 + (-cos((%i * y1))))) / sqrt(2))`
-  - Pair #108: `cos((%pi+%i*yneg)/2)` — expected `sqrt(1+cos(%pi+%i*yneg))/sqrt(2)`, got `(sqrt((1 + (-cos((%i * yneg))))) / sqrt(2))`
-  - Pair #110: `cos((%pi+%i*ypos)/2)` — expected `-sqrt(1+cos(%pi+%i*ypos))/sqrt(2)`, got `(sqrt((1 + (-cos((%i * ypos))))) / sqrt(2))`
+  - Pair #91: `sin((2*%pi+%i*y2)/2)` — expected `sqrt(1-cos(2*%pi+%i*y2))/sqrt(2)`, got `(-(sqrt((1 - cos((%i * y2)))) / sqrt(2)))`
+  - Pair #94: `sin((x1+%i*yneg)/2)` — expected `sqrt(1-cos(x1+%i*yneg))/sqrt(2)`, got `(-(sqrt((1 - cos((x1 + (%i * yneg))))) / sqrt(2)))`
+  - Pair #95: `sin((2*%pi+%i*yneg)/2)` — expected `sqrt(1-cos(2*%pi+%i*yneg))/sqrt(2)`, got `(-(sqrt((1 - cos((%i * yneg)))) / sqrt(2)))`
+  - Pair #103: `cos(%i*y2/2)` — expected `sqrt(1+cos(%i*y2))/sqrt(2)`, got `(-(sqrt((1 + cos((%i * y2)))) / sqrt(2)))`
+  - Pair #104: `cos((%pi+%i*y2)/2)` — expected `sqrt(1+cos(%pi+%i*y2))/sqrt(2)`, got `(-(sqrt((1 + (-cos((%i * y2))))) / sqrt(2)))`
+  - Pair #107: `cos((x1+%i*yneg)/2)` — expected `sqrt(1+cos(x1+%i*yneg))/sqrt(2)`, got `(-(sqrt((1 + cos((x1 + (%i * yneg))))) / sqrt(2)))`
+  - Pair #108: `cos((%pi+%i*yneg)/2)` — expected `sqrt(1+cos(%pi+%i*yneg))/sqrt(2)`, got `(-(sqrt((1 + (-cos((%i * yneg))))) / sqrt(2)))`
+  - Pair #112: `sinh(x/2)` — expected `abs(x)/x*sqrt((cosh(x)-1)/2)`, got `sqrt(((cosh(x) + (-1)) / 2))`
+  - Pair #116: `sinh(%i*x1/2)` — expected `abs(x1)/x1*sqrt((cosh(%i*x1)-1)/2)`, got `sqrt(((cosh((%i * x1)) + (-1)) / 2))`
+  - Pair #118: `sinh((xneg+%i*x1)/2)` — expected `sqrt((xneg+%i*x1)^2)/(xneg+%i*x1)*sqrt((cosh(xneg+%i*x1)-...`, got `sqrt(((cosh((xneg + (%i * x1))) + (-1)) / 2))`
 
 ### `rtest_integrate.mac`
 - **Top unsupported:** `fn:integrate` (131), `fn:expand` (120), `expected_parse_error` (83), `fn:diffcheck` (41), `fn:multthru` (13), `fn:round` (13), `fn:risch` (11), `fn:niceindices` (10), `defint_unevaluated` (7), `fn:freeof` (3)
 - **Sample mismatches:**
-  - Pair #12: `integrate(a^(b*(z^r)^p),z)` — expected `z*gamma_incomplete(1/(p*r),-log(a)*b*(z^r)^p) /(-p*r*(-b*...`, got `integrate((a ^ (b * ((z ^ r) ^ p))), z)`
-  - Pair #15: `integrate(%e^(a*z^r),z)` — expected `-z*gamma_incomplete(1/r,-a*z^r)/(r*(-a*z^r)^(1/r))`, got `((-(z * gamma_incomplete((1 / r), (-(a * (z ^ r)))))) / (...`
-  - Pair #20: `integrate(%e^(a*(z^r)^p),z)` — expected `-z*gamma_incomplete(1/(p*r),-a*(z^r)^p)/(p*r*(-a*(z^r)^p)...`, got `integrate((%e ^ (a * ((z ^ r) ^ p))), z)`
-  - Pair #22: `integrate(%e^(a*sqrt(z^2)),z)` — expected `%e^(a*z)/a`, got `integrate((%e ^ (a * sqrt((z ^ 2)))), z)`
-  - Pair #27: `integrate(z^(v-1)*%e^(a*z),z)` — expected `-gamma_incomplete(v,-a*z)*z^v/(-a*z)^v`, got `((-((1 * ((z ^ ((v - 1) + 1)) * gamma_incomplete((((v - 1...`
-  - Pair #28: `integrate(z^(v-1)*%e^z,z)` — expected `-gamma_incomplete(v,-z)*z^v/(-z)^v`, got `((-((1 * ((z ^ ((v - 1) + 1)) * gamma_incomplete((((v - 1...`
-  - Pair #32: `integrate(sqrt(z^2)*%e^(a*z),z)` — expected `(a*z-1)*%e^(a*z)/a^2`, got `integrate((sqrt((z ^ 2)) * (%e ^ (a * z))), z)`
-  - Pair #47: `integrate(sqrt(z)*%e^(a*z),z)` — expected `-((gamma_incomplete(3/2,-(a*z))*z^(3/2))/(-(a*z))^(3/2))`, got `integrate((sqrt(z) * (%e ^ (a * z))), z)`
-  - Pair #50: `integrate(z^(3/2)*%e^(a*z),z)` — expected `-((gamma_incomplete(5/2,-(a*z))*z^(5/2))/(-(a*z))^(5/2))`, got `((-((1 * ((z ^ ((3 / 2) + 1)) * gamma_incomplete((((3 / 2...`
-  - Pair #53: `integrate(z^(5/2)*%e^(a*z),z)` — expected `-((gamma_incomplete(7/2,-(a*z))*z^(7/2))/(-(a*z))^(7/2))`, got `((-((1 * ((z ^ ((5 / 2) + 1)) * gamma_incomplete((((5 / 2...`
+  - Pair #47: `integrate(sqrt(z)*%e^(a*z),z)` — expected `-((gamma_incomplete(3/2,-(a*z))*z^(3/2))/(-(a*z))^(3/2))`, got `((-((z ^ 3/2) * gamma_incomplete(3/2, (-(a * z))))) / ((-...`
+  - Pair #50: `integrate(z^(3/2)*%e^(a*z),z)` — expected `-((gamma_incomplete(5/2,-(a*z))*z^(5/2))/(-(a*z))^(5/2))`, got `((-((z ^ 5/2) * gamma_incomplete(5/2, (-(a * z))))) / ((-...`
+  - Pair #53: `integrate(z^(5/2)*%e^(a*z),z)` — expected `-((gamma_incomplete(7/2,-(a*z))*z^(7/2))/(-(a*z))^(7/2))`, got `((-((z ^ 7/2) * gamma_incomplete(7/2, (-(a * z))))) / ((-...`
+  - Pair #56: `integrate(z^(7/2)*%e^(a*z),z)` — expected `-((gamma_incomplete(9/2,-(a*z))*z^(9/2))/(-(a*z))^(9/2))`, got `((-((z ^ 9/2) * gamma_incomplete(9/2, (-(a * z))))) / ((-...`
+  - Pair #59: `integrate(z^(9/2)*%e^(a*z),z)` — expected `-((gamma_incomplete(11/2,-(a*z))*z^(11/2))/(-(a*z))^(11/2))`, got `((-((z ^ 11/2) * gamma_incomplete(11/2, (-(a * z))))) / (...`
+  - Pair #76: `integrate(%e^(a*z+b)/sqrt(z),z)` — expected `-((%e^b*gamma_incomplete(1/2,-(a*z))*sqrt(z))/sqrt(-(a*z)))`, got `((-(exp(b) * ((z ^ 1/2) * gamma_incomplete(1/2, (-(a * z)...`
+  - Pair #119: `integrate(z*%e^(c*z)/(b+a*z),z)` — expected `z*%e^(c*z)/(a*c*z+b*c)-b*'integrate(%e^(c*z)/(a^2*c*z^2+2...`, got `integrate(((z * (%e ^ (c * z))) / (b + (a * z))), z)`
+  - Pair #120: `integrate(z^2*%e^(c*z)/(b+a*z),z)` — expected `(c*z^2-z)*%e^(c*z)/(a*c^2*z+b*c^2)-'integrate( (b*c*z-b)*...`, got `integrate((((z ^ 2) * (%e ^ (c * z))) / (b + (a * z))), z)`
+  - Pair #121: `integrate(z*%e^(c*z)/(b+a*z)^2,z)` — expected `'integrate((a*z-b)*%e^(c*z)/(a^3*c*z^3+3*a^2*b*c*z^2+3*a*...`, got `integrate(((z * (%e ^ (c * z))) / ((b + (a * z)) ^ 2)), z)`
+  - Pair #122: `integrate(z^2*%e^(c*z)/(b+a*z)^2,z)` — expected `z^2*%e^(c*z)/(a^2*c*z^2+2*a*b*c*z+b^2*c) -2*b*'integrate(...`, got `integrate((((z ^ 2) * (%e ^ (c * z))) / ((b + (a * z)) ^ ...`
 
 ### `rtest_limit.mac`
 - **Top unsupported:** `cas_none:limit` (107), `fn:limit` (69), `expected_parse_error` (27), `fn:tlimit` (15), `fn:gruntz` (13), `defint_unevaluated` (4), `fn:newcontext` (3), `fn:killcontext` (2), `assume_contradiction` (1), `cas_none:sum` (1)

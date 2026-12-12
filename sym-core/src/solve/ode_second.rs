@@ -209,7 +209,30 @@ fn normalize_leading_sign(a: &Expr, b: &Expr, c: &Expr) -> (Expr, Expr, Expr) {
 }
 
 /// Return fundamental solution pair `(y1, y2)` for `a·y'' + b·y' + c·y = 0`.
+#[cfg(feature = "assume")]
+pub(crate) fn solve_second_bases(
+    a: &Expr,
+    b: &Expr,
+    c: &Expr,
+    x: &str,
+    assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<(Expr, Expr)> {
+    solve_second_bases_inner(a, b, c, x, assumptions)
+}
+
+#[cfg(not(feature = "assume"))]
 pub(crate) fn solve_second_bases(a: &Expr, b: &Expr, c: &Expr, x: &str) -> Option<(Expr, Expr)> {
+    solve_second_bases_inner(a, b, c, x, None)
+}
+
+fn solve_second_bases_inner(
+    a: &Expr,
+    b: &Expr,
+    c: &Expr,
+    x: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+    #[cfg(not(feature = "assume"))] _assumptions: Option<&()>,
+) -> Option<(Expr, Expr)> {
     let a_f = expand(a);
     let b_f = expand(b);
     let c_f = expand(c);
@@ -276,7 +299,10 @@ pub(crate) fn solve_second_bases(a: &Expr, b: &Expr, c: &Expr, x: &str) -> Optio
     #[cfg(feature = "assume")]
     {
         use crate::assume::{Assumptions, Sign};
-        match Assumptions::new().csign(&disc) {
+        match match assumptions {
+            Some(ctx) => ctx.csign(&disc),
+            None => Assumptions::new().csign(&disc),
+        } {
             Sign::Pos => {
                 let sq = Expr::sqrt(disc);
                 let r1 = Expr::div(Expr::add(neg_b.clone(), sq.clone()), two_a.clone());
@@ -525,7 +551,11 @@ pub(crate) fn solve_euler_cauchy(
 
 /// Solve `a·y'' + b·y' + c·y = 0`.
 pub(crate) fn solve_second(a: &Expr, b: &Expr, c: &Expr, x: &str) -> Option<OdeSolution> {
-    let (y1, y2) = solve_second_bases(a, b, c, x)?;
+    #[cfg(feature = "assume")]
+    let bases = solve_second_bases(a, b, c, x, None);
+    #[cfg(not(feature = "assume"))]
+    let bases = solve_second_bases(a, b, c, x);
+    let (y1, y2) = bases?;
     let disc = crate::poly::ratsimp(&Expr::sub(
         Expr::pow(b.clone(), Expr::int(2)),
         Expr::mul(Expr::int(4), Expr::mul(a.clone(), c.clone())),

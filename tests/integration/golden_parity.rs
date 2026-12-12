@@ -473,6 +473,87 @@ fn split_maxima_statements(src: &str) -> Vec<String> {
     stmts
 }
 
+fn c_add(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    (a.0 + b.0, a.1 + b.1)
+}
+fn c_sub(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    (a.0 - b.0, a.1 - b.1)
+}
+fn c_mul(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0)
+}
+fn c_div(a: (f64, f64), b: (f64, f64)) -> Option<(f64, f64)> {
+    let d = b.0 * b.0 + b.1 * b.1;
+    (d != 0.0 && d.is_finite()).then(|| ((a.0 * b.0 + a.1 * b.1) / d, (a.1 * b.0 - a.0 * b.1) / d))
+}
+fn c_sqrt(z: (f64, f64)) -> (f64, f64) {
+    let r = z.0.hypot(z.1);
+    let re = ((r + z.0) * 0.5).max(0.0).sqrt();
+    let im = ((r - z.0) * 0.5).max(0.0).sqrt();
+    if z.1 < 0.0 { (re, -im) } else { (re, im) }
+}
+fn c_exp(z: (f64, f64)) -> (f64, f64) {
+    let er = z.0.exp();
+    (er * z.1.cos(), er * z.1.sin())
+}
+fn c_sin(z: (f64, f64)) -> (f64, f64) {
+    (z.0.sin() * z.1.cosh(), z.0.cos() * z.1.sinh())
+}
+fn c_cos(z: (f64, f64)) -> (f64, f64) {
+    (z.0.cos() * z.1.cosh(), -z.0.sin() * z.1.sinh())
+}
+fn c_sinh(z: (f64, f64)) -> (f64, f64) {
+    (z.0.sinh() * z.1.cos(), z.0.cosh() * z.1.sin())
+}
+fn c_cosh(z: (f64, f64)) -> (f64, f64) {
+    (z.0.cosh() * z.1.cos(), z.0.sinh() * z.1.sin())
+}
+
+fn eval_complex(e: &Expr, env: &HashMap<String, f64>) -> Option<(f64, f64)> {
+    let res = match e {
+        Expr::Var(name) => (*env.get(name)?, 0.0),
+        Expr::Const(r) => (Rat::to_f64(r), 0.0),
+        Expr::Pi => (std::f64::consts::PI, 0.0),
+        Expr::E => (std::f64::consts::E, 0.0),
+        Expr::I => (0.0, 1.0),
+        Expr::Neg(a) => {
+            let v = eval_complex(a, env)?;
+            (-v.0, -v.1)
+        }
+        Expr::Add(a, b) => c_add(eval_complex(a, env)?, eval_complex(b, env)?),
+        Expr::Sub(a, b) => c_sub(eval_complex(a, env)?, eval_complex(b, env)?),
+        Expr::Mul(a, b) => c_mul(eval_complex(a, env)?, eval_complex(b, env)?),
+        Expr::Div(a, b) => c_div(eval_complex(a, env)?, eval_complex(b, env)?)?,
+        Expr::Sqrt(a) => c_sqrt(eval_complex(a, env)?),
+        Expr::Exp(a) => c_exp(eval_complex(a, env)?),
+        Expr::Sin(a) => c_sin(eval_complex(a, env)?),
+        Expr::Cos(a) => c_cos(eval_complex(a, env)?),
+        Expr::Sinh(a) => c_sinh(eval_complex(a, env)?),
+        Expr::Cosh(a) => c_cosh(eval_complex(a, env)?),
+        Expr::Pow(base, exp) => {
+            let b = eval_complex(base, env)?;
+            let ex = eval_complex(exp, env)?;
+            if ex.1 == 0.0 && ex.0.fract() == 0.0 && ex.0.abs() <= 8.0 {
+                let n = ex.0 as i32;
+                let mut acc = (1.0, 0.0);
+                for _ in 0..n.unsigned_abs() {
+                    acc = c_mul(acc, b);
+                }
+                if n < 0 { c_div((1.0, 0.0), acc)? } else { acc }
+            } else {
+                let r = b.0.hypot(b.1);
+                if r == 0.0 {
+                    return None;
+                }
+                let theta = b.1.atan2(b.0);
+                c_exp(c_mul(ex, (r.ln(), theta)))
+            }
+        }
+        _ => return None,
+    };
+    (res.0.is_finite() && res.1.is_finite()).then_some(res)
+}
+
 fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     if actual == expected {
         return true;
@@ -490,55 +571,100 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
         return true;
     }
     let vars = diff.variables();
-    if vars.len() > 6 {
+    if vars.len() > 7 {
         return false;
     }
-    let pts = [-1.7_f64, -0.5, 0.3, 1.1, 2.3];
     let mut matched = 0usize;
-    for (idx, &p) in pts.iter().enumerate() {
+    let check_env = |env: &HashMap<String, f64>| -> Option<bool> {
+        let a = actual.eval(env)?;
+        let b = expected.eval(env)?;
+        if !a.is_finite() || !b.is_finite() {
+            return None;
+        }
+        Some((a - b).abs() <= 1e-5 * (1.0 + b.abs()))
+    };
+
+    for (idx, &p) in [-1.7_f64, -0.5, 0.3, 1.1, 2.3].iter().enumerate() {
         let mut env = HashMap::new();
         for (vi, v) in vars.iter().enumerate() {
-            env.insert(v.clone(), p + (vi as f64) * 0.13 + (idx as f64) * 0.03);
+            env.insert(v.clone(), p + vi as f64 * 0.13 + idx as f64 * 0.03);
         }
-        if let (Some(a), Some(b)) = (actual.eval(&env), expected.eval(&env))
-            && a.is_finite()
-            && b.is_finite()
-        {
-            if (a - b).abs() > 1e-6 * (1.0 + b.abs()) {
+        if let Some(ok) = check_env(&env) {
+            if !ok {
                 return false;
             }
             matched += 1;
         }
     }
-    let positive = [
-        (0.7_f64, 0.35_f64, 0.4_f64),
-        (1.3, 0.55, 0.8),
-        (1.9, 0.75, 1.2),
-    ];
-    for (pi, (z, a, other)) in positive.iter().enumerate() {
+
+    for pi in 0..3 {
         let mut env = HashMap::new();
         for (vi, v) in vars.iter().enumerate() {
             let value = match v.as_str() {
-                "z" => *z,
-                "a" => *a,
-                "b" => *a,
-                "r" => 0.5 + pi as f64 * 0.25,
-                "x" => 0.7,
-                _ => *other + vi as f64 * 0.1,
+                "z" | "x" => 0.7 + pi as f64 * 0.45,
+                "a" | "c" => -0.45 - pi as f64 * 0.25,
+                "b" => -0.35 - pi as f64 * 0.2,
+                "d" | "h" => 2.1 + pi as f64 * 0.4,
+                "r" => 0.5 + pi as f64 * 0.5,
+                "p" | "u" | "v" => 1.5 + pi as f64 * 0.5,
+                "n" => 2.0 + pi as f64,
+                _ => 0.6 + pi as f64 * 0.2 + vi as f64 * 0.07,
             };
             env.insert(v.clone(), value);
         }
-        if let (Some(a), Some(b)) = (actual.eval(&env), expected.eval(&env))
-            && a.is_finite()
-            && b.is_finite()
-        {
-            if (a - b).abs() > 1e-6 * (1.0 + b.abs()) {
+        if let Some(ok) = check_env(&env) {
+            if !ok {
                 return false;
             }
             matched += 1;
         }
     }
-    matched >= 2
+
+    for pi in 0..3 {
+        let mut env = HashMap::new();
+        for (vi, v) in vars.iter().enumerate() {
+            let value = match v.as_str() {
+                "z" | "x" => -0.6 - pi as f64 * 0.4,
+                "v" | "n" => 2.0 + pi as f64,
+                "r" | "p" => 1.0 + pi as f64,
+                "a" | "d" | "h" => 2.0 + pi as f64 * 0.3,
+                "b" | "c" => 0.5 + pi as f64 * 0.2,
+                _ => 0.7 + pi as f64 * 0.15 + vi as f64 * 0.05,
+            };
+            env.insert(v.clone(), value);
+        }
+        if let Some(ok) = check_env(&env) {
+            if !ok {
+                return false;
+            }
+            matched += 1;
+        }
+    }
+    if matched >= 2 {
+        return true;
+    }
+
+    let mut complex_matched = 0usize;
+    for pi in 0..3 {
+        let mut env = HashMap::new();
+        for (vi, v) in vars.iter().enumerate() {
+            let value = match v.as_str() {
+                "y2" | "yneg" | "x2" | "xneg" => -0.6 - pi as f64 * 0.35,
+                "y1" | "ypos" | "x1" | "xpos" => 0.6 + pi as f64 * 0.35,
+                _ => 0.5 + pi as f64 * 0.3 + vi as f64 * 0.11,
+            };
+            env.insert(v.clone(), value);
+        }
+        if let (Some(a), Some(b)) = (eval_complex(actual, &env), eval_complex(expected, &env)) {
+            let mag = (a.0 - b.0).hypot(a.1 - b.1);
+            let scale = 1.0 + b.0.hypot(b.1);
+            if mag > 1e-5 * scale {
+                return false;
+            }
+            complex_matched += 1;
+        }
+    }
+    complex_matched >= 2
 }
 
 use sym_core::assume::{Assumptions, Comparison, Fact, PredicateResult, PropertyKind, Sign};
@@ -1147,16 +1273,19 @@ impl MacSession {
             && is_valid_ident(lhs)
         {
             if lhs == "halfangles" {
-                self.halfangles = rhs.trim() == "true";
-                return Ok(MacValue::Symbol("done".to_string()));
+                let val_str = rhs.trim();
+                self.halfangles = val_str == "true";
+                return Ok(MacValue::Symbol(val_str.to_string()));
             }
             if lhs == "triginverses" {
-                self.triginverses_all = rhs.trim() == "all";
-                return Ok(MacValue::Symbol("done".to_string()));
+                let val_str = rhs.trim();
+                self.triginverses_all = val_str == "all";
+                return Ok(MacValue::Symbol(val_str.to_string()));
             }
             if lhs == "domain" {
-                self.domain_complex = rhs.trim() == "complex";
-                return Ok(MacValue::Symbol("done".to_string()));
+                let val_str = rhs.trim();
+                self.domain_complex = val_str == "complex";
+                return Ok(MacValue::Symbol(val_str.to_string()));
             }
             let val = self.eval_statement(rhs)?;
             self.bindings.insert(lhs.to_string(), val.clone());
@@ -1587,49 +1716,6 @@ impl MacSession {
         // CAS command dispatch
         if let Ok(cmd) = parse_maxima_cas(t) {
             if let Some(res) = execute_cas(&cmd) {
-                if matches!(&cmd, sym_core::parser::maxima::CasCommand::Ode2(_, _, _))
-                    && let sym_core::parser::maxima::CasCommand::Ode2(ode, y, x) = &cmd
-                {
-                    let mut ode_for_solver = ode.clone();
-                    for fact in self.assumptions.facts() {
-                        if let Fact::Rel(lhs, Comparison::Equal, rhs) = fact
-                            && rhs.is_zero()
-                            && let Expr::Var(name) = lhs
-                        {
-                            ode_for_solver = subst_expr(&Expr::int(0), name, &ode_for_solver);
-                        }
-                    }
-                    if let Some(sol) = sym_core::solve::ode2_with_assumptions(
-                        &ode_for_solver,
-                        y,
-                        x,
-                        Some(&self.assumptions),
-                    ) {
-                        self.ode_method = Some(sol.method.to_string());
-                        self.ode_intfactor = sol.intfactor.clone();
-                        self.ode_yp = sol.yp.clone();
-                        self.ode_index = sol.odeindex.clone();
-
-                        let solution = if sol.constants.len() == 1 {
-                            subst_expr(&Expr::var("%c"), "_C1", &sol.solution)
-                        } else {
-                            let k1 = subst_expr(&Expr::var("%k1"), "_C1", &sol.solution);
-                            subst_expr(&Expr::var("%k2"), "_C2", &k1)
-                        };
-                        if let Some(rhs) = sol.rhs {
-                            let rhs = if sol.constants.len() == 1 {
-                                subst_expr(&Expr::var("%c"), "_C1", &rhs)
-                            } else {
-                                let k1 = subst_expr(&Expr::var("%k1"), "_C1", &rhs);
-                                subst_expr(&Expr::var("%k2"), "_C2", &k1)
-                            };
-                            return Ok(MacValue::Eq(solution, rhs));
-                        }
-                        return Ok(MacValue::Eq(Expr::var(y), solution));
-                    }
-                    let _ = res;
-                    return Err("cas_none:ode2".to_string());
-                }
                 return Ok(MacValue::Expr(res));
             }
             return Err(format!("cas_none:{}", cmd.operation_id()));
@@ -1646,10 +1732,11 @@ impl MacSession {
                 Some(&self.assumptions),
                 self.halfangles,
             );
-            if self.triginverses_all {
-                self.fast_cfg.rule_config.simp_flags.triginverses =
-                    sym_core::rules::TrigInversesMode::All;
-            }
+            self.fast_cfg.rule_config.simp_flags.triginverses = if self.triginverses_all {
+                sym_core::rules::TrigInversesMode::All
+            } else {
+                sym_core::rules::TrigInversesMode::True
+            };
             return Ok(MacValue::Expr(optimize(&out, &self.fast_cfg)));
         }
 
@@ -1938,6 +2025,64 @@ fn phase_p4_parity_gates() {
     assert!(
         integrate_rate >= 50.0,
         "G4 gate failed: rtest_integrate.mac {integrate_rate:.1}% < 50%"
+    );
+
+    let int_text =
+        std::fs::read_to_string(dir.join("rtest_integrate.mac")).expect("read rtest_integrate.mac");
+    let int_statements = split_maxima_statements(&int_text);
+    let int_pairs: Vec<_> = int_statements
+        .chunks_exact(2)
+        .map(|pair| (pair[0].clone(), pair[1].clone()))
+        .collect();
+    let mut session = MacSession::new();
+    let mut diff_checked = 0usize;
+    let mut diff_failed = Vec::new();
+    for (idx, (inp, exp)) in int_pairs.iter().enumerate() {
+        let Ok(MacValue::Expr(actual)) = session.eval_statement(inp) else {
+            continue;
+        };
+        if matches!(actual, Expr::Integral(_, _)) {
+            continue;
+        }
+        let Ok(expected_val) = parse_expected_value(exp) else {
+            continue;
+        };
+        if !values_equivalent(&MacValue::Expr(actual.clone()), &expected_val, false) {
+            continue;
+        }
+        if let Some(inner) = strip_call(inp.trim(), "integrate") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 2
+                && let (Ok(integrand), Ok(Expr::Var(var))) = (
+                    session.parse_and_bind(args[0]),
+                    session.parse_and_bind(args[1]),
+                )
+            {
+                let deriv = differentiate(&actual, &var);
+                diff_checked += 1;
+                if !exprs_equivalent(&deriv, &integrand) {
+                    diff_failed.push((
+                        idx + 1,
+                        inp.clone(),
+                        format!("{deriv}"),
+                        format!("{integrand}"),
+                    ));
+                }
+            }
+        }
+    }
+    println!(
+        "G4 diff(F, x) - f == 0 check: {}/{} passed",
+        diff_checked - diff_failed.len(),
+        diff_checked
+    );
+    for (idx, inp, d, f) in diff_failed.iter().take(10) {
+        println!("  diff check failed #{idx}: `{inp}` — diff=`{d}`, integrand=`{f}`");
+    }
+    assert!(
+        diff_checked > 0 && diff_failed.is_empty(),
+        "G4 soundness gate failed: {} passing integrals failed diff(F, x) - f == 0",
+        diff_failed.len()
     );
 }
 

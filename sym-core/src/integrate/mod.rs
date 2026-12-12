@@ -288,6 +288,9 @@ fn integrate_core(expr: &Expr, var: &str, assumptions: Option<&Assumptions>) -> 
             if let Some(r) = ibp::try_ibp(expr, var) {
                 return r;
             }
+            if let Some(r) = sin::try_u_sub(expr, var) {
+                return r;
+            }
             noun(expr, var)
         }
     }
@@ -321,6 +324,9 @@ fn integrate_core(expr: &Expr, var: &str, assumptions: Option<()>) -> Expr {
             if let Some(r) = ibp::try_ibp(expr, var) {
                 return r;
             }
+            if let Some(r) = sin::try_u_sub(expr, var) {
+                return r;
+            }
             noun(expr, var)
         }
     }
@@ -345,6 +351,9 @@ fn integrate_product(
         return r;
     }
     if let Some(r) = ibp::try_ibp(expr, var) {
+        return r;
+    }
+    if let Some(r) = sin::try_u_sub(expr, var) {
         return r;
     }
     // Expand polynomial/distributive products such as x*(x + 1)
@@ -374,6 +383,9 @@ fn integrate_product(expr: &Expr, a: &Expr, b: &Expr, var: &str, _assumptions: O
         return r;
     }
     if let Some(r) = ibp::try_ibp(expr, var) {
+        return r;
+    }
+    if let Some(r) = sin::try_u_sub(expr, var) {
         return r;
     }
     let expanded = crate::poly::expand(expr);
@@ -407,6 +419,9 @@ fn integrate_quotient(expr: &Expr, a: &Expr, b: &Expr, var: &str) -> Expr {
         if let Some(r) = integrate_power_denominator(a, b, var) {
             return r;
         }
+    }
+    if let Some(r) = sin::try_u_sub(expr, var) {
+        return r;
     }
     if let Some(r) = hermite::integrate_rational(expr, var) {
         return r;
@@ -524,6 +539,10 @@ fn integrate_pow(expr: &Expr, base: &Expr, exp: &Expr, var: &str) -> Expr {
         }
     }
     if let Some(r) = sin::integrate_elementary(expr, var) {
+        return r;
+    }
+    #[cfg(feature = "specfn")]
+    if let Some(r) = sin::try_integrate_exp_form_expr(expr, var) {
         return r;
     }
     noun(expr, var)

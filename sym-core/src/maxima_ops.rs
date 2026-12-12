@@ -742,23 +742,30 @@ fn expr_to_i64(e: &Expr) -> Option<i64> {
 }
 
 #[cfg(feature = "assume")]
-fn is_integer_multiple_of_pi(arg: &Expr, assumptions: Option<&crate::assume::Assumptions>) -> bool {
+fn is_integer_expr(e: &Expr, assumptions: Option<&crate::assume::Assumptions>) -> bool {
     use crate::assume::{PredicateResult, PropertyKind};
-    let is_integer = |e: &Expr| -> bool {
-        match e {
-            Expr::Const(r) => Rat::is_integer(r),
-            Expr::Neg(inner) => matches!(inner.as_ref(), Expr::Const(r) if Rat::is_integer(r)),
-            _ => assumptions.is_some_and(|ctx| {
-                ctx.has_property(e, PropertyKind::Integer) == PredicateResult::True
-            }),
+    match e {
+        Expr::Const(r) => Rat::is_integer(r),
+        Expr::Neg(inner) => is_integer_expr(inner, assumptions),
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) => {
+            is_integer_expr(a, assumptions) && is_integer_expr(b, assumptions)
         }
-    };
+        _ => assumptions
+            .is_some_and(|ctx| ctx.has_property(e, PropertyKind::Integer) == PredicateResult::True),
+    }
+}
+
+#[cfg(feature = "assume")]
+fn is_integer_multiple_of_pi(arg: &Expr, assumptions: Option<&crate::assume::Assumptions>) -> bool {
     match arg {
         Expr::Pi => true,
         Expr::Neg(inner) => is_integer_multiple_of_pi(inner, assumptions),
         Expr::Mul(a, b) => {
-            (is_integer(a) && is_integer_multiple_of_pi(b, assumptions))
-                || (is_integer(b) && is_integer_multiple_of_pi(a, assumptions))
+            (is_integer_expr(a, assumptions) && is_integer_multiple_of_pi(b, assumptions))
+                || (is_integer_expr(b, assumptions) && is_integer_multiple_of_pi(a, assumptions))
+        }
+        Expr::Add(a, b) | Expr::Sub(a, b) => {
+            is_integer_multiple_of_pi(a, assumptions) && is_integer_multiple_of_pi(b, assumptions)
         }
         _ => false,
     }
@@ -781,6 +788,55 @@ fn split_half_arg(arg: &Expr) -> Option<Expr> {
 }
 
 #[cfg(feature = "assume")]
+fn split_real_imag(u: &Expr) -> (Expr, Expr) {
+    #[cfg(feature = "complex")]
+    match u {
+        Expr::I => (Expr::int(0), Expr::int(1)),
+        Expr::Neg(inner) => {
+            let (re, im) = split_real_imag(inner);
+            (Expr::neg(re), Expr::neg(im))
+        }
+        Expr::Add(a, b) => {
+            let (ra, ia) = split_real_imag(a);
+            let (rb, ib) = split_real_imag(b);
+            (Expr::add(ra, rb), Expr::add(ia, ib))
+        }
+        Expr::Sub(a, b) => {
+            let (ra, ia) = split_real_imag(a);
+            let (rb, ib) = split_real_imag(b);
+            (Expr::sub(ra, rb), Expr::sub(ia, ib))
+        }
+        Expr::Mul(a, b) if matches!(a.as_ref(), Expr::I) => (Expr::int(0), (**b).clone()),
+        Expr::Mul(a, b) if matches!(b.as_ref(), Expr::I) => (Expr::int(0), (**a).clone()),
+        _ => (u.clone(), Expr::int(0)),
+    }
+    #[cfg(not(feature = "complex"))]
+    {
+        (u.clone(), Expr::int(0))
+    }
+}
+
+#[cfg(feature = "assume")]
+fn halfangle_sin_sign(u: &Expr, assumptions: Option<&crate::assume::Assumptions>) -> i8 {
+    let (_re, im) = split_real_imag(u);
+    if im.is_zero() {
+        if let Some(ctx) = assumptions {
+            return match ctx.sign(u) {
+                crate::assume::Sign::Neg => -1,
+                _ => 1,
+            };
+        }
+    } else if let Some(ctx) = assumptions {
+        return match ctx.sign(&im) {
+            crate::assume::Sign::Neg => -1,
+            crate::assume::Sign::Pos => 1,
+            _ => 1,
+        };
+    }
+    1
+}
+
+#[cfg(feature = "assume")]
 fn simplify_trig_inner(
     expr: &Expr,
     assumptions: Option<&crate::assume::Assumptions>,
@@ -789,6 +845,38 @@ fn simplify_trig_inner(
 ) -> Expr {
     if depth > 256 || crate::cancel::is_cancelled() {
         return expr.clone();
+    }
+    if halfangles
+        && let Expr::Pow(base, exp) = expr
+        && matches!(exp.as_ref(), Expr::Const(r) if *r == Rat::from_int(2))
+    {
+        match base.as_ref() {
+            Expr::Sin(arg) => {
+                let arg = simplify_trig_inner(arg, assumptions, halfangles, depth + 1);
+                if let Some(u) = split_half_arg(&arg) {
+                    return Expr::div(Expr::sub(Expr::int(1), Expr::cos(u)), Expr::int(2));
+                }
+            }
+            Expr::Cos(arg) => {
+                let arg = simplify_trig_inner(arg, assumptions, halfangles, depth + 1);
+                if let Some(u) = split_half_arg(&arg) {
+                    return Expr::div(Expr::add(Expr::int(1), Expr::cos(u)), Expr::int(2));
+                }
+            }
+            Expr::Sinh(arg) => {
+                let arg = simplify_trig_inner(arg, assumptions, halfangles, depth + 1);
+                if let Some(u) = split_half_arg(&arg) {
+                    return Expr::div(Expr::sub(Expr::cosh(u), Expr::int(1)), Expr::int(2));
+                }
+            }
+            Expr::Cosh(arg) => {
+                let arg = simplify_trig_inner(arg, assumptions, halfangles, depth + 1);
+                if let Some(u) = split_half_arg(&arg) {
+                    return Expr::div(Expr::add(Expr::cosh(u), Expr::int(1)), Expr::int(2));
+                }
+            }
+            _ => {}
+        }
     }
     match expr {
         Expr::Sin(arg) => {
@@ -800,9 +888,7 @@ fn simplify_trig_inner(
                     Expr::sqrt(Expr::sub(Expr::int(1), Expr::cos(u.clone()))),
                     Expr::sqrt(Expr::int(2)),
                 );
-                if let Some(ctx) = assumptions
-                    && ctx.sign(&u) == crate::assume::Sign::Neg
-                {
+                if halfangle_sin_sign(&u, assumptions) < 0 {
                     Expr::neg(mag)
                 } else {
                     mag
@@ -814,10 +900,15 @@ fn simplify_trig_inner(
         Expr::Cos(arg) => {
             let arg = simplify_trig_inner(arg, assumptions, halfangles, depth + 1);
             if halfangles && let Some(u) = split_half_arg(&arg) {
-                Expr::div(
-                    Expr::sqrt(Expr::add(Expr::int(1), Expr::cos(u))),
+                let mag = Expr::div(
+                    Expr::sqrt(Expr::add(Expr::int(1), Expr::cos(u.clone()))),
                     Expr::sqrt(Expr::int(2)),
-                )
+                );
+                if halfangle_sin_sign(&Expr::add(u, Expr::pi()), assumptions) < 0 {
+                    Expr::neg(mag)
+                } else {
+                    mag
+                }
             } else {
                 Expr::cos(arg)
             }
@@ -830,8 +921,34 @@ fn simplify_trig_inner(
                 Expr::tan(arg)
             }
         }
-        Expr::Sinh(arg) => Expr::sinh(simplify_trig_inner(arg, assumptions, halfangles, depth + 1)),
-        Expr::Cosh(arg) => Expr::cosh(simplify_trig_inner(arg, assumptions, halfangles, depth + 1)),
+        Expr::Sinh(arg) => {
+            let arg = simplify_trig_inner(arg, assumptions, halfangles, depth + 1);
+            if halfangles && let Some(u) = split_half_arg(&arg) {
+                let mag = Expr::sqrt(Expr::div(
+                    Expr::sub(Expr::cosh(u.clone()), Expr::int(1)),
+                    Expr::int(2),
+                ));
+                if let Some(ctx) = assumptions
+                    && ctx.sign(&u) == crate::assume::Sign::Neg
+                {
+                    return Expr::neg(mag);
+                }
+                mag
+            } else {
+                Expr::sinh(arg)
+            }
+        }
+        Expr::Cosh(arg) => {
+            let arg = simplify_trig_inner(arg, assumptions, halfangles, depth + 1);
+            if halfangles && let Some(u) = split_half_arg(&arg) {
+                Expr::sqrt(Expr::div(
+                    Expr::add(Expr::cosh(u), Expr::int(1)),
+                    Expr::int(2),
+                ))
+            } else {
+                Expr::cosh(arg)
+            }
+        }
         Expr::Tanh(arg) => Expr::tanh(simplify_trig_inner(arg, assumptions, halfangles, depth + 1)),
         _ => map_children(expr, &|c| {
             simplify_trig_inner(c, assumptions, halfangles, depth + 1)

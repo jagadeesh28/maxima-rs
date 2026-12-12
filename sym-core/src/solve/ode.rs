@@ -362,7 +362,11 @@ fn solve_second_nonhomogeneous(
     use crate::integrate::{contains_integral, integrate};
     use crate::poly::{expand, ratsimp};
 
-    let (y1, y2) = ode_second::solve_second_bases(a, b, c, x)?;
+    #[cfg(feature = "assume")]
+    let bases = ode_second::solve_second_bases(a, b, c, x, None);
+    #[cfg(not(feature = "assume"))]
+    let bases = ode_second::solve_second_bases(a, b, c, x);
+    let (y1, y2) = bases?;
     let disc = crate::poly::ratsimp(&Expr::sub(
         Expr::pow(b.clone(), Expr::int(2)),
         Expr::mul(Expr::int(4), Expr::mul(a.clone(), c.clone())),
