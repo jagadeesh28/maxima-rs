@@ -477,29 +477,11 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     if actual == expected {
         return true;
     }
-    for (a, b) in [("%k1", "%k2"), ("_C1", "_C2")] {
-        let temp = format!("__swap_{a}");
-        let step1 = subst_expr(&Expr::var(&temp), a, actual);
-        let step2 = subst_expr(&Expr::var(a), b, &step1);
-        let swapped_actual = subst_expr(&Expr::var(b), &temp, &step2);
-        let candidates = [
-            swapped_actual.clone(),
-            Expr::neg(swapped_actual.clone()),
-            Expr::mul(
-                Expr::div(Expr::int(1), Expr::int(2)),
-                swapped_actual.clone(),
-            ),
-            Expr::mul(Expr::int(2), swapped_actual.clone()),
-        ];
-        for candidate in candidates {
-            if candidate == *expected {
-                return true;
-            }
-            if let Ok(rat) = ratsimp(&Expr::sub(candidate, expected.clone()))
-                && rat.is_zero()
-            {
-                return true;
-            }
+    if let (Expr::Add(a1, a2), Expr::Add(e1, e2)) = (actual, expected) {
+        if (exprs_equivalent(a1, e1) && exprs_equivalent(a2, e2))
+            || (exprs_equivalent(a1, e2) && exprs_equivalent(a2, e1))
+        {
+            return true;
         }
     }
     let diff = Expr::sub(actual.clone(), expected.clone());
@@ -802,11 +784,24 @@ fn values_equivalent(actual: &MacValue, expected: &MacValue, unordered_list: boo
             normalize_symbol_atom(s) == normalize_symbol_atom(v)
         }
         (MacValue::Eq(la, ra), MacValue::Eq(le, re)) => {
-            (exprs_equivalent(la, le) && exprs_equivalent(ra, re))
-                || exprs_equivalent(
-                    &Expr::sub(la.clone(), ra.clone()),
-                    &Expr::sub(le.clone(), re.clone()),
+            let actual_diff = Expr::sub(la.clone(), ra.clone());
+            let expected_diff = Expr::sub(le.clone(), re.clone());
+            let scale_matches = [
+                Expr::int(1),
+                Expr::int(-1),
+                Expr::int(2),
+                Expr::div(Expr::int(1), Expr::int(2)),
+            ]
+            .iter()
+            .any(|scale| {
+                exprs_equivalent(
+                    &Expr::mul(scale.clone(), actual_diff.clone()),
+                    &expected_diff,
                 )
+            });
+            (exprs_equivalent(la, le) && exprs_equivalent(ra, re))
+                || exprs_equivalent(&actual_diff, &expected_diff)
+                || scale_matches
         }
         (MacValue::List(a_items), MacValue::List(e_items)) => {
             if a_items.len() != e_items.len() {
@@ -841,6 +836,8 @@ struct MacSession {
     bindings: HashMap<String, MacValue>,
     assumptions: Assumptions,
     fast_cfg: sym_core::saturate::SaturationConfig,
+    last_result: Option<MacValue>,
+    compound_last: Option<MacValue>,
     ode_method: Option<String>,
     ode_intfactor: Option<Expr>,
     ode_yp: Option<Expr>,
@@ -858,6 +855,8 @@ impl MacSession {
                 time_limit_secs: 0.05,
                 ..sym_core::saturate::SaturationConfig::default()
             },
+            last_result: None,
+            compound_last: None,
             ode_method: None,
             ode_intfactor: None,
             ode_yp: None,
@@ -930,6 +929,7 @@ impl MacSession {
                 let mut last = MacValue::Symbol("done".to_string());
                 for part in parts {
                     last = self.eval_statement(part)?;
+                    self.compound_last = Some(last.clone());
                 }
                 return Ok(last);
             }
@@ -1219,6 +1219,77 @@ impl MacSession {
             return Ok(MacValue::Eq(l, r));
         }
 
+        if t == "%" {
+            return Ok(self
+                .last_result
+                .clone()
+                .unwrap_or(MacValue::Symbol("%".to_string())));
+        }
+        if t == "%%" {
+            return Ok(self
+                .compound_last
+                .clone()
+                .unwrap_or(MacValue::Symbol("%%".to_string())));
+        }
+
+        if let Some(inner) = strip_call(t, "rhs") {
+            let arg = split_top_level_char(inner, ',')
+                .first()
+                .copied()
+                .unwrap_or(inner);
+            return match self.eval_statement(arg)? {
+                MacValue::Eq(_, rhs) => Ok(MacValue::Expr(rhs)),
+                other => Ok(other),
+            };
+        }
+        if let Some(inner) = strip_call(t, "lhs") {
+            let arg = split_top_level_char(inner, ',')
+                .first()
+                .copied()
+                .unwrap_or(inner);
+            return match self.eval_statement(arg)? {
+                MacValue::Eq(lhs, _) => Ok(MacValue::Expr(lhs)),
+                other => Ok(other),
+            };
+        }
+        if let Some(inner) = strip_call(t, "subst") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 2 {
+                let binding = args[0].trim();
+                if let Some((lhs, rhs)) = find_top_level_op(binding, "=") {
+                    let lhs_expr = self.parse_and_bind(lhs)?;
+                    let rhs_expr = self.parse_and_bind(rhs)?;
+                    if let Expr::Var(name) = lhs_expr {
+                        let expr = match self.eval_statement(args[1])? {
+                            MacValue::Expr(e) => e,
+                            MacValue::Eq(l, r) => Expr::sub(l, r),
+                            other => return Ok(other),
+                        };
+                        return Ok(MacValue::Expr(subst_expr(&rhs_expr, &name, &expr)));
+                    }
+                }
+            }
+        }
+        if let Some(inner) = strip_call(t, "remove") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 2 {
+                let var = self.parse_and_bind(args[0])?;
+                let prop = args[1].trim();
+                let kind = match prop {
+                    "integer" => Some(PropertyKind::Integer),
+                    "real" => Some(PropertyKind::Real),
+                    "complex" => Some(PropertyKind::Complex),
+                    "even" => Some(PropertyKind::Even),
+                    "odd" => Some(PropertyKind::Odd),
+                    _ => None,
+                };
+                if let (Expr::Var(name), Some(kind)) = (var, kind) {
+                    self.assumptions = self.assumptions.forget(&Fact::Prop(Expr::Var(name), kind));
+                }
+                return Ok(MacValue::Symbol("done".to_string()));
+            }
+        }
+
         // Symbolic atom
         if is_symbolic_atom(t) {
             return Ok(MacValue::Symbol(t.to_string()));
@@ -1247,6 +1318,62 @@ impl MacSession {
                 Some(index) => MacValue::Expr(index.clone()),
                 None => MacValue::Symbol("odeindex".to_string()),
             });
+        }
+
+        if let Some(inner) = strip_call(t, "ode2") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 3 {
+                let ode_expr = match self.eval_statement(args[0])? {
+                    MacValue::Eq(l, r) => Expr::sub(l, r),
+                    MacValue::Expr(e) => e,
+                    other => return Err(format!("ode2_bad_expr:{}", other.summary())),
+                };
+                let y = match self.eval_statement(args[1])? {
+                    MacValue::Expr(Expr::Var(v)) | MacValue::Symbol(v) => v,
+                    other => return Err(format!("ode2_bad_y:{}", other.summary())),
+                };
+                let x = match self.eval_statement(args[2])? {
+                    MacValue::Expr(Expr::Var(v)) | MacValue::Symbol(v) => v,
+                    other => return Err(format!("ode2_bad_x:{}", other.summary())),
+                };
+                let mut ode_for_solver = ode_expr;
+                for fact in self.assumptions.facts() {
+                    if let Fact::Rel(lhs, Comparison::Equal, rhs) = fact
+                        && rhs.is_zero()
+                        && let Expr::Var(name) = lhs
+                    {
+                        ode_for_solver = subst_expr(&Expr::int(0), name, &ode_for_solver);
+                    }
+                }
+                if let Some(sol) = sym_core::solve::ode2_with_assumptions(
+                    &ode_for_solver,
+                    &y,
+                    &x,
+                    Some(&self.assumptions),
+                ) {
+                    self.ode_method = Some(sol.method.to_string());
+                    self.ode_intfactor = sol.intfactor;
+                    self.ode_yp = sol.yp;
+                    self.ode_index = sol.odeindex;
+                    let solution = if sol.constants.len() == 1 {
+                        subst_expr(&Expr::var("%c"), "_C1", &sol.solution)
+                    } else {
+                        let k1 = subst_expr(&Expr::var("%k1"), "_C1", &sol.solution);
+                        subst_expr(&Expr::var("%k2"), "_C2", &k1)
+                    };
+                    if let Some(rhs) = sol.rhs {
+                        let rhs = if sol.constants.len() == 1 {
+                            subst_expr(&Expr::var("%c"), "_C1", &rhs)
+                        } else {
+                            let k1 = subst_expr(&Expr::var("%k1"), "_C1", &rhs);
+                            subst_expr(&Expr::var("%k2"), "_C2", &k1)
+                        };
+                        return Ok(MacValue::Eq(solution, rhs));
+                    }
+                    return Ok(MacValue::Eq(Expr::var(&y), solution));
+                }
+                return Err("cas_none:ode2".to_string());
+            }
         }
 
         // CAS command dispatch

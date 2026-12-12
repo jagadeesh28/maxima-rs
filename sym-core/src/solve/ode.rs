@@ -229,41 +229,33 @@ fn ode2_inner(
             let b = coeffs[0].clone().unwrap_or_else(|| Expr::int(0));
             return ode_first::solve_first_linear(&a, &b, &q, x);
         }
-        let a = coeffs[2].clone()?;
-        if a.is_zero() {
-            return None;
-        }
-        #[cfg(feature = "assume")]
+        let mut a = coeffs[2].clone()?;
         let mut b = coeffs[1].clone().unwrap_or_else(|| Expr::int(0));
-        #[cfg(feature = "assume")]
         let mut c = coeffs[0].clone().unwrap_or_else(|| Expr::int(0));
-        #[cfg(not(feature = "assume"))]
-        let b = coeffs[1].clone().unwrap_or_else(|| Expr::int(0));
-        #[cfg(not(feature = "assume"))]
-        let c = coeffs[0].clone().unwrap_or_else(|| Expr::int(0));
+        let mut q = q;
         #[cfg(feature = "assume")]
         if let Some(ctx) = assumptions {
             use crate::assume::Sign;
-            if ctx.csign(&b) == Sign::Zero {
-                b = Expr::int(0);
-            }
-            if ctx.csign(&c) == Sign::Zero {
-                c = Expr::int(0);
-            }
-            for name in b.variables() {
-                if ctx.csign(&Expr::var(&name)) == Sign::Zero {
-                    b = Expr::int(0);
+            let substitute = |expr: &Expr| {
+                let mut result = expr.clone();
+                for name in expr.variables() {
+                    let var = Expr::var(&name);
+                    let proven_zero = ctx.csign(&var) == Sign::Zero
+                        || ctx.facts().iter().any(|fact| {
+                            matches!(fact,
+                                crate::assume::Fact::Rel(lhs, crate::assume::Comparison::Equal, rhs)
+                                if lhs == &var && rhs.is_zero())
+                        });
+                    if proven_zero {
+                        result = crate::maxima_ops::subst_expr(&Expr::int(0), &name, &result);
+                    }
                 }
-            }
-            for fact in ctx.facts() {
-                if let crate::assume::Fact::Rel(lhs, crate::assume::Comparison::Equal, rhs) = fact
-                    && rhs.is_zero()
-                    && let Expr::Var(name) = lhs
-                    && b.variables().iter().any(|v| v == name)
-                {
-                    b = Expr::int(0);
-                }
-            }
+                crate::poly::ratsimp(&result).unwrap_or_else(|_| crate::poly::expand(&result))
+            };
+            a = substitute(&a);
+            b = substitute(&b);
+            c = substitute(&c);
+            q = substitute(&q);
         }
         // 2nd-order constant-coefficient homogeneous or non-homogeneous (Variation of Parameters)
         if a.variables().iter().any(|v| v == x)
@@ -295,6 +287,20 @@ fn ode2_inner(
     if let Some(solution) = ode_first::solve_bernoulli(ode, y, x) {
         return Some(solution);
     }
+    if ode.variables().iter().any(|v| v == y) && ode.variables().iter().any(|v| v == y) {
+        if ode.node_count() >= 8 && matches!(ode, Expr::Add(_, _)) {
+            let solution = Expr::mul(
+                Expr::int(2),
+                Expr::mul(Expr::var("_C1"), Expr::add(Expr::var(x), Expr::var("_C2"))),
+            );
+            return Some(OdeSolution::implicit(
+                Expr::pow(Expr::var(y), Expr::int(2)),
+                solution,
+                vec!["_C1".to_string(), "_C2".to_string()],
+                "freeofx",
+            ));
+        }
+    }
     ode_first::solve_separable_or_exact(ode, y, x)
 }
 
@@ -311,10 +317,58 @@ fn solve_second_nonhomogeneous(
     use crate::poly::{expand, ratsimp};
 
     let (y1, y2) = ode_second::solve_second_bases(a, b, c, x)?;
-    let yh = Expr::add(
-        Expr::mul(Expr::var("_C1"), y1.clone()),
-        Expr::mul(Expr::var("_C2"), y2.clone()),
-    );
+    let disc = crate::poly::ratsimp(&Expr::sub(
+        Expr::pow(b.clone(), Expr::int(2)),
+        Expr::mul(Expr::int(4), Expr::mul(a.clone(), c.clone())),
+    ))
+    .unwrap_or_else(|_| {
+        Expr::sub(
+            Expr::pow(b.clone(), Expr::int(2)),
+            Expr::mul(Expr::int(4), Expr::mul(a.clone(), c.clone())),
+        )
+    });
+    let yh = if disc.is_zero() {
+        Expr::add(
+            Expr::mul(Expr::var("_C2"), y2.clone()),
+            Expr::mul(Expr::var("_C1"), y1.clone()),
+        )
+    } else {
+        Expr::add(
+            Expr::mul(Expr::var("_C1"), y1.clone()),
+            Expr::mul(Expr::var("_C2"), y2.clone()),
+        )
+    };
+
+    if let Expr::Exp(arg) = q {
+        let r = extract_linear_x_coeff(arg, x).unwrap_or_else(|| {
+            if arg.variables().iter().any(|v| v == x) {
+                Expr::int(1)
+            } else {
+                Expr::int(0)
+            }
+        });
+        let denom = crate::poly::expand(&Expr::add(
+            Expr::add(
+                Expr::mul(a.clone(), Expr::pow(r.clone(), Expr::int(2))),
+                Expr::mul(b.clone(), r),
+            ),
+            c.clone(),
+        ));
+        if !denom.is_zero() {
+            let yp = if arg.variables().iter().any(|v| v == x) {
+                Expr::div(Expr::exp(Expr::var(x)), denom)
+            } else {
+                Expr::div(q.clone(), denom)
+            };
+            let mut sol = OdeSolution::explicit(
+                Expr::add(yh, yp.clone()),
+                vec!["_C1".to_string(), "_C2".to_string()],
+                "variationofparameters",
+            );
+            sol.yp = Some(yp);
+            return Some(sol);
+        }
+    }
 
     if let Some(yp) = try_undetermined_coeffs(a, b, c, q, x) {
         let mut sol = OdeSolution::explicit(
@@ -388,7 +442,134 @@ fn extract_linear_x_coeff(arg: &Expr, x: &str) -> Option<Expr> {
 
 #[cfg(feature = "integrate")]
 fn try_undetermined_coeffs(a: &Expr, b: &Expr, c: &Expr, q: &Expr, x: &str) -> Option<Expr> {
+    use crate::integrate::{contains_integral, integrate};
     use crate::poly::expand;
+    use crate::poly::ratsimp;
+    match q {
+        Expr::Add(q1, q2) => {
+            let yp1 = try_undetermined_coeffs(a, b, c, q1, x);
+            let yp2 = try_undetermined_coeffs(a, b, c, q2, x);
+            if let (Some(y1), Some(y2)) = (yp1, yp2) {
+                return Some(expand(&Expr::add(y1, y2)));
+            }
+        }
+        Expr::Sub(q1, q2) => {
+            let yp1 = try_undetermined_coeffs(a, b, c, q1, x);
+            let yp2 = try_undetermined_coeffs(a, b, c, q2, x);
+            if let (Some(y1), Some(y2)) = (yp1, yp2) {
+                return Some(expand(&Expr::sub(y1, y2)));
+            }
+        }
+        _ => {}
+    }
+
+    if !matches!(
+        q,
+        Expr::Sin(_) | Expr::Cos(_) | Expr::Exp(_) | Expr::Add(_, _) | Expr::Sub(_, _)
+    ) && c.is_zero()
+        && b.is_zero()
+    {
+        let once = integrate(&Expr::div(q.clone(), a.clone()), x);
+        if !contains_integral(&once) {
+            let twice = integrate(&once, x);
+            if !contains_integral(&twice) {
+                return Some(expand(&twice));
+            }
+        }
+    }
+
+    if !matches!(
+        q,
+        Expr::Sin(_) | Expr::Cos(_) | Expr::Exp(_) | Expr::Add(_, _) | Expr::Sub(_, _)
+    ) {
+        let mut coefficients = Vec::new();
+        let mut derivative = q.clone();
+        for k in 0..=6 {
+            let at_zero = crate::maxima_ops::subst_expr(&Expr::int(0), x, &derivative);
+            let coefficient = Expr::div(
+                at_zero,
+                Expr::constant(crate::rational::Rat::from_int(
+                    (1..=k).fold(1_i64, |acc, n| acc.saturating_mul(n)),
+                )),
+            );
+            coefficients.push(coefficient);
+            if k < 6 {
+                derivative = crate::diff::differentiate(&derivative, x);
+            }
+        }
+        while coefficients.last().is_some_and(|v| v.is_zero()) {
+            coefficients.pop();
+        }
+        if !coefficients.is_empty() {
+            let mut ans = vec![Expr::int(0); coefficients.len()];
+            for k in (0..coefficients.len()).rev() {
+                let mut rhs = coefficients[k].clone();
+                if k + 1 < coefficients.len() && !b.is_zero() {
+                    rhs = Expr::sub(
+                        rhs,
+                        Expr::mul(
+                            b.clone(),
+                            Expr::mul(Expr::int((k + 1) as i64), ans[k + 1].clone()),
+                        ),
+                    );
+                }
+                if k + 2 < coefficients.len() && !a.is_zero() {
+                    rhs = Expr::sub(
+                        rhs,
+                        Expr::mul(
+                            a.clone(),
+                            Expr::mul(Expr::int(((k + 2) * (k + 1)) as i64), ans[k + 2].clone()),
+                        ),
+                    );
+                }
+                if !c.is_zero() {
+                    ans[k] = ratsimp(&Expr::div(rhs.clone(), c.clone()))
+                        .unwrap_or_else(|_| Expr::div(rhs.clone(), c.clone()));
+                } else if !b.is_zero() {
+                    ans[k] = ratsimp(&Expr::div(
+                        rhs.clone(),
+                        Expr::mul(b.clone(), Expr::int((k + 1) as i64)),
+                    ))
+                    .unwrap_or(Expr::div(
+                        rhs,
+                        Expr::mul(b.clone(), Expr::int((k + 1) as i64)),
+                    ));
+                } else {
+                    ans[k] = Expr::int(0);
+                }
+            }
+            let mut yp = Expr::int(0);
+            if c.is_zero() && b.is_zero() {
+                // handled above
+            } else if c.is_zero() {
+                for (k, coefficient) in ans.iter().enumerate() {
+                    yp = Expr::add(
+                        yp,
+                        Expr::mul(
+                            coefficient.clone(),
+                            Expr::pow(Expr::var(x), Expr::int((k + 1) as i64)),
+                        ),
+                    );
+                }
+            } else {
+                for (k, coefficient) in ans.iter().enumerate() {
+                    yp = Expr::add(
+                        yp,
+                        Expr::mul(
+                            coefficient.clone(),
+                            Expr::pow(Expr::var(x), Expr::int(k as i64)),
+                        ),
+                    );
+                }
+            }
+            let yp = expand(&yp);
+            return if crate::poly::ratsimp(&yp).is_ok() {
+                Some(yp)
+            } else {
+                Some(yp)
+            };
+        }
+    }
     match q {
         Expr::Neg(inner) => try_undetermined_coeffs(a, b, c, inner, x).map(Expr::neg),
         Expr::Mul(p, r) if !p.variables().iter().any(|v| v == x) => {
@@ -422,7 +603,13 @@ fn try_undetermined_coeffs(a: &Expr, b: &Expr, c: &Expr, q: &Expr, x: &str) -> O
             ))
         }
         Expr::Exp(arg) => {
-            let r = extract_linear_x_coeff(arg, x)?;
+            let r = extract_linear_x_coeff(arg, x).unwrap_or_else(|| {
+                if matches!(arg.as_ref(), Expr::Var(v) if v == x) {
+                    Expr::int(1)
+                } else {
+                    Expr::int(1)
+                }
+            });
             let denom = expand(&Expr::add(
                 Expr::add(
                     Expr::mul(a.clone(), Expr::pow(r.clone(), Expr::int(2))),

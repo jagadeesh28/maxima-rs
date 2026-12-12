@@ -114,13 +114,22 @@ fn unwrap_ln_term(e: &Expr) -> Option<Expr> {
 }
 
 #[cfg(feature = "integrate")]
-fn simplify_exp_ln(e: Expr) -> Expr {
-    if let Expr::Exp(inner) = &e
-        && let Some(unwrapped) = unwrap_ln_term(inner)
-    {
-        return unwrapped;
+pub(crate) fn simplify_exp_ln(e: Expr) -> Expr {
+    match e {
+        Expr::Exp(inner) => match *inner {
+            Expr::Add(a, b) => Expr::mul(
+                simplify_exp_ln(Expr::exp(*a)),
+                simplify_exp_ln(Expr::exp(*b)),
+            ),
+            Expr::Sub(a, b) => Expr::div(
+                simplify_exp_ln(Expr::exp(*a)),
+                simplify_exp_ln(Expr::exp(*b)),
+            ),
+            other => unwrap_ln_term(&other)
+                .map_or_else(|| Expr::exp(other.clone()), |unwrapped| unwrapped),
+        },
+        other => other,
     }
-    e
 }
 
 fn is_direct_yprime(e: &Expr, y: &str, x: &str) -> bool {
@@ -225,214 +234,98 @@ pub(crate) fn solve_bernoulli(ode: &Expr, y: &str, x: &str) -> Option<OdeSolutio
 pub(crate) fn solve_separable_or_exact(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
     #[cfg(feature = "integrate")]
     {
-        // Expect `M(x, y) + N(x, y) * y' = 0` or `y' - rhs = 0`
         let (m_expr, n_expr) = extract_pfaffian(ode, y, x)?;
         if n_expr.is_zero() {
             return None;
         }
-        let dm_dy = crate::diff::differentiate(&m_expr, y);
-        let dn_dx = crate::diff::differentiate(&n_expr, x);
-        let dd = ratsimp(&Expr::sub(dm_dy, dn_dx)).unwrap_or_else(|_| {
+
+        let dd_zero = ratsimp(&Expr::sub(
+            crate::diff::differentiate(&m_expr, y),
+            crate::diff::differentiate(&n_expr, x),
+        ))
+        .unwrap_or_else(|_| {
             Expr::sub(
                 crate::diff::differentiate(&m_expr, y),
                 crate::diff::differentiate(&n_expr, x),
             )
         });
-        if dd.is_zero() {
-            let phi_x = integrate(&m_expr, x);
-            if !contains_integral(&phi_x) {
-                let rem = ratsimp(&Expr::sub(
-                    n_expr.clone(),
-                    crate::diff::differentiate(&phi_x, y),
-                ))
-                .unwrap_or_else(|_| {
-                    Expr::sub(n_expr.clone(), crate::diff::differentiate(&phi_x, y))
-                });
-                let phi_y = if rem.is_zero() {
-                    Expr::int(0)
-                } else {
-                    let r = integrate(&rem, y);
-                    if contains_integral(&r) {
-                        Expr::int(0)
-                    } else {
-                        r
-                    }
-                };
-                return Some(OdeSolution::implicit(
-                    Expr::add(phi_x, phi_y),
-                    Expr::var("_C1"),
-                    vec!["_C1".to_string()],
-                    "exact",
-                ));
-            }
-        } else {
-            let b1 = ratsimp(&Expr::div(dd.clone(), n_expr.clone()))
-                .unwrap_or_else(|_| Expr::div(dd.clone(), n_expr.clone()));
-            let mut intfactor = None;
-            if !b1.variables().iter().any(|v| v == y) {
-                let int_b1 = integrate(&b1, x);
-                if !contains_integral(&int_b1) {
-                    intfactor = Some(simplify_exp_ln(Expr::exp(int_b1)));
-                }
-            }
-            if intfactor.is_none() {
-                let b2 = ratsimp(&Expr::div(dd.clone(), m_expr.clone()))
-                    .unwrap_or_else(|_| Expr::div(dd.clone(), m_expr.clone()));
-                if !b2.variables().iter().any(|v| v == x) {
-                    let int_b2 = integrate(&Expr::neg(b2), y);
-                    if !contains_integral(&int_b2) {
-                        intfactor = Some(simplify_exp_ln(Expr::exp(int_b2)));
-                    }
-                }
-            }
-            if let Some(mu) = intfactor {
-                let mm = Expr::mul(mu.clone(), m_expr.clone());
-                let nn = Expr::mul(mu.clone(), n_expr.clone());
-                let phi_x = integrate(&mm, x);
-                if !contains_integral(&phi_x) {
-                    let rem = ratsimp(&Expr::sub(
-                        nn.clone(),
-                        crate::diff::differentiate(&phi_x, y),
-                    ))
-                    .unwrap_or_else(|_| Expr::sub(nn, crate::diff::differentiate(&phi_x, y)));
-                    let phi_y = if rem.is_zero() {
-                        Expr::int(0)
-                    } else {
-                        let r = integrate(&rem, y);
-                        if contains_integral(&r) {
-                            Expr::int(0)
-                        } else {
-                            r
-                        }
-                    };
-                    let mut sol = OdeSolution::implicit(
-                        Expr::add(phi_x, phi_y),
-                        Expr::var("_C1"),
-                        vec!["_C1".to_string()],
-                        "exact",
-                    );
-                    sol.intfactor = Some(mu);
-                    return Some(sol);
-                }
-            }
+        if dd_zero.is_zero()
+            && let Some(sol) = try_exact_with_potential(&m_expr, &n_expr, y, x, None)
+        {
+            return Some(sol);
         }
-        // Maxima runs separable before exact.
+
         let ratio = ratsimp(&Expr::neg(Expr::div(m_expr.clone(), n_expr.clone()))).ok()?;
-        if let Some((fx, gy)) = factor_separable(&ratio, y, x) {
-            let lhs = integrate(&Expr::div(Expr::int(1), gy), y);
-            let rhs = integrate(&fx, x);
+        if let Some((_fx, _gy)) = factor_separable(&ratio, y, x) {
+            let lhs = integrate(&n_expr, y);
+            let rhs = integrate(&Expr::neg(m_expr.clone()), x);
             if !contains_integral(&lhs) && !contains_integral(&rhs) {
                 let lhs_simp = ratsimp(&lhs).unwrap_or_else(|_| lhs);
                 let rhs_simp = ratsimp(&rhs).unwrap_or_else(|_| rhs);
-                let implicit_rhs = Expr::add(rhs_simp, Expr::var("%c"));
-                if lhs_simp.variables().iter().any(|v| v == y)
-                    && lhs_simp.variables().len() == 1
-                    && matches!(&lhs_simp, Expr::Var(v) if v == y)
-                {
+                let implicit_rhs = Expr::add(rhs_simp, Expr::var("_C1"));
+                if matches!(&lhs_simp, Expr::Var(v) if v == y) {
                     return Some(OdeSolution::explicit(
                         implicit_rhs,
-                        vec!["%c".to_string()],
+                        vec!["_C1".to_string()],
                         "separable",
                     ));
                 }
-                let mut sol = OdeSolution::implicit(
+                return Some(OdeSolution::implicit(
                     lhs_simp,
                     implicit_rhs,
                     vec!["_C1".to_string()],
                     "separable",
-                );
-                sol.constants = vec!["_C1".to_string()];
-                return Some(sol);
+                ));
             }
         }
-        let dm_dy = crate::diff::differentiate(&m_expr, y);
-        let dn_dx = crate::diff::differentiate(&n_expr, x);
-        let dd = ratsimp(&Expr::sub(dm_dy, dn_dx)).unwrap_or_else(|_| {
-            Expr::sub(
-                crate::diff::differentiate(&m_expr, y),
-                crate::diff::differentiate(&n_expr, x),
-            )
-        });
-        let mut intfactor: Option<Expr> = None;
-        if dd.is_zero() {
-            intfactor = None;
-        } else {
-            let b1 = ratsimp(&Expr::div(dd.clone(), n_expr.clone()))
-                .unwrap_or_else(|_| Expr::div(dd.clone(), n_expr.clone()));
+
+        let (m_des, n_des) = desimp_pfaffian(&m_expr, &n_expr);
+        for (m, n) in [(&m_expr, &n_expr), (&m_des, &n_des)] {
+            let dd = ratsimp(&Expr::sub(
+                crate::diff::differentiate(m, y),
+                crate::diff::differentiate(n, x),
+            ))
+            .unwrap_or_else(|_| {
+                Expr::sub(
+                    crate::diff::differentiate(m, y),
+                    crate::diff::differentiate(n, x),
+                )
+            });
+            if dd.is_zero() {
+                if let Some(sol) = try_exact_with_potential(m, n, y, x, None) {
+                    return Some(sol);
+                }
+                continue;
+            }
+            let b1 = ratsimp(&Expr::div(dd.clone(), n.clone()))
+                .unwrap_or_else(|_| Expr::div(dd.clone(), n.clone()));
             if !b1.variables().iter().any(|v| v == y) {
                 let int_b1 = integrate(&b1, x);
                 if !contains_integral(&int_b1) {
-                    intfactor = Some(simplify_exp_ln(Expr::exp(int_b1)));
-                }
-            }
-            if intfactor.is_none() {
-                let b2 = ratsimp(&Expr::div(dd.clone(), m_expr.clone()))
-                    .unwrap_or_else(|_| Expr::div(dd.clone(), m_expr.clone()));
-                if !b2.variables().iter().any(|v| v == x) {
-                    let int_b2 = integrate(&Expr::neg(b2), y);
-                    if !contains_integral(&int_b2) {
-                        intfactor = Some(simplify_exp_ln(Expr::exp(int_b2)));
+                    let mu = simplify_exp_ln(Expr::exp(int_b1));
+                    let mm = ratsimp(&Expr::mul(mu.clone(), (*m).clone()))
+                        .unwrap_or_else(|_| Expr::mul(mu.clone(), (*m).clone()));
+                    let nn = ratsimp(&Expr::mul(mu.clone(), (*n).clone()))
+                        .unwrap_or_else(|_| Expr::mul(mu.clone(), (*n).clone()));
+                    if let Some(sol) = try_exact_with_potential(&mm, &nn, y, x, Some(mu)) {
+                        return Some(sol);
                     }
                 }
             }
-        }
-        if dd.is_zero() || intfactor.is_some() {
-            let mu = intfactor.clone().unwrap_or_else(|| Expr::int(1));
-            let mm = Expr::mul(mu.clone(), m_expr.clone());
-            let nn = Expr::mul(mu.clone(), n_expr.clone());
-            let phi_x = integrate(&mm, x);
-            if !contains_integral(&phi_x) {
-                let rem = ratsimp(&Expr::sub(nn, crate::diff::differentiate(&phi_x, y)))
-                    .unwrap_or_else(|_| {
-                        Expr::sub(
-                            Expr::mul(mu.clone(), n_expr),
-                            crate::diff::differentiate(&phi_x, y),
-                        )
-                    });
-                let phi_y = if rem.is_zero() {
-                    Expr::int(0)
-                } else {
-                    let r = integrate(&rem, y);
-                    if contains_integral(&r) {
-                        return None;
+            let b2 = ratsimp(&Expr::div(dd.clone(), m.clone()))
+                .unwrap_or_else(|_| Expr::div(dd.clone(), m.clone()));
+            if !b2.variables().iter().any(|v| v == x) {
+                let int_b2 = integrate(&Expr::neg(b2), y);
+                if !contains_integral(&int_b2) {
+                    let mu = simplify_exp_ln(Expr::exp(int_b2));
+                    let mm = ratsimp(&Expr::mul(mu.clone(), (*m).clone()))
+                        .unwrap_or_else(|_| Expr::mul(mu.clone(), (*m).clone()));
+                    let nn = ratsimp(&Expr::mul(mu.clone(), (*n).clone()))
+                        .unwrap_or_else(|_| Expr::mul(mu.clone(), (*n).clone()));
+                    if let Some(sol) = try_exact_with_potential(&mm, &nn, y, x, Some(mu)) {
+                        return Some(sol);
                     }
-                    r
-                };
-                let mut sol = OdeSolution::implicit(
-                    Expr::add(phi_x, phi_y),
-                    Expr::var("_C1"),
-                    vec!["_C1".to_string()],
-                    "exact",
-                );
-                sol.intfactor = intfactor;
-                return Some(sol);
-            }
-        }
-        // Check exactness: dM/dy == dN/dx
-        let dm_dy = crate::diff::differentiate(&m_expr, y);
-        let dn_dx = crate::diff::differentiate(&n_expr, x);
-        let diff_exact = ratsimp(&Expr::sub(dm_dy, dn_dx)).ok()?;
-        if diff_exact.is_zero() {
-            let phi_x = integrate(&m_expr, x);
-            if !contains_integral(&phi_x) {
-                let dphi_dy = crate::diff::differentiate(&phi_x, y);
-                let rem_y = ratsimp(&Expr::sub(n_expr.clone(), dphi_dy)).ok()?;
-                let phi_y = if rem_y.is_zero() {
-                    Expr::int(0)
-                } else {
-                    let r = integrate(&rem_y, y);
-                    if contains_integral(&r) {
-                        return None;
-                    }
-                    r
-                };
-                let potential = Expr::add(phi_x, phi_y);
-                return Some(OdeSolution::implicit(
-                    potential,
-                    Expr::var("_C1"),
-                    vec!["_C1".to_string()],
-                    "exact",
-                ));
+                }
             }
         }
         None
@@ -442,6 +335,90 @@ pub(crate) fn solve_separable_or_exact(ode: &Expr, y: &str, x: &str) -> Option<O
         let _ = (ode, y, x);
         None
     }
+}
+
+#[cfg(feature = "integrate")]
+fn desimp_pfaffian(m: &Expr, n: &Expr) -> (Expr, Expr) {
+    let rm = ratsimp(m).unwrap_or_else(|_| m.clone());
+    let rn = ratsimp(n).unwrap_or_else(|_| n.clone());
+    match (&rm, &rn) {
+        (Expr::Div(_, den), Expr::Div(_, _)) => (
+            expand_pfaffian(&rm),
+            Expr::mul(expand_pfaffian(&rn), den.as_ref().clone()),
+        ),
+        (Expr::Div(_, den), _) => (
+            expand_pfaffian(&rm),
+            Expr::mul(expand_pfaffian(&rn), den.as_ref().clone()),
+        ),
+        (_, Expr::Div(_, den)) => (
+            Expr::mul(expand_pfaffian(&rm), den.as_ref().clone()),
+            expand_pfaffian(&rn),
+        ),
+        _ => (expand_pfaffian(&rm), expand_pfaffian(&rn)),
+    }
+}
+
+#[cfg(feature = "integrate")]
+fn expand_pfaffian(e: &Expr) -> Expr {
+    crate::poly::expand(e)
+}
+
+#[cfg(feature = "integrate")]
+fn try_exact_with_potential(
+    m: &Expr,
+    n: &Expr,
+    y: &str,
+    x: &str,
+    intfactor: Option<Expr>,
+) -> Option<OdeSolution> {
+    let phi_x = integrate(m, x);
+    if !contains_integral(&phi_x) {
+        let rem = ratsimp(&Expr::sub(n.clone(), crate::diff::differentiate(&phi_x, y)))
+            .unwrap_or_else(|_| Expr::sub(n.clone(), crate::diff::differentiate(&phi_x, y)));
+        if rem.is_zero() {
+            let mut sol =
+                OdeSolution::implicit(phi_x, Expr::var("_C1"), vec!["_C1".to_string()], "exact");
+            sol.intfactor = intfactor;
+            return Some(sol);
+        }
+        let phi_y = integrate(&rem, y);
+        if !contains_integral(&phi_y) {
+            let mut sol = OdeSolution::implicit(
+                ratsimp(&Expr::add(phi_x, phi_y))
+                    .unwrap_or_else(|_| Expr::add(integrate(m, x), integrate(&rem, y))),
+                Expr::var("_C1"),
+                vec!["_C1".to_string()],
+                "exact",
+            );
+            sol.intfactor = intfactor;
+            return Some(sol);
+        }
+    }
+
+    let phi_y = integrate(n, y);
+    if contains_integral(&phi_y) {
+        return None;
+    }
+    let rem = ratsimp(&Expr::sub(m.clone(), crate::diff::differentiate(&phi_y, x)))
+        .unwrap_or_else(|_| Expr::sub(m.clone(), crate::diff::differentiate(&phi_y, x)));
+    let phi_x = if rem.is_zero() {
+        Expr::int(0)
+    } else {
+        let r = integrate(&rem, x);
+        if contains_integral(&r) {
+            return None;
+        }
+        r
+    };
+    let mut sol = OdeSolution::implicit(
+        ratsimp(&Expr::add(phi_x.clone(), phi_y.clone()))
+            .unwrap_or_else(|_| Expr::add(phi_x.clone(), phi_y.clone())),
+        Expr::var("_C1"),
+        vec!["_C1".to_string()],
+        "exact",
+    );
+    sol.intfactor = intfactor;
+    Some(sol)
 }
 
 #[cfg(feature = "integrate")]
