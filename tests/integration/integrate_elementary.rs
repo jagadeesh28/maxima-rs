@@ -87,6 +87,37 @@ fn test_integrate_rational_partial_fractions() {
 }
 
 #[test]
+fn test_integrate_exponential_denominator_forms() {
+    let z = Expr::var("z");
+    let c = Expr::var("c");
+    let a = Expr::var("a");
+    let b = Expr::var("b");
+    let big_b = Expr::var("B");
+    let big_a = Expr::var("A");
+
+    let atan_form = Expr::div(
+        Expr::exp(Expr::mul(c.clone(), z.clone())),
+        Expr::add(
+            Expr::mul(
+                b.clone(),
+                Expr::exp(Expr::mul(Expr::int(2), Expr::mul(c.clone(), z.clone()))),
+            ),
+            a.clone(),
+        ),
+    );
+    assert_antiderivative(&atan_form, "z", &[0.2, 0.5, 1.0]);
+
+    let fraction_form = Expr::div(
+        Expr::add(
+            Expr::mul(big_b, Expr::exp(Expr::mul(c.clone(), z.clone()))),
+            big_a,
+        ),
+        Expr::add(Expr::mul(b, Expr::exp(Expr::mul(c.clone(), z.clone()))), a),
+    );
+    assert_antiderivative(&fraction_form, "z", &[0.2, 0.5, 1.0]);
+}
+
+#[test]
 fn test_integrate_repeated_linear_pole() {
     let x = Expr::var("x");
     let f = Expr::div(

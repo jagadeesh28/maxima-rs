@@ -165,6 +165,28 @@ impl SpecialFnKind {
                 let z = args[1].eval(env)?;
                 gamma::gamma_incomplete_f64(a, z)
             }
+            SpecialFnKind::Erfc if !args.is_empty() => {
+                let x = args[0].eval(env)?;
+                if !x.is_finite() {
+                    return None;
+                }
+                let g = gamma::gamma_incomplete_f64(0.5, x * x)?;
+                let erfc_pos = g / std::f64::consts::PI.sqrt();
+                Some(if x >= 0.0 { erfc_pos } else { 2.0 - erfc_pos })
+            }
+            SpecialFnKind::Erf if !args.is_empty() => {
+                let x = args[0].eval(env)?;
+                if !x.is_finite() {
+                    return None;
+                }
+                let g = gamma::gamma_incomplete_f64(0.5, x * x)?;
+                let erfc_pos = g / std::f64::consts::PI.sqrt();
+                Some(if x >= 0.0 {
+                    1.0 - erfc_pos
+                } else {
+                    erfc_pos - 1.0
+                })
+            }
             SpecialFnKind::Binomial if args.len() >= 2 => {
                 let n = args[0].eval(env)?;
                 let k = args[1].eval(env)?;

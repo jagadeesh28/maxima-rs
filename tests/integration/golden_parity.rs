@@ -620,6 +620,29 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
         }
     }
 
+    // Probe set B: a > 1, b < 0, c < 0, z > 0 (covers a^(b*z^r) gamma_incomplete).
+    for pi in 0..3 {
+        let mut env = HashMap::new();
+        for (vi, v) in vars.iter().enumerate() {
+            let value = match v.as_str() {
+                "z" | "x" => 0.8 + pi as f64 * 0.4,
+                "a" | "d" | "h" => 2.2 + pi as f64 * 0.5,
+                "b" | "c" => -0.4 - pi as f64 * 0.2,
+                "r" => 0.5 + pi as f64 * 0.5,
+                "p" | "u" | "v" => 1.5 + pi as f64 * 0.5,
+                "n" => 2.0 + pi as f64,
+                _ => 0.5 + pi as f64 * 0.25 + vi as f64 * 0.07,
+            };
+            env.insert(v.clone(), value);
+        }
+        if let Some(ok) = check_env(&env) {
+            if !ok {
+                return false;
+            }
+            matched += 1;
+        }
+    }
+
     for pi in 0..3 {
         let mut env = HashMap::new();
         for (vi, v) in vars.iter().enumerate() {

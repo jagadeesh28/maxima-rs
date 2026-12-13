@@ -715,13 +715,10 @@ impl Expr {
                 None
             }
             #[cfg(feature = "specfn")]
-            Expr::SpecialFn(kind, args) => {
-                if let Some(exact) = kind.eval_exact(args) {
-                    exact.eval(env)
-                } else {
-                    kind.eval_f64(args, env)
-                }
-            }
+            Expr::SpecialFn(kind, args) => kind
+                .eval_exact(args)
+                .and_then(|exact| exact.eval(env))
+                .or_else(|| kind.eval_f64(args, env)),
         }
     }
 

@@ -14,181 +14,6 @@ fn div_by_coeff(numer: Expr, a: Expr) -> Expr {
     }
 }
 
-#[cfg(feature = "specfn")]
-fn as_general_power(e: &Expr, var: &str) -> Option<(Expr, Expr)> {
-    match e {
-        Expr::Var(v) if v == var => Some((Expr::var(var), Expr::int(1))),
-        Expr::Pow(base, exp) if matches!(base.as_ref(), Expr::Var(v) if v == var) => {
-            if is_constant_wrt(exp, var) {
-                Some((Expr::var(var), (**exp).clone()))
-            } else {
-                None
-            }
-        }
-        Expr::Sqrt(base) if matches!(base.as_ref(), Expr::Var(v) if v == var) => {
-            Some((Expr::var(var), Expr::frac(1, 2)))
-        }
-        _ => None,
-    }
-}
-
-#[cfg(feature = "specfn")]
-fn try_integrate_exp_special_inner(
-    expr: &Expr,
-    var: &str,
-    base: &Expr,
-    u: &Expr,
-    d: &Expr,
-) -> Option<Expr> {
-    if let Expr::Mul(c, p) = u
-        && is_constant_wrt(c, var)
-    {
-        if let Expr::Sqrt(z) = p.as_ref()
-            && matches!(z.as_ref(), Expr::Var(v) if v == var)
-        {
-            let k = if matches!(base, Expr::E) {
-                c.as_ref().clone()
-            } else {
-                Expr::mul(c.as_ref().clone(), Expr::ln(base.clone()))
-            };
-            return Some(Expr::mul(
-                Expr::int(2),
-                Expr::div(
-                    Expr::mul(
-                        Expr::sub(
-                            Expr::mul(k.clone(), Expr::sqrt(Expr::var(var))),
-                            Expr::int(1),
-                        ),
-                        expr.clone(),
-                    ),
-                    Expr::pow(k, Expr::int(2)),
-                ),
-            ));
-        }
-        if let Expr::Pow(z, r) = p.as_ref()
-            && matches!(z.as_ref(), Expr::Var(v) if v == var)
-            && is_constant_wrt(r, var)
-        {
-            let k = if matches!(base, Expr::E) {
-                c.as_ref().clone()
-            } else {
-                Expr::mul(c.as_ref().clone(), Expr::ln(base.clone()))
-            };
-            let zp = Expr::pow(Expr::var(var), (**r).clone());
-            let w = Expr::neg(Expr::mul(k, zp));
-            let gamma_a = Expr::div(Expr::int(1), (**r).clone());
-            let zpow = Expr::pow(w.clone(), Expr::div(Expr::int(1), (**r).clone()));
-            let numer = Expr::neg(Expr::mul(
-                Expr::var(var),
-                Expr::gamma_incomplete(gamma_a, w),
-            ));
-            return Some(Expr::div(numer, Expr::mul((**r).clone(), zpow)));
-        }
-    }
-    let (c, r) = match u {
-        Expr::Sqrt(z) if matches!(z.as_ref(), Expr::Var(v) if v == var) => {
-            let c = d.clone();
-            (c, Expr::frac(1, 2))
-        }
-        _ => {
-            let (coef, rem) = linear_in_symbolic(u, var)?;
-            if rem.variables().iter().any(|v| v == var) {
-                return None;
-            }
-            if let Some((_z, r)) = as_general_power(&rem, var) {
-                (coef, r)
-            } else {
-                (coef, Expr::int(1))
-            }
-        }
-    };
-
-    // Square-root exponential form.
-    if r == Expr::frac(1, 2) {
-        let z = Expr::var(var);
-        let k = if matches!(base, Expr::E) {
-            c.clone()
-        } else {
-            Expr::mul(c, Expr::ln(base.clone()))
-        };
-        let result = Expr::mul(
-            Expr::int(2),
-            Expr::div(
-                Expr::mul(
-                    Expr::sub(
-                        Expr::mul(k.clone(), Expr::pow(z.clone(), Expr::frac(1, 2))),
-                        Expr::int(1),
-                    ),
-                    expr.clone(),
-                ),
-                Expr::pow(k.clone(), Expr::int(2)),
-            ),
-        );
-        return Some(result);
-    }
-
-    if r.is_zero() {
-        return None;
-    }
-    if matches!(expr, Expr::Exp(_))
-        && matches!(&r, Expr::Const(q) if q.numer() >= &num_bigint::BigInt::from(2))
-    {
-        return None;
-    }
-    let k = if matches!(base, Expr::E) {
-        c
-    } else {
-        Expr::mul(c, Expr::ln(base.clone()))
-    };
-    if k.is_zero() {
-        return None;
-    }
-    let z = Expr::var(var);
-    let zp = Expr::pow(z.clone(), r.clone());
-    let w = Expr::neg(Expr::mul(k.clone(), zp.clone()));
-    let gamma_a = Expr::div(Expr::int(1), r.clone());
-    let base_d = if d.is_zero() {
-        Expr::int(1)
-    } else {
-        Expr::pow(base.clone(), d.clone())
-    };
-    let zpow = Expr::pow(w.clone(), Expr::div(Expr::int(1), r.clone()));
-    let numer = Expr::neg(Expr::mul(
-        Expr::mul(base_d, z),
-        Expr::gamma_incomplete(gamma_a, w.clone()),
-    ));
-    let denom = Expr::mul(r, zpow);
-    Some(Expr::div(numer, denom))
-}
-
-#[cfg(feature = "specfn")]
-fn try_integrate_exp_special(expr: &Expr, var: &str) -> Option<Expr> {
-    if crate::cancel::is_cancelled() || super::is_proven_non_elementary(expr, var) {
-        return None;
-    }
-    match expr {
-        Expr::Exp(u) => {
-            if let Some((c, _b)) = linear_in_symbolic(u, var)
-                && !c.is_zero()
-            {
-                return Some(div_by_coeff(Expr::exp((**u).clone()), c));
-            }
-            if let Expr::Mul(a, z) = u.as_ref()
-                && linear_in_symbolic(a, var).is_some()
-                && as_general_power(z, var).is_some()
-            {
-                return try_integrate_exp_special_inner(expr, var, &Expr::E, u, &Expr::int(0));
-            }
-            try_integrate_exp_special_inner(expr, var, &Expr::E, u, &Expr::int(0))
-        }
-        Expr::Pow(base, u) if is_constant_wrt(base, var) => {
-            let d = Expr::int(0);
-            try_integrate_exp_special_inner(expr, var, base, u, &d)
-        }
-        _ => None,
-    }
-}
-
 fn simplify_param(e: Expr) -> Expr {
     crate::poly::ratsimp(&e).unwrap_or_else(|_| crate::poly::expand(&e))
 }
@@ -225,6 +50,7 @@ pub(crate) fn extract_exp_form(e: &Expr, var: &str) -> Option<(Expr, Expr, Expr)
     }
 }
 
+#[cfg(feature = "specfn")]
 fn extract_var_power(e: &Expr, var: &str) -> Option<Expr> {
     match e {
         Expr::Var(v) if v == var => Some(Expr::int(1)),
@@ -253,6 +79,7 @@ fn effective_rate(base: &Expr, c: &Expr, outer_v: &Expr) -> Expr {
     }
 }
 
+#[cfg(feature = "specfn")]
 fn ibp_poly_exp(n: u32, w: &Expr, k: &Expr, exp_factor: &Expr) -> Expr {
     if n == 0 {
         return Expr::div(exp_factor.clone(), k.clone());
@@ -345,26 +172,7 @@ pub(crate) fn integrate_z_pow_times_exp_form(
         return None;
     }
     if m.is_zero() && r.is_one() {
-        let vd = if d.is_zero() {
-            Expr::int(1)
-        } else {
-            if matches!(base, Expr::E) {
-                Expr::exp(d.clone())
-            } else {
-                Expr::pow(base.clone(), d.clone())
-            }
-        };
-        let linear_exp = if matches!(base, Expr::E) {
-            Expr::exp(Expr::add(Expr::mul(k.clone(), Expr::var(var)), d))
-        } else {
-            Expr::pow(base.clone(), Expr::add(Expr::mul(c, Expr::var(var)), d))
-        };
-        let result = if vd.is_one() {
-            linear_exp
-        } else {
-            Expr::mul(vd, linear_exp)
-        };
-        return Some(div_by_coeff(result, k));
+        return Some(div_by_coeff(orig.clone(), k));
     }
     if m.is_zero() && r == Expr::frac(1, 2) {
         let sqrt_z = Expr::sqrt(Expr::var(var));
@@ -420,24 +228,6 @@ pub(crate) fn integrate_z_pow_times_exp_form(
         }
     }
 
-    if r == Expr::frac(1, 2)
-        && let Expr::Const(mr) = m
-        && crate::rational::Rat::is_integer(mr)
-    {
-        use num_traits::ToPrimitive;
-        if let Some(mi) = mr.numer().to_i64()
-            && (1..=6).contains(&mi)
-        {
-            let deg = (2 * mi + 1) as u32;
-            let w = Expr::sqrt(Expr::var(var));
-            let exp_factor = Expr::exp(Expr::mul(k.clone(), w.clone()));
-            return Some(Expr::mul(
-                Expr::int(2),
-                ibp_poly_exp(deg, &w, &k, &exp_factor),
-            ));
-        }
-    }
-
     let p = simplify_param(Expr::add(m.clone(), Expr::int(1)));
     let s = simplify_param(Expr::div(p.clone(), r.clone()));
     let z = Expr::var(var);
@@ -486,20 +276,27 @@ fn match_linear_exp_den(expr: &Expr, var: &str) -> Option<(Expr, Expr, Expr, Exp
         if let Some((base, u, outer)) = extract_exp_form(term, var)
             && matches!(base, Expr::E)
             && outer.is_one()
-            && let Some((c, d)) = linear_in_symbolic(&u, var)
-            && d.is_zero()
+            && let Some((c, _d)) = linear_in_symbolic(&u, var)
         {
             return Some((Expr::int(1), term.clone(), c));
         }
-        if let Expr::Mul(a, b) = term
-            && is_constant_wrt(a, var)
-            && let Some((base, u, outer)) = extract_exp_form(b, var)
-            && matches!(base, Expr::E)
-            && outer.is_one()
-            && let Some((c, d)) = linear_in_symbolic(&u, var)
-            && d.is_zero()
-        {
-            return Some(((**a).clone(), (**b).clone(), c));
+        if let Expr::Mul(a, b) = term {
+            if is_constant_wrt(a, var)
+                && let Some((base, u, outer)) = extract_exp_form(b, var)
+                && matches!(base, Expr::E)
+                && outer.is_one()
+                && let Some((c, _d)) = linear_in_symbolic(&u, var)
+            {
+                return Some(((**a).clone(), (**b).clone(), c));
+            }
+            if is_constant_wrt(b, var)
+                && let Some((base, u, outer)) = extract_exp_form(a, var)
+                && matches!(base, Expr::E)
+                && outer.is_one()
+                && let Some((c, _d)) = linear_in_symbolic(&u, var)
+            {
+                return Some(((**b).clone(), (**a).clone(), c));
+            }
         }
         None
     };
@@ -521,6 +318,11 @@ fn match_linear_exp_den(expr: &Expr, var: &str) -> Option<(Expr, Expr, Expr, Exp
                 && let Some((coef, e, c)) = extract(b)
             {
                 return Some((Expr::neg(coef), e, (**a).clone(), c));
+            }
+            if is_constant_wrt(b, var)
+                && let Some((coef, e, c)) = extract(a)
+            {
+                return Some((coef, e, Expr::neg((**b).clone()), c));
             }
         }
         _ => {}
@@ -551,8 +353,7 @@ pub(crate) fn try_u_sub(expr: &Expr, var: &str) -> Option<Expr> {
                 let mut all_exp = true;
                 for factor in factors {
                     if let Some((base, u, outer_v)) = extract_exp_form(factor, var)
-                        && let Some((c, d)) = linear_in_symbolic(&u, var)
-                        && d.is_zero()
+                        && let Some((c, _d)) = linear_in_symbolic(&u, var)
                     {
                         k = Expr::add(k, effective_rate(&base, &c, &outer_v));
                     } else {
@@ -658,6 +459,37 @@ pub(crate) fn try_u_sub(expr: &Expr, var: &str) -> Option<Expr> {
                     });
                 }
             }
+            #[cfg(feature = "specfn")]
+            if let Some((Expr::E, u_num, v_num)) = extract_exp_form(num, var)
+                && v_num.is_one()
+                && let Some((c_num, d_num)) = linear_in_symbolic(&u_num, var)
+                && d_num.is_zero()
+                && let Some((b_coef, _e2, a_const, c_den)) = match_linear_exp_den(den, var)
+                && ratsimp(&Expr::sub(c_den, Expr::mul(Expr::int(2), c_num.clone())))
+                    .is_ok_and(|z| z.is_zero())
+            {
+                let sqrt_ab = Expr::sqrt(Expr::mul(a_const, b_coef.clone()));
+                let arg = Expr::div(Expr::mul(b_coef, (**num).clone()), sqrt_ab.clone());
+                return Some(Expr::div(Expr::atan(arg), Expr::mul(sqrt_ab, c_num)));
+            }
+            #[cfg(feature = "specfn")]
+            if let Some((big_b, _en, big_a, c_num)) = match_linear_exp_den(num, var)
+                && let Some((b_coef, _ed, a_const, c_den)) = match_linear_exp_den(den, var)
+                && !a_const.is_zero()
+                && !b_coef.is_zero()
+                && !c_den.is_zero()
+                && ratsimp(&Expr::sub(c_num, c_den.clone())).is_ok_and(|z| z.is_zero())
+            {
+                let z = Expr::var(var);
+                let term1 = Expr::div(Expr::mul(big_a.clone(), z), a_const.clone());
+                let coeff = Expr::sub(
+                    Expr::mul(big_a, b_coef.clone()),
+                    Expr::mul(big_b, a_const.clone()),
+                );
+                let denom = Expr::mul(Expr::mul(a_const, b_coef), c_den);
+                let term2 = Expr::div(Expr::mul(coeff, Expr::ln((**den).clone())), denom);
+                return Some(Expr::sub(term1, term2));
+            }
             if is_constant_wrt(num, var) {
                 let (linear, power) = match den.as_ref() {
                     Expr::Pow(base, exp) if matches!(exp.as_ref(), Expr::Const(r) if *r == crate::rational::Rat::from_int(2)) => {
@@ -716,132 +548,14 @@ pub(crate) fn try_integrate_product_special(expr: &Expr, var: &str) -> Option<Ex
     let Expr::Mul(lhs, rhs) = expr else {
         return None;
     };
-
-    // z^m * base^(c*z^r+d)
-    for (power, exponent) in [(lhs, rhs), (rhs, lhs)] {
-        let m = match power.as_ref() {
-            Expr::Var(v) if v == var => Some(Expr::int(1)),
-            Expr::Sqrt(base) if matches!(base.as_ref(), Expr::Var(v) if v == var) => {
-                Some(Expr::frac(1, 2))
-            }
-            Expr::Sqrt(base)
-                if matches!(base.as_ref(), Expr::Pow(z, exp)
-                    if matches!(z.as_ref(), Expr::Var(v) if v == var)
-                        && is_constant_wrt(exp, var)) =>
-            {
-                Some(Expr::int(1))
-            }
-            Expr::Pow(base, exp)
-                if matches!(base.as_ref(), Expr::Var(v) if v == var)
-                    && is_constant_wrt(exp, var) =>
-            {
-                Some((**exp).clone())
-            }
-            _ => None,
-        };
-        if let Some(m) = m {
-            let (base, u) = match exponent.as_ref() {
-                Expr::Exp(u) => (Expr::E, (**u).clone()),
-                Expr::Pow(base, u) if is_constant_wrt(base, var) => {
-                    ((**base).clone(), (**u).clone())
-                }
-                _ => continue,
-            };
-            if matches!(power.as_ref(), Expr::Sqrt(base)
-                if matches!(base.as_ref(), Expr::Pow(z, _)
-                    if matches!(z.as_ref(), Expr::Var(v) if v == var)))
-                && matches!(base, Expr::E)
-                && let Some((a, d)) = linear_in_symbolic(&u, var)
-                && d.is_zero()
-                && !a.is_zero()
-            {
-                let z = Expr::var(var);
-                let antiderivative = Expr::div(
-                    Expr::mul(
-                        Expr::sub(Expr::mul(a.clone(), z), Expr::int(1)),
-                        Expr::exp(u.clone()),
-                    ),
-                    Expr::pow(a, Expr::int(2)),
-                );
-                return Some(antiderivative);
-            }
-            if let Some(res) =
-                integrate_z_pow_times_exp_form(&m, &base, &u, &Expr::int(1), exponent, expr, var)
-            {
-                return Some(res);
-            }
-            if matches!(base, Expr::E)
-                && matches!(&m, Expr::Const(r) if crate::rational::Rat::is_integer(r) && r.numer() > &num_bigint::BigInt::from(0))
-            {
-                let r_one = linear_in_symbolic(&u, var).is_some();
-                if r_one {
-                    continue;
-                }
-            }
-            if let Some((c, d)) = linear_in_symbolic(&u, var) {
-                let k = if matches!(base, Expr::E) {
-                    c
-                } else {
-                    Expr::mul(c, Expr::ln(base.clone()))
-                };
-                let r = Expr::int(1);
-                let v = Expr::add(m, Expr::int(1));
-                let gamma_a = Expr::div(v.clone(), r.clone());
-                let w = Expr::neg(Expr::mul(k.clone(), Expr::pow(Expr::var(var), r.clone())));
-                let base_d = if d.is_zero() {
-                    Expr::int(1)
-                } else {
-                    Expr::pow(base.clone(), d)
-                };
-                let zp = Expr::pow(Expr::var(var), v.clone());
-                let wp = Expr::pow(w.clone(), v.clone());
-                let numer = Expr::neg(Expr::mul(
-                    Expr::mul(base_d, Expr::mul(zp, Expr::gamma_incomplete(gamma_a, w))),
-                    Expr::int(1),
-                ));
-                return Some(Expr::div(numer, wp));
-            }
-        }
-    }
-
-    // Product of two linear exponentials.
-    let exponential = |e: &Expr| -> Option<(Expr, Expr)> {
-        match e {
-            Expr::Exp(u) => Some((Expr::E, (**u).clone())),
-            Expr::Pow(base, u) if is_constant_wrt(base, var) => {
-                Some(((**base).clone(), (**u).clone()))
-            }
-            _ => None,
-        }
-    };
-    if let (Some((b1, u1)), Some((b2, u2))) = (exponential(lhs), exponential(rhs)) {
-        let (c1, _d1) = linear_in_symbolic(&u1, var)?;
-        let (c2, _d2) = linear_in_symbolic(&u2, var)?;
-        let k1 = if matches!(b1, Expr::E) {
-            c1
-        } else {
-            Expr::mul(c1, Expr::ln(b1.clone()))
-        };
-        let k2 = if matches!(b2, Expr::E) {
-            c2
-        } else {
-            Expr::mul(c2, Expr::ln(b2.clone()))
-        };
-        let k = Expr::add(k1, k2);
-        if !k.is_zero() {
-            let f1 = if matches!(b1, Expr::E) {
-                Expr::exp(u1)
-            } else {
-                Expr::pow(b1, u1)
-            };
-            let f2 = if matches!(b2, Expr::E) {
-                Expr::exp(u2)
-            } else {
-                Expr::pow(b2, u2)
-            };
-            let mut product = Expr::mul(f1, f2);
-            product = crate::poly::ratsimp(&product).unwrap_or(product);
-            return Some(Expr::div(product, k));
+    for (pow_side, exp_side) in [(lhs.as_ref(), rhs.as_ref()), (rhs.as_ref(), lhs.as_ref())] {
+        if let Some(m) = extract_var_power(pow_side, var)
+            && let Some((base, u, outer_v)) = extract_exp_form(exp_side, var)
+            && outer_v.is_one()
+            && let Some(res) =
+                integrate_z_pow_times_exp_form(&m, &base, &u, &outer_v, exp_side, expr, var)
+        {
+            return Some(res);
         }
     }
     None
@@ -870,7 +584,7 @@ pub(crate) fn integrate_elementary(expr: &Expr, var: &str) -> Option<Expr> {
                 return Some(div_by_coeff(Expr::exp((**u).clone()), a));
             }
             #[cfg(feature = "specfn")]
-            return try_integrate_exp_special(expr, var);
+            return try_integrate_exp_form_expr(expr, var);
             #[cfg(not(feature = "specfn"))]
             None
         }
@@ -948,7 +662,7 @@ pub(crate) fn integrate_elementary(expr: &Expr, var: &str) -> Option<Expr> {
                 return Some(Expr::div(expr.clone(), denom));
             }
             #[cfg(feature = "specfn")]
-            return try_integrate_exp_special(expr, var);
+            return try_integrate_exp_form_expr(expr, var);
             #[cfg(not(feature = "specfn"))]
             None
         }

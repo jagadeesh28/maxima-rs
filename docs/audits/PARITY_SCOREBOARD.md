@@ -6,15 +6,15 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | `rtest1.mac` | 208 | 19 | 1 | 188 | 95.0% |
 | `rtest_trig.mac` | 187 | 96 | 23 | 68 | 80.7% |
-| `rtest_integrate.mac` | 887 | 197 | 244 | 446 | 44.7% |
+| `rtest_integrate.mac` | 887 | 211 | 230 | 446 | 47.8% |
 | `rtest_limit.mac` | 289 | 36 | 6 | 247 | 85.7% |
 | `rtest_taylor.mac` | 242 | 48 | 15 | 179 | 76.2% |
 | `rtest_carg.mac` | 55 | 45 | 0 | 10 | 100.0% |
-| `rtest_sign.mac` | 656 | 305 | 167 | 184 | 64.6% |
+| `rtest_sign.mac` | 656 | 303 | 169 | 184 | 64.2% |
 | `rtest_laplace.mac` | 112 | 4 | 1 | 107 | 80.0% |
 | `rtestode.mac` | 109 | 53 | 15 | 41 | 77.9% |
 | `rtest_algsys.mac` | 75 | 10 | 0 | 65 | 100.0% |
-| **Total** | **2820** | **813** | **472** | **1535** | **63.3%** |
+| **Total** | **2820** | **825** | **460** | **1535** | **64.2%** |
 
 ---
 
@@ -42,16 +42,16 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 ### `rtest_integrate.mac`
 - **Top unsupported:** `fn:integrate` (131), `fn:expand` (120), `expected_parse_error` (83), `fn:diffcheck` (41), `fn:multthru` (13), `fn:round` (13), `fn:risch` (11), `fn:niceindices` (10), `defint_unevaluated` (7), `fn:freeof` (3)
 - **Sample mismatches:**
-  - Pair #47: `integrate(sqrt(z)*%e^(a*z),z)` — expected `-((gamma_incomplete(3/2,-(a*z))*z^(3/2))/(-(a*z))^(3/2))`, got `((-((z ^ 3/2) * gamma_incomplete(3/2, (-(a * z))))) / ((-...`
-  - Pair #50: `integrate(z^(3/2)*%e^(a*z),z)` — expected `-((gamma_incomplete(5/2,-(a*z))*z^(5/2))/(-(a*z))^(5/2))`, got `((-((z ^ 5/2) * gamma_incomplete(5/2, (-(a * z))))) / ((-...`
-  - Pair #53: `integrate(z^(5/2)*%e^(a*z),z)` — expected `-((gamma_incomplete(7/2,-(a*z))*z^(7/2))/(-(a*z))^(7/2))`, got `((-((z ^ 7/2) * gamma_incomplete(7/2, (-(a * z))))) / ((-...`
-  - Pair #56: `integrate(z^(7/2)*%e^(a*z),z)` — expected `-((gamma_incomplete(9/2,-(a*z))*z^(9/2))/(-(a*z))^(9/2))`, got `((-((z ^ 9/2) * gamma_incomplete(9/2, (-(a * z))))) / ((-...`
-  - Pair #59: `integrate(z^(9/2)*%e^(a*z),z)` — expected `-((gamma_incomplete(11/2,-(a*z))*z^(11/2))/(-(a*z))^(11/2))`, got `((-((z ^ 11/2) * gamma_incomplete(11/2, (-(a * z))))) / (...`
-  - Pair #76: `integrate(%e^(a*z+b)/sqrt(z),z)` — expected `-((%e^b*gamma_incomplete(1/2,-(a*z))*sqrt(z))/sqrt(-(a*z)))`, got `((-(exp(b) * ((z ^ 1/2) * gamma_incomplete(1/2, (-(a * z)...`
+  - Pair #22: `integrate(%e^(a*sqrt(z^2)),z)` — expected `%e^(a*z)/a`, got `((%e ^ (a * sqrt((z ^ 2)))) / a)`
+  - Pair #32: `integrate(sqrt(z^2)*%e^(a*z),z)` — expected `(a*z-1)*%e^(a*z)/a^2`, got `integrate((sqrt((z ^ 2)) * (%e ^ (a * z))), z)`
   - Pair #119: `integrate(z*%e^(c*z)/(b+a*z),z)` — expected `z*%e^(c*z)/(a*c*z+b*c)-b*'integrate(%e^(c*z)/(a^2*c*z^2+2...`, got `integrate(((z * (%e ^ (c * z))) / (b + (a * z))), z)`
   - Pair #120: `integrate(z^2*%e^(c*z)/(b+a*z),z)` — expected `(c*z^2-z)*%e^(c*z)/(a*c^2*z+b*c^2)-'integrate( (b*c*z-b)*...`, got `integrate((((z ^ 2) * (%e ^ (c * z))) / (b + (a * z))), z)`
   - Pair #121: `integrate(z*%e^(c*z)/(b+a*z)^2,z)` — expected `'integrate((a*z-b)*%e^(c*z)/(a^3*c*z^3+3*a^2*b*c*z^2+3*a*...`, got `integrate(((z * (%e ^ (c * z))) / ((b + (a * z)) ^ 2)), z)`
   - Pair #122: `integrate(z^2*%e^(c*z)/(b+a*z)^2,z)` — expected `z^2*%e^(c*z)/(a^2*c*z^2+2*a*b*c*z+b^2*c) -2*b*'integrate(...`, got `integrate((((z ^ 2) * (%e ^ (c * z))) / ((b + (a * z)) ^ ...`
+  - Pair #123: `integrate(z^3*%e^(c*z)/(b+a*z)^2,z)` — expected `'integrate((2*b^2*c*z+2*b^2)*%e^(c*z)/(a^4*c^2*z^3+3*a^3*...`, got `integrate((((z ^ 3) * (%e ^ (c * z))) / ((b + (a * z)) ^ ...`
+  - Pair #124: `integrate(z^4*%e^(c*z)/(b+a*z)^2,z)` — expected `'integrate(((2*a*b^2*c-2*b^3*c^2)*z-2*b^3*c-4*a*b^2)*%e^(...`, got `integrate((((z ^ 4) * (%e ^ (c * z))) / ((b + (a * z)) ^ ...`
+  - Pair #125: `integrate(%e^(c*z)/(b+a*z^2),z)` — expected `'integrate(%e^(c*z)/(a*z^2+b),z)`, got `integrate(((%e ^ (c * z)) / (b + (a * (z ^ 2)))), z)`
+  - Pair #126: `integrate(z*%e^(c*z)/(b+a*z^2),z)` — expected `'integrate((a*z^2-b)*%e^(c*z)/(a^2*c*z^4+2*a*b*c*z^2+b^2*...`, got `integrate(((z * (%e ^ (c * z))) / (b + (a * (z ^ 2)))), z)`
 
 ### `rtest_limit.mac`
 - **Top unsupported:** `cas_none:limit` (107), `fn:limit` (69), `expected_parse_error` (27), `fn:tlimit` (15), `fn:gruntz` (13), `defint_unevaluated` (4), `fn:newcontext` (3), `fn:killcontext` (2), `assume_contradiction` (1), `cas_none:sum` (1)
