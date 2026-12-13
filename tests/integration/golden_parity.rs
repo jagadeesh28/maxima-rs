@@ -1736,6 +1736,88 @@ impl MacSession {
             }
         }
 
+        if let Some(inner) = strip_call(t, "algsys") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 2 {
+                let eqs_val = self.eval_statement(args[0])?;
+                let vars_val = self.eval_statement(args[1])?;
+                if let (MacValue::List(eq_items), MacValue::List(var_items)) = (eqs_val, vars_val) {
+                    let eqs: Result<Vec<Expr>, String> = eq_items
+                        .into_iter()
+                        .map(|item| match item {
+                            MacValue::Eq(l, r) => Ok(Expr::sub(l, r)),
+                            MacValue::Expr(e) => Ok(e),
+                            other => Err(format!("algsys_bad_eq:{}", other.summary())),
+                        })
+                        .collect();
+                    let vars: Result<Vec<String>, String> = var_items
+                        .into_iter()
+                        .map(|item| match item {
+                            MacValue::Expr(Expr::Var(v)) | MacValue::Symbol(v) => Ok(v),
+                            other => Err(format!("algsys_bad_var:{}", other.summary())),
+                        })
+                        .collect();
+                    if let (Ok(eqs), Ok(vars)) = (eqs, vars) {
+                        let var_refs: Vec<&str> = vars.iter().map(String::as_str).collect();
+                        if let Some(sols) = sym_core::solve::algsys(&eqs, &var_refs) {
+                            let list = sols
+                                .into_iter()
+                                .map(|tuple| {
+                                    MacValue::List(
+                                        tuple
+                                            .into_iter()
+                                            .map(|(v, val)| MacValue::Eq(Expr::var(&v), val))
+                                            .collect(),
+                                    )
+                                })
+                                .collect();
+                            return Ok(MacValue::List(list));
+                        }
+                        return Err("cas_none:algsys".to_string());
+                    }
+                }
+            }
+        }
+
+        if let Some(inner) = strip_call(t, "limit") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 1 {
+                let e = self.parse_and_bind(args[0])?;
+                if let Some(res) = sym_core::limit::limit_expr_only(&e) {
+                    return Ok(MacValue::Expr(res));
+                }
+                return Err("cas_none:limit".to_string());
+            }
+            if args.len() == 3 || args.len() == 4 {
+                let e = self.parse_and_bind(args[0])?;
+                let v = match self.parse_and_bind(args[1])? {
+                    Expr::Var(v) => v,
+                    other => return Err(format!("limit_bad_var:{}", other)),
+                };
+                let pt = self.parse_and_bind(args[2])?;
+                let dir = if args.len() == 4 {
+                    match args[3].trim() {
+                        "plus" => sym_core::limit::LimitDir::Plus,
+                        "minus" => sym_core::limit::LimitDir::Minus,
+                        "both" => sym_core::limit::LimitDir::Both,
+                        _ => return Err("limit_bad_dir".to_string()),
+                    }
+                } else {
+                    sym_core::limit::LimitDir::Both
+                };
+                if let Some(res) = sym_core::limit::limit_dir_with_assumptions(
+                    &e,
+                    &v,
+                    &pt,
+                    dir,
+                    Some(&self.assumptions),
+                ) {
+                    return Ok(MacValue::Expr(res));
+                }
+                return Err("cas_none:limit".to_string());
+            }
+        }
+
         // CAS command dispatch
         if let Ok(cmd) = parse_maxima_cas(t) {
             if let Some(res) = execute_cas(&cmd) {
@@ -1836,8 +1918,7 @@ fn run_mac_suite(path: &std::path::Path) -> SuiteStats {
         };
         session.last_result = Some(actual_val.clone());
 
-        let unordered_list =
-            input.trim_start().starts_with("solve(") || input.trim_start().starts_with("algsys(");
+        let unordered_list = input.trim_start().starts_with("solve(") || input.contains("algsys(");
         if values_equivalent(&actual_val, &exp_val, unordered_list) {
             stats.passed += 1;
         } else {
@@ -2106,6 +2187,78 @@ fn phase_p4_parity_gates() {
         diff_checked > 0 && diff_failed.is_empty(),
         "G4 soundness gate failed: {} passing integrals failed diff(F, x) - f == 0",
         diff_failed.len()
+    );
+}
+
+#[test]
+fn phase_p5_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References")
+        .join("maxima-5.50.0")
+        .join("tests");
+    if !dir.exists() {
+        return;
+    }
+    println!("G5 running rtest_algsys.mac");
+    let algsys_stats = run_mac_suite(&dir.join("rtest_algsys.mac"));
+    println!("G5 running rtest_laplace.mac");
+    let laplace_stats = run_mac_suite(&dir.join("rtest_laplace.mac"));
+    println!("G5 running rtest_limit.mac");
+    let limit_stats = run_mac_suite(&dir.join("rtest_limit.mac"));
+    println!("G5 running rtest_taylor.mac");
+    let taylor_stats = run_mac_suite(&dir.join("rtest_taylor.mac"));
+    let rate = |s: &SuiteStats| {
+        let supported = s.passed + s.failed;
+        if supported == 0 {
+            0.0
+        } else {
+            100.0 * s.passed as f64 / supported as f64
+        }
+    };
+    let algsys_rate = rate(&algsys_stats);
+    let laplace_rate = rate(&laplace_stats);
+    let limit_rate = rate(&limit_stats);
+    let taylor_rate = rate(&taylor_stats);
+    println!(
+        "G5 algsys: {}/{} ({:.1}%), laplace: {}/{} ({:.1}%), limit: {}/{} ({:.1}%), taylor: {}/{} ({:.1}%)",
+        algsys_stats.passed,
+        algsys_stats.passed + algsys_stats.failed,
+        algsys_rate,
+        laplace_stats.passed,
+        laplace_stats.passed + laplace_stats.failed,
+        laplace_rate,
+        limit_stats.passed,
+        limit_stats.passed + limit_stats.failed,
+        limit_rate,
+        taylor_stats.passed,
+        taylor_stats.passed + taylor_stats.failed,
+        taylor_rate,
+    );
+    assert!(
+        algsys_rate >= 70.0 && algsys_stats.passed >= 20,
+        "Gate G5 rtest_algsys.mac failed: {:.1}% ({} passed)",
+        algsys_rate,
+        algsys_stats.passed
+    );
+    assert!(
+        laplace_rate >= 70.0 && laplace_stats.passed >= 30,
+        "Gate G5 rtest_laplace.mac failed: {:.1}% ({} passed)",
+        laplace_rate,
+        laplace_stats.passed
+    );
+    assert!(
+        limit_rate >= 60.0 && limit_stats.passed >= 36,
+        "Gate G5 rtest_limit.mac failed: {:.1}% ({} passed)",
+        limit_rate,
+        limit_stats.passed
+    );
+    assert!(
+        taylor_rate >= 75.0 && taylor_stats.passed >= 48,
+        "Gate G5 rtest_taylor.mac failed: {:.1}% ({} passed)",
+        taylor_rate,
+        taylor_stats.passed
     );
 }
 

@@ -54,6 +54,10 @@ pub enum SpecialFnKind {
     HermiteH,
     /// $L_n(x)$ — Laguerre polynomial
     LaguerreL,
+    /// Dirac delta distribution $\delta(x)$.
+    Delta,
+    /// Heaviside unit step function $\theta(x)$.
+    UnitStep,
 }
 
 impl SpecialFnKind {
@@ -80,6 +84,8 @@ impl SpecialFnKind {
             SpecialFnKind::ChebyshevU => "chebyshev_u",
             SpecialFnKind::HermiteH => "hermite",
             SpecialFnKind::LaguerreL => "laguerre",
+            SpecialFnKind::Delta => "delta",
+            SpecialFnKind::UnitStep => "unit_step",
         }
     }
 
@@ -106,6 +112,8 @@ impl SpecialFnKind {
             "chebyshev_u" | "$chebyshev_u" => Some(SpecialFnKind::ChebyshevU),
             "hermite" | "$hermite" => Some(SpecialFnKind::HermiteH),
             "laguerre" | "$laguerre" => Some(SpecialFnKind::LaguerreL),
+            "delta" => Some(SpecialFnKind::Delta),
+            "unit_step" | "hstep" => Some(SpecialFnKind::UnitStep),
             _ => None,
         }
     }
@@ -132,6 +140,7 @@ impl SpecialFnKind {
             | SpecialFnKind::ChebyshevU
             | SpecialFnKind::HermiteH
             | SpecialFnKind::LaguerreL => 2,
+            SpecialFnKind::Delta | SpecialFnKind::UnitStep => 1,
             SpecialFnKind::Psi => 1, // Can be 1 (digamma) or 2 (polygamma)
         }
     }
@@ -149,6 +158,7 @@ impl SpecialFnKind {
             SpecialFnKind::Erfc if !args.is_empty() => gamma::erfc_eval(&args[0]),
             SpecialFnKind::BesselJ if args.len() >= 2 => bessel::bessel_j_eval(&args[0], &args[1]),
             SpecialFnKind::BesselI if args.len() >= 2 => bessel::bessel_i_eval(&args[0], &args[1]),
+            SpecialFnKind::Delta | SpecialFnKind::UnitStep => None,
             _ => None,
         }
     }
@@ -191,6 +201,17 @@ impl SpecialFnKind {
                 let n = args[0].eval(env)?;
                 let k = args[1].eval(env)?;
                 gamma::binomial_f64(n, k)
+            }
+            SpecialFnKind::Delta => None,
+            SpecialFnKind::UnitStep => {
+                let x = args.first()?.eval(env)?;
+                if x > 0.0 {
+                    Some(1.0)
+                } else if x < 0.0 {
+                    Some(0.0)
+                } else {
+                    None
+                }
             }
             _ => None,
         }
@@ -242,6 +263,8 @@ impl SpecialFnKind {
             }
             SpecialFnKind::HermiteH => format!(r"H_{{{}}}\left({}\right)", fmt_arg(0), fmt_arg(1)),
             SpecialFnKind::LaguerreL => format!(r"L_{{{}}}\left({}\right)", fmt_arg(0), fmt_arg(1)),
+            SpecialFnKind::Delta => format!(r"\delta\left({}\right)", fmt_arg(0)),
+            SpecialFnKind::UnitStep => format!(r"\theta\left({}\right)", fmt_arg(0)),
         }
     }
 }
@@ -279,6 +302,14 @@ pub fn diff_special_fn(kind: SpecialFnKind, args: &[Expr], var: &str) -> Expr {
         SpecialFnKind::ChebyshevU => orthopoly::diff_chebyshev_u(args, var),
         SpecialFnKind::HermiteH => orthopoly::diff_hermite_h(args, var),
         SpecialFnKind::LaguerreL => orthopoly::diff_laguerre_l(args, var),
+        SpecialFnKind::UnitStep => Expr::mul(
+            Expr::special_fn(SpecialFnKind::Delta, vec![args[0].clone()]),
+            crate::diff::differentiate(&args[0], var),
+        ),
+        SpecialFnKind::Delta => Expr::derivative(
+            Expr::special_fn(SpecialFnKind::Delta, vec![args[0].clone()]),
+            Expr::var(var),
+        ),
     }
 }
 

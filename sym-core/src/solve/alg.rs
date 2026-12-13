@@ -366,3 +366,382 @@ pub fn linsolve(eqs: &[Expr], vars: &[&str]) -> Option<Vec<Expr>> {
     }
     Some(sol)
 }
+
+fn subst_var_alg(expr: &Expr, var: &str, val: &Expr) -> Expr {
+    if let Expr::Var(name) = expr
+        && name == var
+    {
+        return val.clone();
+    }
+    match expr {
+        Expr::Var(_) | Expr::Const(_) | Expr::Pi | Expr::E => expr.clone(),
+        #[cfg(feature = "bfloat")]
+        Expr::Bfloat(_) => expr.clone(),
+        #[cfg(feature = "complex")]
+        Expr::I => Expr::I,
+        Expr::Neg(a) => Expr::neg(subst_var_alg(a, var, val)),
+        Expr::Add(a, b) => Expr::add(subst_var_alg(a, var, val), subst_var_alg(b, var, val)),
+        Expr::Sub(a, b) => Expr::sub(subst_var_alg(a, var, val), subst_var_alg(b, var, val)),
+        Expr::Mul(a, b) => Expr::mul(subst_var_alg(a, var, val), subst_var_alg(b, var, val)),
+        Expr::Div(a, b) => Expr::div(subst_var_alg(a, var, val), subst_var_alg(b, var, val)),
+        Expr::Pow(a, b) => Expr::pow(subst_var_alg(a, var, val), subst_var_alg(b, var, val)),
+        Expr::Sin(a) => Expr::sin(subst_var_alg(a, var, val)),
+        Expr::Cos(a) => Expr::cos(subst_var_alg(a, var, val)),
+        Expr::Tan(a) => Expr::tan(subst_var_alg(a, var, val)),
+        Expr::Exp(a) => Expr::exp(subst_var_alg(a, var, val)),
+        Expr::Ln(a) => Expr::ln(subst_var_alg(a, var, val)),
+        Expr::Sqrt(a) => Expr::sqrt(subst_var_alg(a, var, val)),
+        Expr::Sinh(a) => Expr::sinh(subst_var_alg(a, var, val)),
+        Expr::Cosh(a) => Expr::cosh(subst_var_alg(a, var, val)),
+        Expr::Tanh(a) => Expr::tanh(subst_var_alg(a, var, val)),
+        Expr::Asin(a) => Expr::asin(subst_var_alg(a, var, val)),
+        Expr::Acos(a) => Expr::acos(subst_var_alg(a, var, val)),
+        Expr::Atan(a) => Expr::atan(subst_var_alg(a, var, val)),
+        Expr::Abs(a) => Expr::abs(subst_var_alg(a, var, val)),
+        Expr::Atan2(a, b) => Expr::atan2(subst_var_alg(a, var, val), subst_var_alg(b, var, val)),
+        Expr::Factorial(a) => Expr::factorial(subst_var_alg(a, var, val)),
+        Expr::Tensor(name, idx) => Expr::Tensor(name.clone(), idx.clone()),
+        Expr::Derivative(a, b) => {
+            Expr::derivative(subst_var_alg(a, var, val), subst_var_alg(b, var, val))
+        }
+        Expr::Integral(a, b) => {
+            Expr::integral(subst_var_alg(a, var, val), subst_var_alg(b, var, val))
+        }
+        Expr::Sum(a, b, c, d) => Expr::sum(
+            subst_var_alg(a, var, val),
+            subst_var_alg(b, var, val),
+            subst_var_alg(c, var, val),
+            subst_var_alg(d, var, val),
+        ),
+        Expr::Matrix(rows) => Expr::matrix(
+            rows.iter()
+                .map(|row| row.iter().map(|e| subst_var_alg(e, var, val)).collect())
+                .collect(),
+        ),
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(kind, args) => Expr::special_fn(
+            *kind,
+            args.iter().map(|e| subst_var_alg(e, var, val)).collect(),
+        ),
+    }
+}
+
+fn clear_denom_num(expr: &Expr) -> Expr {
+    let simplified = ratsimp(expr).unwrap_or_else(|_| expand(expr));
+    match simplified {
+        Expr::Div(num, _) => expand(&num),
+        other => expand(&other),
+    }
+}
+
+fn poly_coeffs_in(expr: &Expr, var: &str) -> Option<Vec<Expr>> {
+    let expanded = expand(expr);
+    let p = Poly::from_expr(&expanded).ok()?;
+    let idx = p.ctx.index_of(var)?;
+    let mut max_deg = 0u32;
+    for term in p.terms() {
+        max_deg = max_deg.max(term.mono.exponent(idx));
+    }
+    let mut coeffs = Vec::with_capacity(max_deg as usize + 1);
+    for deg in 0..=max_deg {
+        let terms: Vec<_> = p
+            .terms()
+            .iter()
+            .filter(|t| t.mono.exponent(idx) == deg)
+            .map(|t| {
+                let mut exps = t.mono.exps().to_vec();
+                exps[idx] = 0;
+                crate::poly::Term {
+                    coeff: t.coeff.clone(),
+                    mono: Monomial::from_exps(exps),
+                }
+            })
+            .collect();
+        coeffs.push(expand(&Poly::from_terms(terms, p.ctx.clone()).to_expr()));
+    }
+    Some(coeffs)
+}
+
+fn sylvester_resultant(p_coeffs: &[Expr], q_coeffs: &[Expr]) -> Option<Expr> {
+    let m = p_coeffs.len().checked_sub(1)?;
+    let n = q_coeffs.len().checked_sub(1)?;
+    if m == 0 || n == 0 || m + n > 6 {
+        return None;
+    }
+    let mut matrix = vec![vec![Expr::int(0); m + n]; m + n];
+    for row in 0..n {
+        for col in 0..=m {
+            matrix[row][row + col] = p_coeffs[m - col].clone();
+        }
+    }
+    for row in 0..m {
+        for col in 0..=n {
+            matrix[n + row][row + col] = q_coeffs[n - col].clone();
+        }
+    }
+    fn det(matrix: &[Vec<Expr>]) -> Expr {
+        if matrix.len() == 1 {
+            return matrix[0][0].clone();
+        }
+        let mut acc = Expr::int(0);
+        for col in 0..matrix.len() {
+            let mut minor = Vec::with_capacity(matrix.len() - 1);
+            for row in 1..matrix.len() {
+                minor.push(
+                    matrix[row]
+                        .iter()
+                        .enumerate()
+                        .filter(|(c, _)| *c != col)
+                        .map(|(_, e)| e.clone())
+                        .collect(),
+                );
+            }
+            let term = Expr::mul(matrix[0][col].clone(), det(&minor));
+            acc = if col % 2 == 0 {
+                Expr::add(acc, term)
+            } else {
+                Expr::sub(acc, term)
+            };
+        }
+        acc
+    }
+    Some(expand(&det(&matrix)))
+}
+
+fn algsys_rec(
+    eqs: Vec<Expr>,
+    rem_vars: Vec<String>,
+    depth: usize,
+    rnum: &mut usize,
+) -> Option<Vec<Vec<(String, Expr)>>> {
+    if depth > 16 || crate::cancel::is_cancelled() {
+        return None;
+    }
+    let mut normalized = Vec::new();
+    for eq in eqs {
+        let e = clear_denom_num(&eq);
+        if !e.is_zero()
+            && !normalized
+                .iter()
+                .any(|existing: &Expr| format!("{existing:?}") == format!("{e:?}"))
+        {
+            normalized.push(e);
+        }
+    }
+    for eq in &normalized {
+        if !eq
+            .variables()
+            .iter()
+            .any(|v| rem_vars.iter().any(|rv| rv == v))
+        {
+            let is_zero = ratsimp(eq).is_ok_and(|z| z.is_zero());
+            if !is_zero {
+                return Some(Vec::new());
+            }
+        }
+    }
+    if normalized.is_empty() {
+        let mut sol = Vec::new();
+        for v in rem_vars {
+            *rnum += 1;
+            sol.push((v, Expr::var(&format!("%r{}", rnum))));
+        }
+        return Some(vec![sol]);
+    }
+
+    // Explicit factor splitting.
+    for eq in &normalized {
+        if let Expr::Mul(f, g) = eq
+            && f.variables()
+                .iter()
+                .any(|v| rem_vars.iter().any(|rv| rv == v))
+            && g.variables()
+                .iter()
+                .any(|v| rem_vars.iter().any(|rv| rv == v))
+        {
+            let mut out = Vec::new();
+            let mut left = normalized.clone();
+            left.retain(|e| e != eq);
+            left.push(f.as_ref().clone());
+            if let Some(mut sols) = algsys_rec(left, rem_vars.clone(), depth + 1, rnum) {
+                out.append(&mut sols);
+            }
+            let mut right = normalized.clone();
+            right.retain(|e| e != eq);
+            right.push(g.as_ref().clone());
+            if let Some(mut sols) = algsys_rec(right, rem_vars.clone(), depth + 1, rnum) {
+                out.append(&mut sols);
+            }
+            return Some(out);
+        }
+    }
+    for eq in &normalized {
+        for v in &rem_vars {
+            if let Some(coeffs) = poly_coeffs_in(eq, v)
+                && !coeffs.is_empty()
+                && coeffs[0].is_zero()
+            {
+                let mut out = Vec::new();
+                let mut zero_branch = normalized.clone();
+                zero_branch.retain(|e| e != eq);
+                zero_branch.push(Expr::sub(Expr::var(v), Expr::int(0)));
+                if let Some(mut sols) = algsys_rec(zero_branch, rem_vars.clone(), depth + 1, rnum) {
+                    out.append(&mut sols);
+                }
+                let quotient = ratsimp(&Expr::div(eq.clone(), Expr::var(v)))
+                    .unwrap_or_else(|_| Expr::div(eq.clone(), Expr::var(v)));
+                let mut quotient_branch = normalized.clone();
+                quotient_branch.retain(|e| e != eq);
+                quotient_branch.push(quotient);
+                if let Some(mut sols) =
+                    algsys_rec(quotient_branch, rem_vars.clone(), depth + 1, rnum)
+                {
+                    out.append(&mut sols);
+                }
+                return Some(out);
+            }
+        }
+    }
+
+    // Univariate polynomial roots.
+    for eq in &normalized {
+        for v in &rem_vars {
+            let mentions = eq
+                .variables()
+                .iter()
+                .filter(|x| rem_vars.iter().any(|rv| rv == *x))
+                .count();
+            if mentions != 1 || !eq.variables().contains(v) {
+                continue;
+            }
+            if let Some(coeffs) = poly_coeffs_in(eq, v)
+                && (1..=4).contains(&(coeffs.len().saturating_sub(1)))
+            {
+                let (roots, status) = solve_polynomial_classified(eq, v)?;
+                match status {
+                    SolveStatus::Partial => return None,
+                    SolveStatus::Empty => return Some(Vec::new()),
+                    SolveStatus::Finite | SolveStatus::All => {}
+                }
+                let mut out = Vec::new();
+                for root in roots {
+                    let substituted: Vec<Expr> = normalized
+                        .iter()
+                        .map(|e| subst_var_alg(e, v, &root))
+                        .collect();
+                    let remaining: Vec<String> =
+                        rem_vars.iter().filter(|rv| *rv != v).cloned().collect();
+                    if let Some(mut tails) = algsys_rec(substituted, remaining, depth + 1, rnum) {
+                        for tail in &mut tails {
+                            tail.insert(0, (v.clone(), root.clone()));
+                        }
+                        out.append(&mut tails);
+                    }
+                }
+                return Some(out);
+            }
+        }
+    }
+
+    // Linear elimination.
+    for (ei, eq) in normalized.iter().enumerate() {
+        for v in &rem_vars {
+            if let Some(coeffs) = poly_coeffs_in(eq, v)
+                && coeffs.len() == 2
+                && !coeffs[1].is_zero()
+            {
+                let b = &coeffs[0];
+                let a = &coeffs[1];
+                let val = ratsimp(&Expr::neg(Expr::div(b.clone(), a.clone())))
+                    .unwrap_or_else(|_| Expr::neg(Expr::div(b.clone(), a.clone())));
+                let remaining: Vec<String> =
+                    rem_vars.iter().filter(|rv| *rv != v).cloned().collect();
+                let substituted: Vec<Expr> = normalized
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != ei)
+                    .map(|(_, e)| subst_var_alg(e, v, &val))
+                    .collect();
+                if let Some(mut tails) = algsys_rec(substituted, remaining, depth + 1, rnum) {
+                    for tail in &mut tails {
+                        let mut final_val = val.clone();
+                        for (k, kv) in tail.iter() {
+                            final_val = subst_var_alg(&final_val, k, kv);
+                        }
+                        final_val = ratsimp(&final_val).unwrap_or_else(|_| expand(&final_val));
+                        tail.insert(0, (v.clone(), final_val));
+                    }
+                    return Some(tails);
+                }
+            }
+        }
+    }
+
+    // Resultant elimination.
+    for v in &rem_vars {
+        for i in 0..normalized.len() {
+            for j in (i + 1)..normalized.len() {
+                let Some(pc) = poly_coeffs_in(&normalized[i], v) else {
+                    continue;
+                };
+                let Some(qc) = poly_coeffs_in(&normalized[j], v) else {
+                    continue;
+                };
+                if pc.len() <= 4
+                    && qc.len() <= 4
+                    && let Some(res) = sylvester_resultant(&pc, &qc)
+                    && !res.is_zero()
+                {
+                    let mut next = normalized.clone();
+                    if normalized
+                        .iter()
+                        .any(|e| format!("{e:?}") == format!("{res:?}"))
+                    {
+                        continue;
+                    }
+                    next.push(res);
+                    if let Some(sols) = algsys_rec(next, rem_vars.clone(), depth + 1, rnum) {
+                        return Some(sols);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn algsys(eqs: &[Expr], vars: &[&str]) -> Option<Vec<Vec<(String, Expr)>>> {
+    let vars_vec: Vec<String> = vars.iter().map(|v| (*v).to_string()).collect();
+    if eqs.len() >= vars.len() {
+        if let Some(values) = linsolve(eqs, vars) {
+            let sol: Vec<(String, Expr)> = vars_vec.iter().cloned().zip(values).collect();
+            let residual_ok = eqs.iter().all(|eq| {
+                let mut residual = eq.clone();
+                for (v, val) in &sol {
+                    residual = subst_var_alg(&residual, v, val);
+                }
+                ratsimp(&residual).is_ok_and(|z| z.is_zero())
+            });
+            if residual_ok {
+                return Some(vec![sol]);
+            }
+        }
+    }
+    let mut rnum = 0;
+    let mut solutions = algsys_rec(eqs.to_vec(), vars_vec.clone(), 0, &mut rnum)?;
+    for sol in &mut solutions {
+        sol.sort_by_key(|(v, _)| vars_vec.iter().position(|x| x == v).unwrap_or(usize::MAX));
+    }
+    solutions.retain(|sol| {
+        eqs.iter().all(|eq| {
+            let mut residual = eq.clone();
+            for (v, val) in sol {
+                residual = subst_var_alg(&residual, v, val);
+            }
+            ratsimp(&residual).is_ok_and(|z| z.is_zero())
+        })
+    });
+    solutions.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+    solutions.dedup_by(|a, b| format!("{a:?}") == format!("{b:?}"));
+    Some(solutions)
+}

@@ -63,16 +63,52 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                 return Ok(Expr::mul(*b.clone(), try_laplace(a, t, s)?));
             }
 
-            // Frequency shift rule: L{exp(c*t) * g(t)} = L{g(t)}|_{s -> s - c}
-            if let Some(c) = extract_exp_coeff(a, t) {
-                let g_s = try_laplace(b, t, s)?;
-                let shifted_s = Expr::sub(Expr::var(s), c);
-                return Ok(subst(&g_s, s, &shifted_s));
+            #[cfg(feature = "specfn")]
+            if let Some(shift) = extract_unit_step_shift(a, t) {
+                let shifted_g = if shift.is_zero() {
+                    (**b).clone()
+                } else {
+                    subst(b, t, &Expr::add(Expr::var(t), shift.clone()))
+                };
+                let g_s = try_laplace(&shifted_g, t, s)?;
+                return Ok(if shift.is_zero() {
+                    g_s
+                } else {
+                    Expr::mul(Expr::exp(Expr::neg(Expr::mul(shift, Expr::var(s)))), g_s)
+                });
             }
-            if let Some(c) = extract_exp_coeff(b, t) {
+            #[cfg(feature = "specfn")]
+            if let Some(shift) = extract_unit_step_shift(b, t) {
+                let shifted_g = if shift.is_zero() {
+                    (**a).clone()
+                } else {
+                    subst(a, t, &Expr::add(Expr::var(t), shift.clone()))
+                };
+                let g_s = try_laplace(&shifted_g, t, s)?;
+                return Ok(if shift.is_zero() {
+                    g_s
+                } else {
+                    Expr::mul(Expr::exp(Expr::neg(Expr::mul(shift, Expr::var(s)))), g_s)
+                });
+            }
+
+            if let Some((c, d)) = extract_exp_affine(a, t) {
+                let g_s = try_laplace(b, t, s)?;
+                let shifted = subst(&g_s, s, &Expr::sub(Expr::var(s), c));
+                return Ok(if d.is_zero() {
+                    shifted
+                } else {
+                    Expr::mul(Expr::exp(d), shifted)
+                });
+            }
+            if let Some((c, d)) = extract_exp_affine(b, t) {
                 let g_s = try_laplace(a, t, s)?;
-                let shifted_s = Expr::sub(Expr::var(s), c);
-                return Ok(subst(&g_s, s, &shifted_s));
+                let shifted = subst(&g_s, s, &Expr::sub(Expr::var(s), c));
+                return Ok(if d.is_zero() {
+                    shifted
+                } else {
+                    Expr::mul(Expr::exp(d), shifted)
+                });
             }
 
             // Multiplication by t rule: L{t * g(t)} = - d/ds (L{g(t)})
@@ -83,6 +119,21 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
             if matches!(b.as_ref(), Expr::Var(n) if n == t) {
                 let g_s = try_laplace(a, t, s)?;
                 return Ok(Expr::neg(differentiate(&g_s, s)));
+            }
+            for (pow_side, other_side) in [(a.as_ref(), b.as_ref()), (b.as_ref(), a.as_ref())] {
+                if let Expr::Pow(base, exp) = pow_side
+                    && matches!(base.as_ref(), Expr::Var(n) if n == t)
+                    && let Expr::Const(r) = exp.as_ref()
+                    && Rat::is_integer(r)
+                    && let Ok(k) = u32::try_from(&r.to_integer())
+                    && (2..=6).contains(&k)
+                {
+                    let mut acc = try_laplace(other_side, t, s)?;
+                    for _ in 0..k {
+                        acc = Expr::neg(differentiate(&acc, s));
+                    }
+                    return Ok(acc);
+                }
             }
 
             Err(TransformError::UnsupportedLaplace(f.to_string()))
@@ -99,7 +150,24 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
             Expr::pow(Expr::var(s), Expr::int(2)),
         )),
 
-        // 5. Monomial powers: L{t^n} = n! / s^(n+1) (Maxima laplac.lisp:79-80)
+        // 5. Small affine powers: expand `(t + d)^n` before transforming.
+        Expr::Pow(base, exp)
+            if let Expr::Const(r) = exp.as_ref()
+                && Rat::is_integer(r)
+                && let Ok(k) = u32::try_from(&r.to_integer())
+                && k <= 4 =>
+        {
+            if let Some((a, b)) = extract_linear_affine(base, t)
+                && a.is_one()
+            {
+                let expanded = Expr::pow(Expr::add(Expr::var(t), b), exp.as_ref().clone());
+                let expanded = crate::poly::expand(&expanded);
+                return try_laplace(&expanded, t, s);
+            }
+            Err(TransformError::UnsupportedLaplace(f.to_string()))
+        }
+
+        // 6. Monomial powers: L{t^n} = n! / s^(n+1) (Maxima laplac.lisp:79-80)
         Expr::Pow(base, exp) if matches!(base.as_ref(), Expr::Var(n) if n == t) => {
             if let Expr::Const(r) = exp.as_ref()
                 && Rat::is_integer(r)
@@ -129,53 +197,183 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
 
         // 6. Exponential: L{exp(c*t)} = 1 / (s - c) (Maxima laplac.lisp:79-80)
         Expr::Exp(arg) => {
-            if let Some(c) = extract_linear_coeff(arg, t) {
+            if let Some((c, d)) = extract_linear_affine(arg, t) {
                 let denom = Expr::sub(Expr::var(s), c);
-                Ok(Expr::div(Expr::int(1), denom))
-            } else {
-                Err(TransformError::UnsupportedLaplace(f.to_string()))
+                let num = if d.is_zero() {
+                    Expr::int(1)
+                } else {
+                    Expr::exp(d)
+                };
+                return Ok(Expr::div(num, denom));
             }
+            #[cfg(feature = "specfn")]
+            if let Expr::Mul(lhs, rhs) = arg.as_ref() {
+                for (c_side, e_side) in [(lhs.as_ref(), rhs.as_ref()), (rhs.as_ref(), lhs.as_ref())]
+                {
+                    if !c_side.variables().contains(&t.to_string())
+                        && matches!(e_side, Expr::Exp(u) if matches!(u.as_ref(), Expr::Var(v) if v == t))
+                    {
+                        let a = Expr::neg(c_side.clone());
+                        return Ok(Expr::mul(
+                            Expr::pow(a.clone(), Expr::var(s)),
+                            Expr::gamma_incomplete(Expr::neg(Expr::var(s)), a),
+                        ));
+                    }
+                }
+            }
+            Err(TransformError::UnsupportedLaplace(f.to_string()))
+        }
+        Expr::Pow(base, exp) if matches!(base.as_ref(), Expr::E) => {
+            try_laplace(&Expr::exp((**exp).clone()), t, s)
         }
 
         // 7. Sine: L{sin(w*t)} = w / (s^2 + w^2) (Maxima laplac.lisp:81-82)
         Expr::Sin(arg) => {
-            let Some(w) = extract_linear_coeff(arg, t) else {
+            let Some((w, phi)) = extract_linear_affine(arg, t) else {
                 return Err(TransformError::UnsupportedLaplace(f.to_string()));
             };
             let s_sq = Expr::pow(Expr::var(s), Expr::int(2));
             let w_sq = Expr::pow(w.clone(), Expr::int(2));
-            Ok(Expr::div(w, Expr::add(s_sq, w_sq)))
+            if phi.is_zero() {
+                Ok(Expr::div(w, Expr::add(s_sq, w_sq)))
+            } else {
+                let num = Expr::add(
+                    Expr::mul(w.clone(), Expr::cos(phi.clone())),
+                    Expr::mul(Expr::var(s), Expr::sin(phi)),
+                );
+                Ok(Expr::div(num, Expr::add(s_sq, w_sq)))
+            }
         }
 
         // 8. Cosine: L{cos(w*t)} = s / (s^2 + w^2) (Maxima laplac.lisp:83-84)
         Expr::Cos(arg) => {
-            let Some(w) = extract_linear_coeff(arg, t) else {
+            let Some((w, phi)) = extract_linear_affine(arg, t) else {
                 return Err(TransformError::UnsupportedLaplace(f.to_string()));
             };
             let s_sq = Expr::pow(Expr::var(s), Expr::int(2));
-            let w_sq = Expr::pow(w, Expr::int(2));
-            Ok(Expr::div(Expr::var(s), Expr::add(s_sq, w_sq)))
+            let w_sq = Expr::pow(w.clone(), Expr::int(2));
+            if phi.is_zero() {
+                Ok(Expr::div(Expr::var(s), Expr::add(s_sq, w_sq)))
+            } else {
+                let num = Expr::sub(
+                    Expr::mul(Expr::var(s), Expr::cos(phi.clone())),
+                    Expr::mul(w, Expr::sin(phi)),
+                );
+                Ok(Expr::div(num, Expr::add(s_sq, w_sq)))
+            }
         }
 
         // 9. Sinh: L{sinh(a*t)} = a / (s^2 - a^2) (Maxima laplac.lisp:85-86)
         Expr::Sinh(arg) => {
-            let Some(a) = extract_linear_coeff(arg, t) else {
+            let Some((a, b)) = extract_linear_affine(arg, t) else {
                 return Err(TransformError::UnsupportedLaplace(f.to_string()));
             };
             let s_sq = Expr::pow(Expr::var(s), Expr::int(2));
             let a_sq = Expr::pow(a.clone(), Expr::int(2));
-            Ok(Expr::div(a, Expr::sub(s_sq, a_sq)))
+            if b.is_zero() {
+                Ok(Expr::div(a, Expr::sub(s_sq, a_sq)))
+            } else {
+                let num = Expr::add(
+                    Expr::mul(a.clone(), Expr::cosh(b.clone())),
+                    Expr::mul(Expr::var(s), Expr::sinh(b)),
+                );
+                Ok(Expr::div(num, Expr::sub(s_sq, a_sq)))
+            }
         }
 
         // 10. Cosh: L{cosh(a*t)} = s / (s^2 - a^2) (Maxima laplac.lisp:87-88)
         Expr::Cosh(arg) => {
-            let Some(a) = extract_linear_coeff(arg, t) else {
+            let Some((a, b)) = extract_linear_affine(arg, t) else {
                 return Err(TransformError::UnsupportedLaplace(f.to_string()));
             };
             let s_sq = Expr::pow(Expr::var(s), Expr::int(2));
-            let a_sq = Expr::pow(a, Expr::int(2));
-            Ok(Expr::div(Expr::var(s), Expr::sub(s_sq, a_sq)))
+            let a_sq = Expr::pow(a.clone(), Expr::int(2));
+            if b.is_zero() {
+                Ok(Expr::div(Expr::var(s), Expr::sub(s_sq, a_sq)))
+            } else {
+                let num = Expr::add(
+                    Expr::mul(Expr::var(s), Expr::cosh(b.clone())),
+                    Expr::mul(a, Expr::sinh(b)),
+                );
+                Ok(Expr::div(num, Expr::sub(s_sq, a_sq)))
+            }
         }
+
+        Expr::Ln(arg) => {
+            let Some(a) = extract_linear_coeff(arg, t) else {
+                return Err(TransformError::UnsupportedLaplace(f.to_string()));
+            };
+            let s_over_a = if a.is_one() {
+                Expr::var(s)
+            } else {
+                Expr::div(Expr::var(s), a)
+            };
+            Ok(Expr::div(
+                Expr::neg(Expr::add(Expr::ln(s_over_a), Expr::var("%gamma"))),
+                Expr::var(s),
+            ))
+        }
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(kind, args) => match kind {
+            crate::specfn::SpecialFnKind::Erf => {
+                let arg = args
+                    .first()
+                    .ok_or_else(|| TransformError::UnsupportedLaplace(f.to_string()))?;
+                let Some(a) = extract_linear_coeff(arg, t) else {
+                    return Err(TransformError::UnsupportedLaplace(f.to_string()));
+                };
+                let s_expr = Expr::var(s);
+                let exp_arg = Expr::div(
+                    Expr::pow(s_expr.clone(), Expr::int(2)),
+                    Expr::mul(Expr::int(4), Expr::pow(a.clone(), Expr::int(2))),
+                );
+                let erf_arg = Expr::div(s_expr.clone(), Expr::mul(Expr::int(2), a));
+                Ok(Expr::div(
+                    Expr::mul(
+                        Expr::exp(exp_arg),
+                        Expr::sub(Expr::int(1), Expr::erf(erf_arg)),
+                    ),
+                    s_expr,
+                ))
+            }
+            crate::specfn::SpecialFnKind::Delta => {
+                let arg = args
+                    .first()
+                    .ok_or_else(|| TransformError::UnsupportedLaplace(f.to_string()))?;
+                let Some((a, b)) = extract_linear_affine(arg, t) else {
+                    return Err(TransformError::UnsupportedLaplace(f.to_string()));
+                };
+                let exp_factor = if b.is_zero() {
+                    Expr::int(1)
+                } else {
+                    let shift = if a.is_one() {
+                        b
+                    } else {
+                        Expr::div(b, a.clone())
+                    };
+                    Expr::exp(Expr::mul(shift, Expr::var(s)))
+                };
+                if a.is_one() {
+                    Ok(exp_factor)
+                } else {
+                    Ok(Expr::div(exp_factor, Expr::abs(a)))
+                }
+            }
+            crate::specfn::SpecialFnKind::UnitStep => {
+                let Some(shift) = extract_unit_step_shift(f, t) else {
+                    return Err(TransformError::UnsupportedLaplace(f.to_string()));
+                };
+                if shift.is_zero() {
+                    Ok(Expr::div(Expr::int(1), Expr::var(s)))
+                } else {
+                    Ok(Expr::div(
+                        Expr::exp(Expr::neg(Expr::mul(shift, Expr::var(s)))),
+                        Expr::var(s),
+                    ))
+                }
+            }
+            _ => Err(TransformError::UnsupportedLaplace(f.to_string())),
+        },
 
         // 11. Derivatives: L{y'(t)} = s*Y(s) - y(0) (Maxima laplac.lisp:91-92)
         Expr::Derivative(inner, var) if matches!(var.as_ref(), Expr::Var(n) if n == t) => {
@@ -472,11 +670,75 @@ fn extract_linear_coeff(expr: &Expr, t: &str) -> Option<Expr> {
 }
 
 /// Helper: extract coefficient $c$ from $e^{c \cdot t}$.
-fn extract_exp_coeff(expr: &Expr, t: &str) -> Option<Expr> {
+fn extract_linear_affine(expr: &Expr, t: &str) -> Option<(Expr, Expr)> {
+    if !expr.variables().contains(&t.to_string()) {
+        return None;
+    }
+    if let Some(a) = extract_linear_coeff(expr, t) {
+        return Some((a, Expr::int(0)));
+    }
     match expr {
-        Expr::Exp(arg) => extract_linear_coeff(arg, t),
-        Expr::Pow(base, exp) if matches!(base.as_ref(), Expr::E) => extract_linear_coeff(exp, t),
+        Expr::Neg(inner) => {
+            let (a, b) = extract_linear_affine(inner, t)?;
+            Some((Expr::neg(a), Expr::neg(b)))
+        }
+        Expr::Add(x, y) => {
+            let x_has = x.variables().contains(&t.to_string());
+            let y_has = y.variables().contains(&t.to_string());
+            match (x_has, y_has) {
+                (true, false) => {
+                    let (a, b) = extract_linear_affine(x, t)?;
+                    Some((a, Expr::add(b, y.as_ref().clone())))
+                }
+                (false, true) => {
+                    let (a, b) = extract_linear_affine(y, t)?;
+                    Some((a, Expr::add(x.as_ref().clone(), b)))
+                }
+                _ => None,
+            }
+        }
+        Expr::Sub(x, y) => {
+            let x_has = x.variables().contains(&t.to_string());
+            let y_has = y.variables().contains(&t.to_string());
+            match (x_has, y_has) {
+                (true, false) => {
+                    let (a, b) = extract_linear_affine(x, t)?;
+                    Some((a, Expr::sub(b, y.as_ref().clone())))
+                }
+                (false, true) => {
+                    let (a, b) = extract_linear_affine(y, t)?;
+                    Some((Expr::neg(a), Expr::sub(x.as_ref().clone(), b)))
+                }
+                _ => None,
+            }
+        }
         _ => None,
+    }
+}
+
+fn extract_exp_affine(expr: &Expr, t: &str) -> Option<(Expr, Expr)> {
+    match expr {
+        Expr::Exp(arg) => extract_linear_affine(arg, t),
+        Expr::Pow(base, exp) if matches!(base.as_ref(), Expr::E) => extract_linear_affine(exp, t),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "specfn")]
+fn extract_unit_step_shift(expr: &Expr, t: &str) -> Option<Expr> {
+    let Expr::SpecialFn(crate::specfn::SpecialFnKind::UnitStep, args) = expr else {
+        return None;
+    };
+    let arg = args.first()?;
+    let (a, b) = extract_linear_affine(arg, t)?;
+    if a.is_one() {
+        if b.is_zero() {
+            Some(Expr::int(0))
+        } else {
+            Some(Expr::neg(b))
+        }
+    } else {
+        None
     }
 }
 

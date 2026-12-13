@@ -620,6 +620,23 @@ fn build_call(name: &str, args: Vec<Expr>) -> PResult<Expr> {
             Ok(Expr::erfc(args.remove(0)))
         }
         #[cfg(feature = "specfn")]
+        "delta" => {
+            if args.len() != 1 {
+                return cut();
+            }
+            Ok(Expr::special_fn(crate::specfn::SpecialFnKind::Delta, args))
+        }
+        #[cfg(feature = "specfn")]
+        "unit_step" | "hstep" => {
+            if args.len() != 1 {
+                return cut();
+            }
+            Ok(Expr::special_fn(
+                crate::specfn::SpecialFnKind::UnitStep,
+                args,
+            ))
+        }
+        #[cfg(feature = "specfn")]
         "bessel_j" => {
             if args.len() != 2 {
                 return cut();
@@ -1145,7 +1162,7 @@ mod cas_commands {
         if !s[close + 1..].trim().is_empty() {
             return Err(err("unexpected trailing tokens after ')'"));
         }
-        let name = &s[..open];
+        let name = s[..open].trim();
         let args = split_top_level(&s[open + 1..close]);
         let need = |n: usize| -> Result<(), ParseError> {
             if args.len() == n {
@@ -1155,7 +1172,7 @@ mod cas_commands {
             }
         };
         let e = |i: usize| parse_maxima(args[i]);
-        let v = |i: usize| args[i].to_string();
+        let v = |i: usize| args[i].trim().to_string();
         match name {
             "expand" => {
                 need(1)?;

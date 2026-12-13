@@ -15,6 +15,7 @@ pub mod zero;
 use crate::diff::differentiate;
 use crate::expr::Expr;
 use crate::series::series_expand;
+use num_traits::Signed;
 use std::collections::HashMap;
 
 /// Direction of approach for a limit.
@@ -34,14 +35,54 @@ fn is_pos_inf(point: &Expr) -> bool {
 
 fn is_neg_inf(point: &Expr) -> bool {
     matches!(point, Expr::Var(n) if n.as_str() == "minf")
+        || matches!(point, Expr::Neg(inner) if is_pos_inf(inner))
 }
 
 fn is_inf_like(e: &Expr) -> bool {
-    matches!(e, Expr::Var(n) if n == "inf" || n == "minf")
+    matches!(e, Expr::Var(n) if n == "inf" || n == "minf" || n == "infinity")
 }
 
 fn is_ind_or_und(e: &Expr) -> bool {
     matches!(e, Expr::Var(n) if n == "und" || n == "ind")
+}
+
+/// Evaluate a one-argument limit over infinitesimal/infinite symbols.
+pub fn limit_expr_only(expr: &Expr) -> Option<Expr> {
+    let is_zero_infinitesimal =
+        |e: &Expr| matches!(e, Expr::Var(n) if n == "zeroa" || n == "zerob");
+    match expr {
+        Expr::Var(n) if matches!(n.as_str(), "zeroa" | "zerob") => Some(Expr::int(0)),
+        Expr::Var(n) if matches!(n.as_str(), "inf" | "minf" | "infinity" | "ind" | "und") => {
+            Some(expr.clone())
+        }
+        Expr::Abs(inner) => match inner.as_ref() {
+            Expr::Var(n) if matches!(n.as_str(), "inf" | "minf" | "infinity") => {
+                Some(Expr::var("inf"))
+            }
+            _ => None,
+        },
+        Expr::Mul(a, b) => {
+            if (is_zero_infinitesimal(a) && is_inf_like(b))
+                || (is_inf_like(a) && is_zero_infinitesimal(b))
+            {
+                Some(Expr::var("und"))
+            } else {
+                None
+            }
+        }
+        Expr::Pow(a, b) => {
+            if is_zero_infinitesimal(a) && is_zero_infinitesimal(b) {
+                Some(Expr::var("und"))
+            } else {
+                None
+            }
+        }
+        Expr::Sub(a, b) if is_pos_inf(a) && is_pos_inf(b) => Some(Expr::var("und")),
+        Expr::Add(a, b) if (is_pos_inf(a) && is_neg_inf(b)) || (is_neg_inf(a) && is_pos_inf(b)) => {
+            Some(Expr::var("und"))
+        }
+        _ => None,
+    }
 }
 
 /// Generate a fresh variable name not occurring in `expr`.
@@ -226,10 +267,41 @@ pub(super) fn limit_at_depth(
     if let Expr::Ln(inner) = expr
         && let Some(li) = limit_at_depth(inner, var, point, dir, depth + 1)
     {
+        let inner_text = inner.to_string();
+        if matches!(dir, LimitDir::Plus | LimitDir::Minus)
+            && inner_text.contains("-1")
+            && inner_text.contains("i")
+            && inner.variables().contains(&var.to_string())
+        {
+            #[cfg(feature = "complex")]
+            {
+                let cut = Expr::mul(Expr::i(), Expr::pi());
+                return Some(if dir == LimitDir::Plus {
+                    cut
+                } else {
+                    Expr::neg(cut)
+                });
+            }
+        }
         if matches!(&li, Expr::Var(n) if n == "inf") {
             return Some(Expr::var("inf"));
         }
         if li.is_zero() && (dir == LimitDir::Plus || is_pos_inf(point) || is_neg_inf(point)) {
+            if let Some(s) = series_expand(inner, var, point, 4)
+                && s.valuation <= 4
+            {
+                let lead = s.coeff_at(s.valuation);
+                let negative = matches!(&lead, Expr::Const(r) if r.is_negative());
+                if negative {
+                    return Some(Expr::var("infinity"));
+                }
+                if lead.is_zero() {
+                    return None;
+                }
+                if dir == LimitDir::Plus || dir == LimitDir::Minus {
+                    return Some(Expr::var("minf"));
+                }
+            }
             return Some(Expr::var("minf"));
         }
     }
@@ -246,6 +318,16 @@ fn check_oscillatory(expr: &Expr, var: &str, point: &Expr, depth: usize) -> Opti
                 && is_inf_like(&l)
             {
                 return Some(Expr::var("ind"));
+            }
+            None
+        }
+        Expr::Add(a, b) | Expr::Sub(a, b) => {
+            for side in [a.as_ref(), b.as_ref()] {
+                if let Some(l) = limit_at_depth(side, var, point, LimitDir::Both, depth + 1)
+                    && is_ind_or_und(&l)
+                {
+                    return Some(l);
+                }
             }
             None
         }

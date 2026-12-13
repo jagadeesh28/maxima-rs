@@ -466,6 +466,27 @@ pub fn series_expand(expr: &Expr, var: &str, center: &Expr, order: i64) -> Optio
 /// Supports Puiseux (`sqrt(x)`) and logarithmic (`ln(x)`) terms at `center = 0`
 /// when `series_expand` cannot represent non-integer or logarithmic valuations directly.
 pub fn taylor(expr: &Expr, var: &str, center: &Expr, order: i64) -> Option<Expr> {
+    let is_inf_center = matches!(center, Expr::Var(n) if n == "inf");
+    let is_minf_center = matches!(
+        center,
+        Expr::Var(n) if n == "minf"
+    ) || matches!(center, Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(n) if n == "inf"));
+    if is_inf_center || is_minf_center {
+        let t_name = format!("__tay_inv_{var}");
+        let inv_sub = if is_inf_center {
+            Expr::div(Expr::int(1), Expr::var(&t_name))
+        } else {
+            Expr::neg(Expr::div(Expr::int(1), Expr::var(&t_name)))
+        };
+        let sub_expr = subst_series_var(expr, var, &inv_sub);
+        let s = series_expand(&sub_expr, &t_name, &Expr::int(0), order)?;
+        let back = if is_inf_center {
+            Expr::div(Expr::int(1), Expr::var(var))
+        } else {
+            Expr::neg(Expr::div(Expr::int(1), Expr::var(var)))
+        };
+        return Some(fold(subst_series_var(&s.to_expr(), &t_name, &back)));
+    }
     if let Some(s) = series_expand(expr, var, center, order) {
         return Some(s.to_expr());
     }
@@ -515,10 +536,94 @@ pub fn taylor(expr: &Expr, var: &str, center: &Expr, order: i64) -> Option<Expr>
                     return Some(fold(Expr::mul(puiseux, root_shifted.to_expr())));
                 }
             }
+            Expr::Pow(inner, exp) => {
+                if let Some(r) = const_rat(exp)
+                    && let (Some(p), Some(q)) = (r.numer().to_i64(), r.denom().to_i64())
+                    && q > 1
+                {
+                    let g = series_expand(inner, var, center, order)?;
+                    if (g.valuation * p) % q != 0 {
+                        let shifted = Series {
+                            var: g.var.clone(),
+                            center: g.center.clone(),
+                            valuation: 0,
+                            coeffs: g.coeffs.clone(),
+                            order: g.order - g.valuation,
+                        };
+                        let root_shifted = pow_series_rational(shifted, p, q)?;
+                        let puiseux = Expr::pow(
+                            Expr::var(var),
+                            Expr::constant(BigRational::new((g.valuation * p).into(), q.into())),
+                        );
+                        return Some(fold(Expr::mul(puiseux, root_shifted.to_expr())));
+                    }
+                }
+            }
             _ => {}
         }
     }
     None
+}
+
+fn subst_series_var(expr: &Expr, var: &str, val: &Expr) -> Expr {
+    if let Expr::Var(name) = expr
+        && name == var
+    {
+        return val.clone();
+    }
+    match expr {
+        Expr::Var(_) | Expr::Const(_) | Expr::Pi | Expr::E => expr.clone(),
+        #[cfg(feature = "bfloat")]
+        Expr::Bfloat(_) => expr.clone(),
+        #[cfg(feature = "complex")]
+        Expr::I => Expr::I,
+        Expr::Neg(a) => Expr::neg(subst_series_var(a, var, val)),
+        Expr::Add(a, b) => Expr::add(subst_series_var(a, var, val), subst_series_var(b, var, val)),
+        Expr::Sub(a, b) => Expr::sub(subst_series_var(a, var, val), subst_series_var(b, var, val)),
+        Expr::Mul(a, b) => Expr::mul(subst_series_var(a, var, val), subst_series_var(b, var, val)),
+        Expr::Div(a, b) => Expr::div(subst_series_var(a, var, val), subst_series_var(b, var, val)),
+        Expr::Pow(a, b) => Expr::pow(subst_series_var(a, var, val), subst_series_var(b, var, val)),
+        Expr::Sin(a) => Expr::sin(subst_series_var(a, var, val)),
+        Expr::Cos(a) => Expr::cos(subst_series_var(a, var, val)),
+        Expr::Tan(a) => Expr::tan(subst_series_var(a, var, val)),
+        Expr::Exp(a) => Expr::exp(subst_series_var(a, var, val)),
+        Expr::Ln(a) => Expr::ln(subst_series_var(a, var, val)),
+        Expr::Sqrt(a) => Expr::sqrt(subst_series_var(a, var, val)),
+        Expr::Sinh(a) => Expr::sinh(subst_series_var(a, var, val)),
+        Expr::Cosh(a) => Expr::cosh(subst_series_var(a, var, val)),
+        Expr::Tanh(a) => Expr::tanh(subst_series_var(a, var, val)),
+        Expr::Asin(a) => Expr::asin(subst_series_var(a, var, val)),
+        Expr::Acos(a) => Expr::acos(subst_series_var(a, var, val)),
+        Expr::Atan(a) => Expr::atan(subst_series_var(a, var, val)),
+        Expr::Abs(a) => Expr::abs(subst_series_var(a, var, val)),
+        Expr::Atan2(a, b) => {
+            Expr::atan2(subst_series_var(a, var, val), subst_series_var(b, var, val))
+        }
+        Expr::Factorial(a) => Expr::factorial(subst_series_var(a, var, val)),
+        Expr::Tensor(name, idx) => Expr::Tensor(name.clone(), idx.clone()),
+        Expr::Derivative(a, b) => {
+            Expr::derivative(subst_series_var(a, var, val), subst_series_var(b, var, val))
+        }
+        Expr::Integral(a, b) => {
+            Expr::integral(subst_series_var(a, var, val), subst_series_var(b, var, val))
+        }
+        Expr::Sum(a, b, c, d) => Expr::sum(
+            subst_series_var(a, var, val),
+            subst_series_var(b, var, val),
+            subst_series_var(c, var, val),
+            subst_series_var(d, var, val),
+        ),
+        Expr::Matrix(rows) => Expr::matrix(
+            rows.iter()
+                .map(|row| row.iter().map(|e| subst_series_var(e, var, val)).collect())
+                .collect(),
+        ),
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(kind, args) => Expr::special_fn(
+            *kind,
+            args.iter().map(|e| subst_series_var(e, var, val)).collect(),
+        ),
+    }
 }
 
 fn const_rat(e: &Expr) -> Option<BigRational> {
