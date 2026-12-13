@@ -15,7 +15,6 @@ pub mod zero;
 use crate::diff::differentiate;
 use crate::expr::Expr;
 use crate::series::series_expand;
-use num_traits::Signed;
 use std::collections::HashMap;
 
 /// Direction of approach for a limit.
@@ -45,6 +44,63 @@ fn is_inf_like(e: &Expr) -> bool {
 fn is_ind_or_und(e: &Expr) -> bool {
     matches!(e, Expr::Var(n) if n == "und" || n == "ind")
 }
+#[cfg(feature = "complex")]
+fn extract_neg_one_plus_imag_var(inner: &Expr, var: &str) -> Option<f64> {
+    let is_neg_one = |e: &Expr| -> bool {
+        match e {
+            Expr::Const(r) => *r == crate::rational::Rat::from_int(-1),
+            Expr::Neg(x) => x.is_one(),
+            _ => false,
+        }
+    };
+    let imag_var_coeff = |e: &Expr| -> Option<f64> {
+        let mut cur = e;
+        let mut sign = 1.0_f64;
+        while let Expr::Neg(inner_neg) = cur {
+            sign = -sign;
+            cur = inner_neg;
+        }
+        let Expr::Mul(a, b) = cur else {
+            return None;
+        };
+        let (has_i_side, other) = if matches!(a.as_ref(), Expr::I) {
+            (true, b.as_ref())
+        } else if matches!(b.as_ref(), Expr::I) {
+            (true, a.as_ref())
+        } else {
+            (false, a.as_ref())
+        };
+        if has_i_side {
+            if matches!(other, Expr::Var(v) if v == var) {
+                return Some(sign);
+            }
+            if let Expr::Mul(c1, c2) = other {
+                let empty = HashMap::new();
+                if matches!(c1.as_ref(), Expr::Var(v) if v == var) {
+                    return c2.eval(&empty).map(|c| sign * c);
+                }
+                if matches!(c2.as_ref(), Expr::Var(v) if v == var) {
+                    return c1.eval(&empty).map(|c| sign * c);
+                }
+            }
+        }
+        None
+    };
+    match inner {
+        Expr::Add(a, b) => {
+            if is_neg_one(a) {
+                imag_var_coeff(b)
+            } else if is_neg_one(b) {
+                imag_var_coeff(a)
+            } else {
+                None
+            }
+        }
+        Expr::Sub(a, b) if b.is_one() => imag_var_coeff(a),
+        _ => None,
+    }
+}
+
 
 /// Evaluate a one-argument limit over infinitesimal/infinite symbols.
 pub fn limit_expr_only(expr: &Expr) -> Option<Expr> {
@@ -236,6 +292,18 @@ pub(super) fn limit_at_depth(
     {
         return Some(osc);
     }
+    // Check principal branch cut of log(-1 + c*x*%i) as x -> 0+ / 0- BEFORE series_expand
+    #[cfg(feature = "complex")]
+    if let Expr::Ln(inner) = expr
+        && point.is_zero()
+        && matches!(dir, LimitDir::Plus | LimitDir::Minus)
+        && let Some(c) = extract_neg_one_plus_imag_var(inner, var)
+        && c != 0.0
+    {
+        let cut = Expr::mul(Expr::i(), Expr::pi());
+        let positive_imag = (dir == LimitDir::Plus) == (c > 0.0);
+        return Some(if positive_imag { cut } else { Expr::neg(cut) });
+    }
     if let Some(r) = symbolic_limit(expr, var, point, dir) {
         return Some(r);
     }
@@ -267,42 +335,32 @@ pub(super) fn limit_at_depth(
     if let Expr::Ln(inner) = expr
         && let Some(li) = limit_at_depth(inner, var, point, dir, depth + 1)
     {
-        let inner_text = inner.to_string();
-        if matches!(dir, LimitDir::Plus | LimitDir::Minus)
-            && inner_text.contains("-1")
-            && inner_text.contains("i")
-            && inner.variables().contains(&var.to_string())
-        {
-            #[cfg(feature = "complex")]
-            {
-                let cut = Expr::mul(Expr::i(), Expr::pi());
-                return Some(if dir == LimitDir::Plus {
-                    cut
-                } else {
-                    Expr::neg(cut)
-                });
-            }
-        }
         if matches!(&li, Expr::Var(n) if n == "inf") {
             return Some(Expr::var("inf"));
         }
-        if li.is_zero() && (dir == LimitDir::Plus || is_pos_inf(point) || is_neg_inf(point)) {
+        if li.is_zero()
+            && (dir == LimitDir::Plus
+                || dir == LimitDir::Minus
+                || is_pos_inf(point)
+                || is_neg_inf(point))
+        {
             if let Some(s) = series_expand(inner, var, point, 4)
                 && s.valuation <= 4
             {
                 let lead = s.coeff_at(s.valuation);
-                let negative = matches!(&lead, Expr::Const(r) if r.is_negative());
-                if negative {
-                    return Some(Expr::var("infinity"));
-                }
-                if lead.is_zero() {
-                    return None;
-                }
-                if dir == LimitDir::Plus || dir == LimitDir::Minus {
+                if let Some(mut sgn) = coeff_sign(&lead) {
+                    if dir == LimitDir::Minus && s.valuation % 2 != 0 {
+                        sgn = -sgn;
+                    }
+                    if sgn < 0 {
+                        return Some(Expr::var("infinity"));
+                    }
                     return Some(Expr::var("minf"));
                 }
             }
-            return Some(Expr::var("minf"));
+            if dir == LimitDir::Plus || is_pos_inf(point) || is_neg_inf(point) {
+                return Some(Expr::var("minf"));
+            }
         }
     }
     if let Some(r) = lhopital_limit(expr, var, point, dir, depth) {
@@ -322,14 +380,21 @@ fn check_oscillatory(expr: &Expr, var: &str, point: &Expr, depth: usize) -> Opti
             None
         }
         Expr::Add(a, b) | Expr::Sub(a, b) => {
-            for side in [a.as_ref(), b.as_ref()] {
-                if let Some(l) = limit_at_depth(side, var, point, LimitDir::Both, depth + 1)
-                    && is_ind_or_und(&l)
+            let la = limit_at_depth(a, var, point, LimitDir::Both, depth + 1);
+            let lb = limit_at_depth(b, var, point, LimitDir::Both, depth + 1);
+            match (la, lb) {
+                (Some(va), Some(vb))
+                    if is_ind_or_und(&va) && !is_inf_like(&vb) && !is_ind_or_und(&vb) =>
                 {
-                    return Some(l);
+                    Some(va)
                 }
+                (Some(va), Some(vb))
+                    if is_ind_or_und(&vb) && !is_inf_like(&va) && !is_ind_or_und(&va) =>
+                {
+                    Some(vb)
+                }
+                _ => None,
             }
-            None
         }
         _ => None,
     }

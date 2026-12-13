@@ -150,24 +150,7 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
             Expr::pow(Expr::var(s), Expr::int(2)),
         )),
 
-        // 5. Small affine powers: expand `(t + d)^n` before transforming.
-        Expr::Pow(base, exp)
-            if let Expr::Const(r) = exp.as_ref()
-                && Rat::is_integer(r)
-                && let Ok(k) = u32::try_from(&r.to_integer())
-                && k <= 4 =>
-        {
-            if let Some((a, b)) = extract_linear_affine(base, t)
-                && a.is_one()
-            {
-                let expanded = Expr::pow(Expr::add(Expr::var(t), b), exp.as_ref().clone());
-                let expanded = crate::poly::expand(&expanded);
-                return try_laplace(&expanded, t, s);
-            }
-            Err(TransformError::UnsupportedLaplace(f.to_string()))
-        }
-
-        // 6. Monomial powers: L{t^n} = n! / s^(n+1) (Maxima laplac.lisp:79-80)
+        // 5. Monomial powers: L{t^n} = n! / s^(n+1) (Maxima laplac.lisp:79-80)
         Expr::Pow(base, exp) if matches!(base.as_ref(), Expr::Var(n) if n == t) => {
             if let Expr::Const(r) = exp.as_ref()
                 && Rat::is_integer(r)
@@ -192,6 +175,27 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                 ))
             }
             #[cfg(not(feature = "specfn"))]
+            Err(TransformError::UnsupportedLaplace(f.to_string()))
+        }
+
+        // 6. Small non-trivial affine powers: expand `(a*t + b)^k` (2 <= k <= 4, b != 0).
+        Expr::Pow(base, exp)
+            if !matches!(base.as_ref(), Expr::Var(n) if n == t)
+                && !matches!(base.as_ref(), Expr::E)
+                && let Expr::Const(r) = exp.as_ref()
+                && Rat::is_integer(r)
+                && let Ok(k) = u32::try_from(&r.to_integer())
+                && (2..=4).contains(&k) =>
+        {
+            if let Some((a, b)) = extract_linear_affine(base, t)
+                && !b.is_zero()
+            {
+                let affine = Expr::add(Expr::mul(a, Expr::var(t)), b);
+                let expanded = crate::poly::expand(&Expr::pow(affine, exp.as_ref().clone()));
+                if expanded != *f {
+                    return try_laplace(&expanded, t, s);
+                }
+            }
             Err(TransformError::UnsupportedLaplace(f.to_string()))
         }
 

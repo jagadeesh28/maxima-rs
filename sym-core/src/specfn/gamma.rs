@@ -464,7 +464,7 @@ fn lgamma_pos_f64(x: f64) -> f64 {
     0.5 * (2.0 * std::f64::consts::PI).ln() + (z + 0.5) * t.ln() - t + acc.ln()
 }
 
-fn gamma_f64(x: f64) -> Option<f64> {
+pub fn gamma_f64(x: f64) -> Option<f64> {
     if !x.is_finite() {
         return None;
     }

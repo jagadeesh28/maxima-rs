@@ -170,6 +170,10 @@ impl SpecialFnKind {
         env: &std::collections::HashMap<String, f64>,
     ) -> Option<f64> {
         match self {
+            SpecialFnKind::Gamma if !args.is_empty() => {
+                let x = args[0].eval(env)?;
+                gamma::gamma_f64(x)
+            }
             SpecialFnKind::GammaIncomplete if args.len() >= 2 => {
                 let a = args[0].eval(env)?;
                 let z = args[1].eval(env)?;

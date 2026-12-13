@@ -479,6 +479,7 @@ fn sylvester_resultant(p_coeffs: &[Expr], q_coeffs: &[Expr]) -> Option<Expr> {
             matrix[n + row][row + col] = q_coeffs[n - col].clone();
         }
     }
+    #[allow(clippy::needless_range_loop)]
     fn det(matrix: &[Vec<Expr>]) -> Expr {
         if matrix.len() == 1 {
             return matrix[0][0].clone();
@@ -712,19 +713,19 @@ fn algsys_rec(
 
 pub fn algsys(eqs: &[Expr], vars: &[&str]) -> Option<Vec<Vec<(String, Expr)>>> {
     let vars_vec: Vec<String> = vars.iter().map(|v| (*v).to_string()).collect();
-    if eqs.len() >= vars.len() {
-        if let Some(values) = linsolve(eqs, vars) {
-            let sol: Vec<(String, Expr)> = vars_vec.iter().cloned().zip(values).collect();
-            let residual_ok = eqs.iter().all(|eq| {
-                let mut residual = eq.clone();
-                for (v, val) in &sol {
-                    residual = subst_var_alg(&residual, v, val);
-                }
-                ratsimp(&residual).is_ok_and(|z| z.is_zero())
-            });
-            if residual_ok {
-                return Some(vec![sol]);
+    if eqs.len() >= vars.len()
+        && let Some(values) = linsolve(eqs, vars)
+    {
+        let sol: Vec<(String, Expr)> = vars_vec.iter().cloned().zip(values).collect();
+        let residual_ok = eqs.iter().all(|eq| {
+            let mut residual = eq.clone();
+            for (v, val) in &sol {
+                residual = subst_var_alg(&residual, v, val);
             }
+            ratsimp(&residual).is_ok_and(|z| z.is_zero())
+        });
+        if residual_ok {
+            return Some(vec![sol]);
         }
     }
     let mut rnum = 0;
