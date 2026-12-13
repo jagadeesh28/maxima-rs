@@ -101,7 +101,6 @@ fn extract_neg_one_plus_imag_var(inner: &Expr, var: &str) -> Option<f64> {
     }
 }
 
-
 /// Evaluate a one-argument limit over infinitesimal/infinite symbols.
 pub fn limit_expr_only(expr: &Expr) -> Option<Expr> {
     let is_zero_infinitesimal =
