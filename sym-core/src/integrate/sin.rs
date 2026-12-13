@@ -228,6 +228,58 @@ pub(crate) fn integrate_z_pow_times_exp_form(
         }
     }
 
+    if r == Expr::frac(1, 2)
+        && let Some(mr) = eval_const_rat(m)
+        && mr.denom() == &num_bigint::BigInt::from(1)
+    {
+        use num_traits::ToPrimitive;
+        if let Some(mi) = mr.numer().to_i64()
+            && (0..=4).contains(&mi)
+        {
+            let n = (2 * mi + 1) as u64;
+            let t = Expr::sqrt(Expr::var(var));
+            let mut sum = Expr::int(0);
+            for j in 0..=n {
+                let remaining = n - j;
+                let mut prefix_factorial = 1u64;
+                for value in (remaining + 1)..=n {
+                    prefix_factorial *= value;
+                }
+                let coeff = Expr::div(
+                    Expr::int(if j % 2 == 0 {
+                        prefix_factorial as i64
+                    } else {
+                        -(prefix_factorial as i64)
+                    }),
+                    Expr::pow(k.clone(), Expr::int(j as i64 + 1)),
+                );
+                let power = if remaining == 0 {
+                    Expr::int(1)
+                } else {
+                    Expr::pow(t.clone(), Expr::int(remaining as i64))
+                };
+                sum = Expr::add(
+                    sum,
+                    Expr::mul(
+                        Expr::mul(coeff, power),
+                        Expr::exp(Expr::mul(k.clone(), t.clone())),
+                    ),
+                );
+            }
+            return Some(Expr::mul(Expr::int(2), sum));
+        }
+    }
+    if r == Expr::frac(1, 2) {
+        if eval_const_rat(m).is_some() {
+            return None;
+        }
+    } else if eval_const_rat(&r).is_none()
+        && (!d.is_zero()
+            || eval_const_rat(m).is_some_and(|v| v.denom() != &num_bigint::BigInt::from(1)))
+    {
+        return None;
+    }
+
     let p = simplify_param(Expr::add(m.clone(), Expr::int(1)));
     let s = simplify_param(Expr::div(p.clone(), r.clone()));
     let z = Expr::var(var);
@@ -330,6 +382,292 @@ fn match_linear_exp_den(expr: &Expr, var: &str) -> Option<(Expr, Expr, Expr, Exp
     None
 }
 
+fn eval_const_rat(e: &Expr) -> Option<num_rational::BigRational> {
+    use num_traits::Zero;
+    match e {
+        Expr::Const(r) => Some(r.clone()),
+        Expr::Neg(a) => Some(-eval_const_rat(a)?),
+        Expr::Add(a, b) => Some(eval_const_rat(a)? + eval_const_rat(b)?),
+        Expr::Sub(a, b) => Some(eval_const_rat(a)? - eval_const_rat(b)?),
+        Expr::Mul(a, b) => Some(eval_const_rat(a)? * eval_const_rat(b)?),
+        Expr::Div(a, b) => {
+            let denom = eval_const_rat(b)?;
+            if denom.is_zero() {
+                None
+            } else {
+                Some(eval_const_rat(a)? / denom)
+            }
+        }
+        _ => None,
+    }
+}
+
+fn half_int_odd_numer(e: &Expr) -> Option<i64> {
+    use num_traits::ToPrimitive;
+    let r = eval_const_rat(e)?;
+    if r.denom().to_i64()? != 2 {
+        return None;
+    }
+    let m = r.numer().to_i64()?;
+    if matches!(m, -5 | -3 | -1 | 1 | 3 | 5) {
+        Some(m)
+    } else {
+        None
+    }
+}
+
+fn match_linear_general_exp(expr: &Expr, var: &str) -> Option<(Expr, Expr, Expr, Expr)> {
+    let extract = |term: &Expr| -> Option<(Expr, Expr, Expr)> {
+        if let Some((base, u, outer)) = extract_exp_form(term, var)
+            && outer.is_one()
+            && let Some((c, _d)) = linear_in_symbolic(&u, var)
+        {
+            let rate = effective_rate(&base, &c, &outer);
+            if !rate.is_zero() {
+                return Some((Expr::int(1), term.clone(), rate));
+            }
+        }
+        if let Expr::Mul(lhs, rhs) = term {
+            for (const_side, exp_side) in
+                [(lhs.as_ref(), rhs.as_ref()), (rhs.as_ref(), lhs.as_ref())]
+            {
+                if is_constant_wrt(const_side, var)
+                    && let Some((base, u, outer)) = extract_exp_form(exp_side, var)
+                    && outer.is_one()
+                    && let Some((c, _d)) = linear_in_symbolic(&u, var)
+                {
+                    let rate = effective_rate(&base, &c, &outer);
+                    if !rate.is_zero() {
+                        return Some((const_side.clone(), exp_side.clone(), rate));
+                    }
+                }
+            }
+        }
+        None
+    };
+
+    match expr {
+        Expr::Add(lhs, rhs) => {
+            if is_constant_wrt(lhs, var)
+                && let Some((b_coef, e_expr, rate)) = extract(rhs)
+            {
+                return Some((b_coef, e_expr, (**lhs).clone(), rate));
+            }
+            if is_constant_wrt(rhs, var)
+                && let Some((b_coef, e_expr, rate)) = extract(lhs)
+            {
+                return Some((b_coef, e_expr, (**rhs).clone(), rate));
+            }
+            None
+        }
+        Expr::Sub(lhs, rhs) => {
+            if is_constant_wrt(lhs, var)
+                && let Some((b_coef, e_expr, rate)) = extract(rhs)
+            {
+                return Some((Expr::neg(b_coef), e_expr, (**lhs).clone(), rate));
+            }
+            if is_constant_wrt(rhs, var)
+                && let Some((b_coef, e_expr, rate)) = extract(lhs)
+            {
+                return Some((b_coef, e_expr, Expr::neg((**rhs).clone()), rate));
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn try_integrate_exp_half_pow(base: &Expr, exp: &Expr, var: &str) -> Option<Expr> {
+    let m = half_int_odd_numer(exp)?;
+    let (_b_coef, _exp_expr, a_const, rate) = match_linear_general_exp(base, var)?;
+    if a_const.is_zero() || rate.is_zero() {
+        return None;
+    }
+
+    let w = Expr::sqrt(base.clone());
+    let sqrt_a = Expr::sqrt(a_const.clone());
+    let log_arg = Expr::div(
+        Expr::sub(w.clone(), sqrt_a.clone()),
+        Expr::add(w.clone(), sqrt_a.clone()),
+    );
+    let i_neg_half = Expr::div(Expr::ln(log_arg), Expr::mul(rate.clone(), sqrt_a));
+
+    let res = match m {
+        -1 => i_neg_half,
+        1 => {
+            let t = Expr::div(Expr::mul(Expr::int(2), w), rate);
+            Expr::add(t, Expr::mul(a_const, i_neg_half))
+        }
+        3 => {
+            let i_half = Expr::add(
+                Expr::div(Expr::mul(Expr::int(2), w.clone()), rate.clone()),
+                Expr::mul(a_const.clone(), i_neg_half),
+            );
+            let t = Expr::div(
+                Expr::mul(Expr::int(2), Expr::pow(w, Expr::int(3))),
+                Expr::mul(Expr::int(3), rate),
+            );
+            Expr::add(t, Expr::mul(a_const, i_half))
+        }
+        5 => {
+            let i_half = Expr::add(
+                Expr::div(Expr::mul(Expr::int(2), w.clone()), rate.clone()),
+                Expr::mul(a_const.clone(), i_neg_half),
+            );
+            let i_3half = Expr::add(
+                Expr::div(
+                    Expr::mul(Expr::int(2), Expr::pow(w.clone(), Expr::int(3))),
+                    Expr::mul(Expr::int(3), rate.clone()),
+                ),
+                Expr::mul(a_const.clone(), i_half),
+            );
+            let t = Expr::div(
+                Expr::mul(Expr::int(2), Expr::pow(w, Expr::int(5))),
+                Expr::mul(Expr::int(5), rate),
+            );
+            Expr::add(t, Expr::mul(a_const, i_3half))
+        }
+        -3 => {
+            let term = Expr::div(Expr::int(2), Expr::mul(rate, w));
+            Expr::div(Expr::add(i_neg_half, term), a_const)
+        }
+        -5 => {
+            let i_neg_3half = Expr::div(
+                Expr::add(
+                    i_neg_half,
+                    Expr::div(Expr::int(2), Expr::mul(rate.clone(), w.clone())),
+                ),
+                a_const.clone(),
+            );
+            let term = Expr::div(
+                Expr::int(2),
+                Expr::mul(Expr::int(3), Expr::mul(rate, Expr::pow(w, Expr::int(3)))),
+            );
+            Expr::div(Expr::add(i_neg_3half, term), a_const)
+        }
+        _ => return None,
+    };
+    Some(res)
+}
+
+fn try_integrate_exp_quad_half_pow(f: &Expr, h: &Expr, var: &str) -> Option<Expr> {
+    let (base, exp_expr) = match f {
+        Expr::Pow(b, e) if is_constant_wrt(e, var) => (b.as_ref(), (**e).clone()),
+        Expr::Sqrt(b) => (b.as_ref(), Expr::frac(1, 2)),
+        _ => return None,
+    };
+    let m = half_int_odd_numer(&exp_expr)?;
+    let (Expr::E, u_h, v_h) = extract_exp_form(h, var)? else {
+        return None;
+    };
+    if !v_h.is_one() {
+        return None;
+    }
+    let (c_h, d_h) = linear_in_symbolic(&u_h, var)?;
+    if c_h.is_zero() || !d_h.is_zero() {
+        return None;
+    }
+    let (b_coef, _e2, a_const, c_base) = match_linear_exp_den(base, var)?;
+    if a_const.is_zero() || b_coef.is_zero() {
+        return None;
+    }
+    if !crate::poly::ratsimp(&Expr::sub(c_base, Expr::mul(Expr::int(2), c_h.clone())))
+        .is_ok_and(|z| z.is_zero())
+    {
+        return None;
+    }
+
+    let u = h.clone();
+    let r = Expr::sqrt(base.clone());
+    let sqrt_b = Expr::sqrt(b_coef.clone());
+    let sqrt_a = Expr::sqrt(a_const.clone());
+    let j_neg_half = Expr::div(
+        Expr::ln(Expr::div(
+            Expr::add(Expr::mul(sqrt_b.clone(), u.clone()), r.clone()),
+            sqrt_a,
+        )),
+        Expr::mul(c_h.clone(), sqrt_b),
+    );
+
+    let res = match m {
+        -1 => j_neg_half,
+        1 => {
+            let t1 = Expr::div(Expr::mul(u, r), Expr::mul(Expr::int(2), c_h));
+            let t2 = Expr::mul(Expr::div(a_const, Expr::int(2)), j_neg_half);
+            Expr::add(t1, t2)
+        }
+        3 => {
+            let j_half = Expr::add(
+                Expr::div(
+                    Expr::mul(u.clone(), r),
+                    Expr::mul(Expr::int(2), c_h.clone()),
+                ),
+                Expr::mul(Expr::div(a_const.clone(), Expr::int(2)), j_neg_half),
+            );
+            let t1 = Expr::div(
+                Expr::mul(u, Expr::pow(base.clone(), Expr::frac(3, 2))),
+                Expr::mul(Expr::int(4), c_h),
+            );
+            let t2 = Expr::mul(
+                Expr::div(Expr::mul(Expr::int(3), a_const), Expr::int(4)),
+                j_half,
+            );
+            Expr::add(t1, t2)
+        }
+        5 => {
+            let j_half = Expr::add(
+                Expr::div(
+                    Expr::mul(u.clone(), r),
+                    Expr::mul(Expr::int(2), c_h.clone()),
+                ),
+                Expr::mul(Expr::div(a_const.clone(), Expr::int(2)), j_neg_half),
+            );
+            let j_3half = Expr::add(
+                Expr::div(
+                    Expr::mul(u.clone(), Expr::pow(base.clone(), Expr::frac(3, 2))),
+                    Expr::mul(Expr::int(4), c_h.clone()),
+                ),
+                Expr::mul(
+                    Expr::div(Expr::mul(Expr::int(3), a_const.clone()), Expr::int(4)),
+                    j_half,
+                ),
+            );
+            let t1 = Expr::div(
+                Expr::mul(u, Expr::pow(base.clone(), Expr::frac(5, 2))),
+                Expr::mul(Expr::int(6), c_h),
+            );
+            let t2 = Expr::mul(
+                Expr::div(Expr::mul(Expr::int(5), a_const), Expr::int(6)),
+                j_3half,
+            );
+            Expr::add(t1, t2)
+        }
+        -3 => Expr::div(u, Expr::mul(Expr::mul(a_const, c_h), r)),
+        -5 => {
+            let t1 = Expr::div(
+                u.clone(),
+                Expr::mul(
+                    Expr::mul(Expr::int(3), Expr::mul(a_const.clone(), c_h.clone())),
+                    Expr::pow(r.clone(), Expr::int(3)),
+                ),
+            );
+            let t2 = Expr::div(
+                Expr::mul(Expr::int(2), u),
+                Expr::mul(
+                    Expr::mul(
+                        Expr::int(3),
+                        Expr::mul(Expr::pow(a_const, Expr::int(2)), c_h),
+                    ),
+                    r,
+                ),
+            );
+            Expr::add(t1, t2)
+        }
+        _ => return None,
+    };
+    Some(res)
+}
+
 pub(crate) fn try_u_sub(expr: &Expr, var: &str) -> Option<Expr> {
     use crate::diff::differentiate;
     use crate::poly::ratsimp;
@@ -367,6 +705,9 @@ pub(crate) fn try_u_sub(expr: &Expr, var: &str) -> Option<Expr> {
                 }
             }
             for (f, h) in [(lhs.as_ref(), rhs.as_ref()), (rhs.as_ref(), lhs.as_ref())] {
+                if let Some(res) = try_integrate_exp_quad_half_pow(f, h, var) {
+                    return Some(res);
+                }
                 let pow_pair = match f {
                     Expr::Pow(u, p) if is_constant_wrt(p, var) => Some((u.as_ref(), (**p).clone())),
                     Expr::Sqrt(u) => Some((u.as_ref(), Expr::frac(1, 2))),
@@ -472,6 +813,41 @@ pub(crate) fn try_u_sub(expr: &Expr, var: &str) -> Option<Expr> {
                 let arg = Expr::div(Expr::mul(b_coef, (**num).clone()), sqrt_ab.clone());
                 return Some(Expr::div(Expr::atan(arg), Expr::mul(sqrt_ab, c_num)));
             }
+            if let Some((Expr::E, u_num, v_num)) = extract_exp_form(num, var)
+                && v_num.is_one()
+                && let Some((c_num, d_num)) = linear_in_symbolic(&u_num, var)
+                && d_num.is_zero()
+                && let Some((b_coef, _ed, a_const, c_den)) = match_linear_exp_den(den, var)
+                && !b_coef.is_zero()
+                && !c_den.is_zero()
+                && crate::poly::ratsimp(&Expr::sub(c_num, Expr::mul(Expr::int(2), c_den.clone())))
+                    .is_ok_and(|z| z.is_zero())
+            {
+                let b2c = Expr::mul(Expr::pow(b_coef, Expr::int(2)), c_den);
+                let t1 = Expr::div((**den).clone(), b2c.clone());
+                let t2 = Expr::div(Expr::mul(a_const, Expr::ln((**den).clone())), b2c);
+                return Some(Expr::sub(t1, t2));
+            }
+            if let Some((Expr::E, u_num, v_num)) = extract_exp_form(num, var)
+                && let Some((c_num, d_num)) = linear_in_symbolic(&u_num, var)
+                && d_num.is_zero()
+                && let Some((b_coef, _ed, a_const, c_den)) = match_linear_exp_den(den, var)
+                && !a_const.is_zero()
+                && !b_coef.is_zero()
+                && !c_den.is_zero()
+                && crate::poly::ratsimp(&Expr::sub(
+                    Expr::mul(Expr::int(2), Expr::mul(v_num, c_num)),
+                    c_den.clone(),
+                ))
+                .is_ok_and(|z| z.is_zero())
+            {
+                let sqrt_ab = Expr::sqrt(Expr::mul(a_const, b_coef.clone()));
+                let arg = Expr::div(Expr::mul(b_coef, (**num).clone()), sqrt_ab.clone());
+                return Some(Expr::div(
+                    Expr::mul(Expr::int(2), Expr::atan(arg)),
+                    Expr::mul(c_den, sqrt_ab),
+                ));
+            }
             #[cfg(feature = "specfn")]
             if let Some((big_b, _en, big_a, c_num)) = match_linear_exp_den(num, var)
                 && let Some((b_coef, _ed, a_const, c_den)) = match_linear_exp_den(den, var)
@@ -551,7 +927,6 @@ pub(crate) fn try_integrate_product_special(expr: &Expr, var: &str) -> Option<Ex
     for (pow_side, exp_side) in [(lhs.as_ref(), rhs.as_ref()), (rhs.as_ref(), lhs.as_ref())] {
         if let Some(m) = extract_var_power(pow_side, var)
             && let Some((base, u, outer_v)) = extract_exp_form(exp_side, var)
-            && outer_v.is_one()
             && let Some(res) =
                 integrate_z_pow_times_exp_form(&m, &base, &u, &outer_v, exp_side, expr, var)
         {
@@ -611,6 +986,9 @@ pub(crate) fn integrate_elementary(expr: &Expr, var: &str) -> Option<Expr> {
                 let uu = (**u).clone();
                 let numer = Expr::mul(Expr::int(2), Expr::pow(uu, Expr::frac(3, 2)));
                 return Some(Expr::div(numer, Expr::mul(Expr::int(3), a)));
+            }
+            if let Some(r) = try_integrate_exp_half_pow(u, &Expr::frac(1, 2), var) {
+                return Some(r);
             }
             #[cfg(feature = "specfn")]
             return try_integrate_exp_form_expr(expr, var);

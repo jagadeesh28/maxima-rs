@@ -538,6 +538,9 @@ fn integrate_pow(expr: &Expr, base: &Expr, exp: &Expr, var: &str) -> Expr {
             return Expr::div(Expr::pow(base.clone(), Expr::constant(new_exp)), scale);
         }
     }
+    if let Some(r) = sin::try_integrate_exp_half_pow(base, exp, var) {
+        return r;
+    }
     if let Some(r) = sin::integrate_elementary(expr, var) {
         return r;
     }
