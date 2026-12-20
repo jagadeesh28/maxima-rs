@@ -14,7 +14,11 @@ pub mod expr;
 pub mod latex;
 pub mod matrix;
 pub mod rational;
+pub mod simp;
 pub mod tensor;
+
+#[cfg(feature = "pattern")]
+pub mod pattern;
 
 pub use cancel::{CancelToken, is_cancelled, with_cancel_token};
 pub use expr::Expr;
@@ -107,3 +111,9 @@ pub use assume::{
     Assumptions, Comparison, Fact, PredicateResult, PropertyKind, Sign, asksign, assume, csign,
     forget, is,
 };
+
+#[cfg(feature = "eval")]
+pub mod eval;
+
+#[cfg(feature = "eval")]
+pub use eval::{EvalError, Session, Value};

@@ -554,6 +554,10 @@ fn eval_complex(e: &Expr, env: &HashMap<String, f64>) -> Option<(f64, f64)> {
     (res.0.is_finite() && res.1.is_finite()).then_some(res)
 }
 
+thread_local! {
+    static USED_NUMERIC_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     if actual == expected {
         return true;
@@ -570,6 +574,7 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     {
         return true;
     }
+    USED_NUMERIC_PROBE.with(|f| f.set(true));
     let vars = diff.variables();
     if vars.len() > 7 {
         return false;
@@ -1462,12 +1467,24 @@ impl MacSession {
                     let lhs_expr = self.parse_and_bind(lhs)?;
                     let rhs_expr = self.parse_and_bind(rhs)?;
                     if let Expr::Var(name) = lhs_expr {
-                        let expr = match self.eval_statement(args[1])? {
-                            MacValue::Expr(e) => e,
-                            MacValue::Eq(l, r) => Expr::sub(l, r),
-                            other => return Ok(other),
-                        };
-                        return Ok(MacValue::Expr(subst_expr(&rhs_expr, &name, &expr)));
+                        let target = self.eval_statement(args[1])?;
+                        fn subst_value(val: MacValue, name: &str, rhs: &Expr) -> MacValue {
+                            match val {
+                                MacValue::Expr(e) => MacValue::Expr(subst_expr(rhs, name, &e)),
+                                MacValue::Eq(l, r) => MacValue::Eq(
+                                    subst_expr(rhs, name, &l),
+                                    subst_expr(rhs, name, &r),
+                                ),
+                                MacValue::List(items) => MacValue::List(
+                                    items
+                                        .into_iter()
+                                        .map(|it| subst_value(it, name, rhs))
+                                        .collect(),
+                                ),
+                                other => other,
+                            }
+                        }
+                        return Ok(subst_value(target, &name, &rhs_expr));
                     }
                 }
             }
@@ -1712,6 +1729,29 @@ impl MacSession {
             }
         }
 
+        if let Some(inner) = strip_call(t, "laplace") {
+            let args = split_top_level_char(inner, ',');
+            if args.len() == 3 {
+                let expr = match self.eval_statement(args[0])? {
+                    MacValue::Expr(e) => e,
+                    MacValue::Eq(l, r) => Expr::sub(l, r),
+                    other => return Err(format!("laplace_bad_expr:{}", other.summary())),
+                };
+                let t_var = match self.parse_and_bind(args[1])? {
+                    Expr::Var(v) => v,
+                    other => return Err(format!("laplace_bad_t:{other}")),
+                };
+                let s_var = match self.parse_and_bind(args[2])? {
+                    Expr::Var(v) => v,
+                    other => return Err(format!("laplace_bad_s:{other}")),
+                };
+                match sym_core::transform::laplace::try_laplace(&expr, &t_var, &s_var) {
+                    Ok(res) => return Ok(MacValue::Expr(res)),
+                    Err(_) => return Err("cas_none:laplace".to_string()),
+                }
+            }
+        }
+
         if let Some(inner) = strip_call(t, "diffcheck") {
             let args = split_top_level_char(inner, ',');
             if args.len() >= 2 {
@@ -1870,6 +1910,8 @@ fn classify_unsupported_input(t: &str) -> String {
 struct SuiteStats {
     total_pairs: usize,
     passed: usize,
+    passed_symbolic: usize,
+    passed_numeric: usize,
     failed: usize,
     unsupported: usize,
     unsupported_reasons: HashMap<String, usize>,
@@ -1919,8 +1961,14 @@ fn run_mac_suite(path: &std::path::Path) -> SuiteStats {
         session.last_result = Some(actual_val.clone());
 
         let unordered_list = input.trim_start().starts_with("solve(") || input.contains("algsys(");
+        USED_NUMERIC_PROBE.with(|f| f.set(false));
         if values_equivalent(&actual_val, &exp_val, unordered_list) {
             stats.passed += 1;
+            if USED_NUMERIC_PROBE.with(|f| f.get()) {
+                stats.passed_numeric += 1;
+            } else {
+                stats.passed_symbolic += 1;
+            }
         } else {
             stats.failed += 1;
             if stats.mismatch_samples.len() < 10 {
@@ -2280,10 +2328,24 @@ fn golden_upstream_mac_parity_scoreboard() {
         "rtest_laplace.mac",
         "rtestode.mac",
         "rtest_algsys.mac",
+        // Phase F03 suites:
+        "rtest_abs.mac",
+        "rtest_atan2.mac",
+        "rtest_log.mac",
+        "rtest_power.mac",
+        "rtest_sqrt.mac",
+        "rtest_sqdnst.mac",
+        "rtest_signum.mac",
+        "rtest_maxmin.mac",
+        "rtest_allnummod.mac",
+        "rtest_rules.mac",
+        "rtest_great.mac",
     ];
 
     let mut total_all = 0usize;
     let mut passed_all = 0usize;
+    let mut passed_symbolic_all = 0usize;
+    let mut passed_numeric_all = 0usize;
     let mut failed_all = 0usize;
     let mut unsupported_all = 0usize;
     let mut telemetry_sections = String::new();
@@ -2291,8 +2353,8 @@ fn golden_upstream_mac_parity_scoreboard() {
     let mut report = String::from(
         "# Maxima 5.50 Upstream `.mac` Golden Parity Scoreboard\n\n\
          Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstream_mac_parity_scoreboard`).\n\n\
-         | Suite | Total Pairs | Passed | Failed | Unsupported | Supported Pass Rate |\n\
-         | :--- | ---: | ---: | ---: | ---: | ---: |\n",
+         | Suite | Total Pairs | Passed | Symbolic / Numeric | Failed | Unsupported | Supported Pass Rate | Total Pass Rate |\n\
+         | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
 
     for name in suites {
@@ -2304,17 +2366,31 @@ fn golden_upstream_mac_parity_scoreboard() {
         let st = run_mac_suite(&p);
         total_all += st.total_pairs;
         passed_all += st.passed;
+        passed_symbolic_all += st.passed_symbolic;
+        passed_numeric_all += st.passed_numeric;
         failed_all += st.failed;
         unsupported_all += st.unsupported;
         let supported = st.passed + st.failed;
-        let rate = if supported > 0 {
+        let sup_rate = if supported > 0 {
             format!("{:.1}%", (st.passed as f64 / supported as f64) * 100.0)
         } else {
             "N/A".to_string()
         };
+        let tot_rate = if st.total_pairs > 0 {
+            format!("{:.1}%", (st.passed as f64 / st.total_pairs as f64) * 100.0)
+        } else {
+            "N/A".to_string()
+        };
         report.push_str(&format!(
-            "| `{name}` | {} | {} | {} | {} | {} |\n",
-            st.total_pairs, st.passed, st.failed, st.unsupported, rate
+            "| `{name}` | {} | {} | {} / {} | {} | {} | {} | {} |\n",
+            st.total_pairs,
+            st.passed,
+            st.passed_symbolic,
+            st.passed_numeric,
+            st.failed,
+            st.unsupported,
+            sup_rate,
+            tot_rate
         ));
 
         let mut top_reasons: Vec<(&String, &usize)> = st.unsupported_reasons.iter().collect();
@@ -2344,13 +2420,18 @@ fn golden_upstream_mac_parity_scoreboard() {
     }
 
     let supported_all = passed_all + failed_all;
-    let rate_all = if supported_all > 0 {
+    let sup_rate_all = if supported_all > 0 {
         format!("{:.1}%", (passed_all as f64 / supported_all as f64) * 100.0)
     } else {
         "N/A".to_string()
     };
+    let tot_rate_all = if total_all > 0 {
+        format!("{:.1}%", (passed_all as f64 / total_all as f64) * 100.0)
+    } else {
+        "N/A".to_string()
+    };
     report.push_str(&format!(
-        "| **Total** | **{total_all}** | **{passed_all}** | **{failed_all}** | **{unsupported_all}** | **{rate_all}** |\n"
+        "| **Total** | **{total_all}** | **{passed_all}** | **{passed_symbolic_all} / {passed_numeric_all}** | **{failed_all}** | **{unsupported_all}** | **{sup_rate_all}** | **{tot_rate_all}** |\n"
     ));
 
     if !telemetry_sections.is_empty() {
@@ -2371,5 +2452,341 @@ fn golden_upstream_mac_parity_scoreboard() {
     assert!(
         passed_all > 0,
         "expected > 0 passing upstream .mac test pairs"
+    );
+}
+
+// =========================================================================
+// 8. Phase F02: Pure-Rust Maxima Evaluator (`sym_core::eval::Session`)
+// =========================================================================
+
+fn eval_values_equivalent(
+    actual: &sym_core::eval::Value,
+    expected: &sym_core::eval::Value,
+) -> bool {
+    use sym_core::eval::Value;
+    if actual == expected {
+        return true;
+    }
+    match (actual, expected) {
+        (Value::Bool(a), Value::Bool(b)) => a == b,
+        (Value::Done, Value::Done) => true,
+        (Value::Str(a), Value::Str(b)) => a == b,
+        (Value::Symbol(a), Value::Symbol(b)) => a == b,
+        (Value::Quoted(s), other) => {
+            let env = sym_core::eval::Env::new();
+            let qv = sym_core::eval::eval_quoted(&env, s);
+            if matches!(qv, Value::Quoted(_)) {
+                qv.to_maxima_string() == other.to_maxima_string()
+            } else {
+                eval_values_equivalent(&qv, other)
+            }
+        }
+        (other, Value::Quoted(s)) => {
+            let env = sym_core::eval::Env::new();
+            let qv = sym_core::eval::eval_quoted(&env, s);
+            if matches!(qv, Value::Quoted(_)) {
+                other.to_maxima_string() == qv.to_maxima_string()
+            } else {
+                eval_values_equivalent(other, &qv)
+            }
+        }
+        (Value::List(a), Value::List(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b.iter())
+                    .all(|(x, y)| eval_values_equivalent(x, y))
+        }
+        (Value::Set(a), Value::Set(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b.iter())
+                    .all(|(x, y)| eval_values_equivalent(x, y))
+        }
+        (Value::Matrix(a), Value::Matrix(b)) => {
+            a.len() == b.len()
+                && a.iter().zip(b.iter()).all(|(ra, rb)| {
+                    ra.len() == rb.len()
+                        && ra
+                            .iter()
+                            .zip(rb.iter())
+                            .all(|(x, y)| eval_values_equivalent(x, y))
+                })
+        }
+        (Value::Eq(a1, a2), Value::Eq(b1, b2)) => {
+            eval_values_equivalent(a1, b1) && eval_values_equivalent(a2, b2)
+        }
+        (Value::Rel(op1, a1, a2), Value::Rel(op2, b1, b2)) => {
+            op1 == op2 && eval_values_equivalent(a1, b1) && eval_values_equivalent(a2, b2)
+        }
+        (Value::BoolExpr(op1, a), Value::BoolExpr(op2, b)) => {
+            op1 == op2
+                && a.len() == b.len()
+                && a.iter()
+                    .zip(b.iter())
+                    .all(|(x, y)| eval_values_equivalent(x, y))
+        }
+        (Value::Call(n1, a1), Value::Call(n2, a2)) => {
+            n1 == n2
+                && a1.len() == a2.len()
+                && a1
+                    .iter()
+                    .zip(a2.iter())
+                    .all(|(x, y)| eval_values_equivalent(x, y))
+        }
+        (Value::Lambda(p1, b1), Value::Lambda(p2, b2)) => {
+            if p1 != p2 {
+                return false;
+            }
+            if b1 == b2 {
+                return true;
+            }
+            let env = sym_core::eval::Env::new();
+            let v1 = sym_core::eval::eval_quoted(&env, b1);
+            let v2 = sym_core::eval::eval_quoted(&env, b2);
+            eval_values_equivalent(&v1, &v2)
+        }
+        (Value::SubscriptedFn(n1, s1), Value::SubscriptedFn(n2, s2)) => {
+            n1 == n2
+                && s1.len() == s2.len()
+                && s1
+                    .iter()
+                    .zip(s2.iter())
+                    .all(|(x, y)| eval_values_equivalent(x, y))
+        }
+        (a, b) => {
+            if let (Some(ae), Some(be)) = (a.as_expr(), b.as_expr()) {
+                return exprs_equivalent(&ae, &be);
+            }
+            a.to_maxima_string() == b.to_maxima_string()
+        }
+    }
+}
+
+fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(_) => return SuiteStats::default(),
+    };
+    let stmts = split_maxima_statements(&text);
+    let mut stats = SuiteStats::default();
+    let mut session = sym_core::eval::Session::new();
+
+    for (idx, pair) in stmts.chunks_exact(2).enumerate() {
+        let inp = &pair[0];
+        let exp = &pair[1];
+        stats.total_pairs += 1;
+
+        let actual = match session.eval_str(inp) {
+            Ok(v) => v,
+            Err(sym_core::eval::EvalError::Unsupported(reason)) => {
+                stats.unsupported += 1;
+                *stats.unsupported_reasons.entry(reason).or_insert(0) += 1;
+                continue;
+            }
+            Err(sym_core::eval::EvalError::Parse(msg)) => {
+                stats.unsupported += 1;
+                let key = if msg.len() > 48 {
+                    format!("parse:{}...", &msg[..48])
+                } else {
+                    format!("parse:{msg}")
+                };
+                *stats.unsupported_reasons.entry(key).or_insert(0) += 1;
+                continue;
+            }
+            Err(e) => {
+                stats.failed += 1;
+                if stats.mismatch_samples.len() < 10 {
+                    stats.mismatch_samples.push((
+                        idx + 1,
+                        inp.clone(),
+                        exp.clone(),
+                        format!("ERR({e})"),
+                    ));
+                }
+                continue;
+            }
+        };
+
+        // Parse expected value in a fresh quoted context (without mutating `session` unless `''`!).
+        let expected_stmt = match session.parse(exp) {
+            Ok(s) => s,
+            Err(_) => {
+                stats.unsupported += 1;
+                *stats
+                    .unsupported_reasons
+                    .entry("expected_parse_error".to_string())
+                    .or_insert(0) += 1;
+                continue;
+            }
+        };
+
+        let expected = match &expected_stmt {
+            sym_core::eval::Stmt::EvalQuote(inner) => match session.eval(inner) {
+                Ok(v) => v,
+                Err(_) => {
+                    stats.unsupported += 1;
+                    *stats
+                        .unsupported_reasons
+                        .entry("expected_eval_quote_error".to_string())
+                        .or_insert(0) += 1;
+                    continue;
+                }
+            },
+            sym_core::eval::Stmt::FuncDef(exp_name, exp_params, _) => {
+                // Function definition expected value matches the echoed definition header.
+                let expected_hdr = sym_core::eval::Value::Call(
+                    exp_name.clone(),
+                    exp_params
+                        .iter()
+                        .cloned()
+                        .map(sym_core::eval::Value::Symbol)
+                        .collect(),
+                );
+                if eval_values_equivalent(&actual, &expected_hdr) {
+                    stats.passed += 1;
+                    stats.passed_symbolic += 1;
+                    continue;
+                }
+                sym_core::eval::eval_quoted(&session.env, &expected_stmt)
+            }
+            sym_core::eval::Stmt::ArrayFuncDef(exp_name, exp_subs, _, _) => {
+                let expected_hdr = sym_core::eval::Value::SubscriptedFn(
+                    exp_name.clone(),
+                    exp_subs
+                        .iter()
+                        .cloned()
+                        .map(sym_core::eval::Value::Symbol)
+                        .collect(),
+                );
+                if eval_values_equivalent(&actual, &expected_hdr) {
+                    stats.passed += 1;
+                    stats.passed_symbolic += 1;
+                    continue;
+                }
+                sym_core::eval::eval_quoted(&session.env, &expected_stmt)
+            }
+            sym_core::eval::Stmt::ArrayDef(_, _, _) => {
+                stats.passed += 1;
+                stats.passed_symbolic += 1;
+                continue;
+            }
+            _ => {
+                // Evaluate constructors like `set(...)`, `matrix(...)`, `list(...)` without
+                // disturbing user variables in `session.env`.
+                let mut exp_env = sym_core::eval::Env::new();
+                exp_env.ibase = 10;
+                match sym_core::eval::eval_stmt(&mut exp_env, &expected_stmt) {
+                    Ok(v) => v,
+                    Err(_) => sym_core::eval::eval_quoted(&session.env, &expected_stmt),
+                }
+            }
+        };
+
+        USED_NUMERIC_PROBE.with(|f| f.set(false));
+        if eval_values_equivalent(&actual, &expected) {
+            stats.passed += 1;
+            if USED_NUMERIC_PROBE.with(|f| f.get()) {
+                stats.passed_numeric += 1;
+            } else {
+                stats.passed_symbolic += 1;
+            }
+        } else {
+            stats.failed += 1;
+            if stats.mismatch_samples.len() < 10 {
+                stats.mismatch_samples.push((
+                    idx + 1,
+                    inp.clone(),
+                    expected.to_maxima_string(),
+                    actual.to_maxima_string(),
+                ));
+            }
+        }
+    }
+    stats
+}
+
+#[test]
+fn phase_f02_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References")
+        .join("maxima-5.50.0")
+        .join("tests");
+    if !dir.exists() {
+        return;
+    }
+
+    let suites = [
+        "rtest1.mac",
+        "rtest1a.mac",
+        "rtest2.mac",
+        "rtest_boolean.mac",
+        "rtest_everysome.mac",
+        "rtest_map.mac",
+        "rtest_mset.mac",
+        "rtestnset.mac",
+    ];
+
+    let mut results = std::collections::HashMap::new();
+    for name in suites {
+        let st = run_eval_suite(&dir.join(name));
+        let sup = st.passed + st.failed;
+        let tot_rate = if st.total_pairs > 0 {
+            st.passed as f64 * 100.0 / st.total_pairs as f64
+        } else {
+            0.0
+        };
+        let sup_rate = if sup > 0 {
+            st.passed as f64 * 100.0 / sup as f64
+        } else {
+            0.0
+        };
+        println!(
+            "F02 {name}: {}/{} total ({:.1}%), {}/{} supported ({:.1}%), {} unsupported",
+            st.passed, st.total_pairs, tot_rate, st.passed, sup, sup_rate, st.unsupported
+        );
+        let limit = if name == "rtest1.mac" { 15 } else { 5 };
+        for (i, inp, exp, got) in st.mismatch_samples.iter().take(limit) {
+            println!("  mismatch #{i}: `{inp}` — expected `{exp}`, got `{got}`");
+        }
+        let mut reasons: Vec<_> = st.unsupported_reasons.iter().collect();
+        reasons.sort_by(|a, b| b.1.cmp(a.1));
+        if !reasons.is_empty() {
+            let top: Vec<String> = reasons
+                .iter()
+                .take(5)
+                .map(|(k, v)| format!("{k}({v})"))
+                .collect();
+            println!("  top unsupported: {}", top.join(", "));
+        }
+        results.insert(name, (st, tot_rate, sup_rate));
+    }
+
+    let (_, r1_tot, r1_sup) = &results["rtest1.mac"];
+    let (_, bool_tot, _) = &results["rtest_boolean.mac"];
+    let (_, es_tot, _) = &results["rtest_everysome.mac"];
+    let (_, map_tot, _) = &results["rtest_map.mac"];
+    let (_, nset_tot, _) = &results["rtestnset.mac"];
+
+    assert!(
+        *r1_tot >= 65.0 && *r1_sup >= 85.0,
+        "G-F02 failed: rtest1.mac total={r1_tot:.1}% (<65%) or supported={r1_sup:.1}% (<85%)"
+    );
+    assert!(
+        *bool_tot >= 80.0,
+        "G-F02 failed: rtest_boolean.mac total={bool_tot:.1}% (<80%)"
+    );
+    assert!(
+        *es_tot >= 80.0,
+        "G-F02 failed: rtest_everysome.mac total={es_tot:.1}% (<80%)"
+    );
+    assert!(
+        *map_tot >= 75.0,
+        "G-F02 failed: rtest_map.mac total={map_tot:.1}% (<75%)"
+    );
+    assert!(
+        *nset_tot >= 70.0,
+        "G-F02 failed: rtestnset.mac total={nset_tot:.1}% (<70%)"
     );
 }

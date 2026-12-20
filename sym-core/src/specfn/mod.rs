@@ -58,6 +58,8 @@ pub enum SpecialFnKind {
     Delta,
     /// Heaviside unit step function $\theta(x)$.
     UnitStep,
+    /// Generalized factorial $\operatorname{genfact}(x, y, z)$ (used for double factorial $n!! = \operatorname{genfact}(n, n/2, 2)$).
+    Genfact,
 }
 
 impl SpecialFnKind {
@@ -86,6 +88,7 @@ impl SpecialFnKind {
             SpecialFnKind::LaguerreL => "laguerre",
             SpecialFnKind::Delta => "delta",
             SpecialFnKind::UnitStep => "unit_step",
+            SpecialFnKind::Genfact => "genfact",
         }
     }
 
@@ -114,6 +117,7 @@ impl SpecialFnKind {
             "laguerre" | "$laguerre" => Some(SpecialFnKind::LaguerreL),
             "delta" => Some(SpecialFnKind::Delta),
             "unit_step" | "hstep" => Some(SpecialFnKind::UnitStep),
+            "genfact" | "%genfact" => Some(SpecialFnKind::Genfact),
             _ => None,
         }
     }
@@ -142,6 +146,7 @@ impl SpecialFnKind {
             | SpecialFnKind::LaguerreL => 2,
             SpecialFnKind::Delta | SpecialFnKind::UnitStep => 1,
             SpecialFnKind::Psi => 1, // Can be 1 (digamma) or 2 (polygamma)
+            SpecialFnKind::Genfact => 3,
         }
     }
 
@@ -158,6 +163,9 @@ impl SpecialFnKind {
             SpecialFnKind::Erfc if !args.is_empty() => gamma::erfc_eval(&args[0]),
             SpecialFnKind::BesselJ if args.len() >= 2 => bessel::bessel_j_eval(&args[0], &args[1]),
             SpecialFnKind::BesselI if args.len() >= 2 => bessel::bessel_i_eval(&args[0], &args[1]),
+            SpecialFnKind::Genfact if args.len() >= 3 => {
+                gamma::genfact_eval(&args[0], &args[1], &args[2])
+            }
             SpecialFnKind::Delta | SpecialFnKind::UnitStep => None,
             _ => None,
         }
@@ -217,6 +225,12 @@ impl SpecialFnKind {
                     None
                 }
             }
+            SpecialFnKind::Genfact if args.len() >= 3 => {
+                let x = args[0].eval(env)?;
+                let y = args[1].eval(env)?;
+                let z = args[2].eval(env)?;
+                gamma::genfact_f64(x, y, z)
+            }
             _ => None,
         }
     }
@@ -269,6 +283,22 @@ impl SpecialFnKind {
             SpecialFnKind::LaguerreL => format!(r"L_{{{}}}\left({}\right)", fmt_arg(0), fmt_arg(1)),
             SpecialFnKind::Delta => format!(r"\delta\left({}\right)", fmt_arg(0)),
             SpecialFnKind::UnitStep => format!(r"\theta\left({}\right)", fmt_arg(0)),
+            SpecialFnKind::Genfact => {
+                if args.len() >= 3
+                    && let Expr::Const(step) = &args[2]
+                    && *step == crate::rational::BigRational::from_integer(2.into())
+                    && matches!(&args[1], Expr::Div(n, d) if n.as_ref() == &args[0] && d.as_ref() == &Expr::int(2))
+                {
+                    format!(r"\left({}\right)!!", fmt_arg(0))
+                } else {
+                    format!(
+                        r"\operatorname{{genfact}}\left({}, {}, {}\right)",
+                        fmt_arg(0),
+                        fmt_arg(1),
+                        fmt_arg(2)
+                    )
+                }
+            }
         }
     }
 }
@@ -312,6 +342,10 @@ pub fn diff_special_fn(kind: SpecialFnKind, args: &[Expr], var: &str) -> Expr {
         ),
         SpecialFnKind::Delta => Expr::derivative(
             Expr::special_fn(SpecialFnKind::Delta, vec![args[0].clone()]),
+            Expr::var(var),
+        ),
+        SpecialFnKind::Genfact => Expr::derivative(
+            Expr::special_fn(SpecialFnKind::Genfact, args.to_vec()),
             Expr::var(var),
         ),
     }

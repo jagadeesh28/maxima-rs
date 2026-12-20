@@ -1,0 +1,486 @@
+//! Rule definitions, AC matching for `+`/`*`, and application strategies
+//! (`defmatch`, `defrule`, `tellsimp`, `tellsimpafter`, `apply1`, `apply2`, `applyb1`, `remrule`).
+//!
+//! References:
+//! - `References/maxima-5.50.0/src/matcom.lisp`
+//! - `References/maxima-5.50.0/src/matrun.lisp`
+
+use std::collections::BTreeMap;
+
+use crate::expr::Expr;
+use crate::pattern::matchdeclare::MatchEnv;
+use crate::simp::{alike1, flatten_add, flatten_mul, simp};
+
+/// Binding map produced by a successful pattern match.
+pub type Bindings = BTreeMap<String, Expr>;
+
+/// Kind of Maxima pattern rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleKind {
+    /// Named pattern matcher returning bindings (`defmatch`).
+    DefMatch,
+    /// Named rewrite rule (`defrule`).
+    DefRule,
+    /// Simplifier rule applied before built-in simplification (`tellsimp`).
+    TellSimp,
+    /// Simplifier rule applied after built-in simplification (`tellsimpafter`).
+    TellSimpAfter,
+}
+
+/// A compiled symbolic pattern rule.
+#[derive(Debug, Clone)]
+pub struct RuleDef {
+    pub name: String,
+    pub kind: RuleKind,
+    pub pattern: Expr,
+    pub replacement: Option<Expr>,
+    /// Variables that were declared via `matchdeclare` at definition time.
+    pub env_snapshot: MatchEnv,
+}
+
+/// Maximum rewrite applications per `apply1`/`apply2`/`applyb1` pass to prevent infinite loops.
+const MAX_RULE_ITERATIONS: usize = 128;
+
+/// Match `pattern` against `target` using the predicate declarations in `env`.
+///
+/// Supports literal matching, predicate-guarded pattern variables, repeated-variable
+/// consistency checks (`alike1`), and associative/commutative matching on `+` and `*`.
+pub fn match_expr(pattern: &Expr, target: &Expr, env: &MatchEnv) -> Option<Bindings> {
+    let mut bindings = Bindings::new();
+    if match_inner(pattern, target, env, &mut bindings, 0) {
+        Some(bindings)
+    } else {
+        None
+    }
+}
+
+fn match_inner(
+    pat: &Expr,
+    tgt: &Expr,
+    env: &MatchEnv,
+    bindings: &mut Bindings,
+    depth: usize,
+) -> bool {
+    if depth > 64 || crate::cancel::is_cancelled() {
+        return false;
+    }
+
+    // Pattern variable?
+    if let Expr::Var(name) = pat
+        && let Some(pred) = env.get(name)
+    {
+        if let Some(existing) = bindings.get(name) {
+            return alike1(existing, tgt);
+        }
+        let ok = pred.matches_expr(tgt).unwrap_or(false);
+        if ok {
+            bindings.insert(name.clone(), tgt.clone());
+            return true;
+        }
+        return false;
+    }
+
+    // Exact match fast path.
+    if alike1(pat, tgt) {
+        return true;
+    }
+
+    // Commutative / associative matching for n-ary Add.
+    if matches!(pat, Expr::Add(_, _)) && matches!(tgt, Expr::Add(_, _)) {
+        let p_terms = flatten_add(pat);
+        let t_terms = flatten_add(tgt);
+        if match_ac_list(&p_terms, &t_terms, env, bindings, depth + 1, true) {
+            return true;
+        }
+    }
+
+    // Commutative / associative matching for n-ary Mul.
+    if matches!(pat, Expr::Mul(_, _)) && matches!(tgt, Expr::Mul(_, _)) {
+        let p_factors = flatten_mul(pat);
+        let t_factors = flatten_mul(tgt);
+        if match_ac_list(&p_factors, &t_factors, env, bindings, depth + 1, false) {
+            return true;
+        }
+    }
+
+    // Structural recursion.
+    match (pat, tgt) {
+        (Expr::Sub(pa, pb), Expr::Sub(ta, tb))
+        | (Expr::Div(pa, pb), Expr::Div(ta, tb))
+        | (Expr::Pow(pa, pb), Expr::Pow(ta, tb))
+        | (Expr::Atan2(pa, pb), Expr::Atan2(ta, tb))
+        | (Expr::Derivative(pa, pb), Expr::Derivative(ta, tb))
+        | (Expr::Integral(pa, pb), Expr::Integral(ta, tb)) => {
+            let snap = bindings.clone();
+            if match_inner(pa, ta, env, bindings, depth + 1)
+                && match_inner(pb, tb, env, bindings, depth + 1)
+            {
+                true
+            } else {
+                *bindings = snap;
+                false
+            }
+        }
+        (Expr::Neg(pa), Expr::Neg(ta))
+        | (Expr::Sin(pa), Expr::Sin(ta))
+        | (Expr::Cos(pa), Expr::Cos(ta))
+        | (Expr::Tan(pa), Expr::Tan(ta))
+        | (Expr::Exp(pa), Expr::Exp(ta))
+        | (Expr::Ln(pa), Expr::Ln(ta))
+        | (Expr::Sqrt(pa), Expr::Sqrt(ta))
+        | (Expr::Sinh(pa), Expr::Sinh(ta))
+        | (Expr::Cosh(pa), Expr::Cosh(ta))
+        | (Expr::Tanh(pa), Expr::Tanh(ta))
+        | (Expr::Asin(pa), Expr::Asin(ta))
+        | (Expr::Acos(pa), Expr::Acos(ta))
+        | (Expr::Atan(pa), Expr::Atan(ta))
+        | (Expr::Abs(pa), Expr::Abs(ta))
+        | (Expr::Factorial(pa), Expr::Factorial(ta)) => {
+            match_inner(pa, ta, env, bindings, depth + 1)
+        }
+        #[cfg(feature = "specfn")]
+        (Expr::SpecialFn(kp, ap), Expr::SpecialFn(kt, at)) if kp == kt && ap.len() == at.len() => {
+            let snap = bindings.clone();
+            for (pa, ta) in ap.iter().zip(at.iter()) {
+                if !match_inner(pa, ta, env, bindings, depth + 1) {
+                    *bindings = snap;
+                    return false;
+                }
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Backtracking associative/commutative matcher for flattened `+` or `*` slices.
+fn match_ac_list(
+    pat_items: &[Expr],
+    tgt_items: &[Expr],
+    env: &MatchEnv,
+    bindings: &mut Bindings,
+    depth: usize,
+    is_add: bool,
+) -> bool {
+    if pat_items.is_empty() {
+        return tgt_items.is_empty();
+    }
+    if crate::cancel::is_cancelled() || depth > 64 {
+        return false;
+    }
+    let first_pat = &pat_items[0];
+    let rest_pat = &pat_items[1..];
+
+    // If this is the last pattern item and it's a declared pattern variable,
+    // bind it to the combined remaining target items (associative catch-all).
+    if rest_pat.is_empty()
+        && let Expr::Var(name) = first_pat
+        && let Some(pred) = env.get(name)
+    {
+        if tgt_items.is_empty() {
+            return false;
+        }
+        let combined = fold_ac(tgt_items, is_add);
+        if let Some(existing) = bindings.get(name) {
+            return alike1(existing, &combined);
+        }
+        if pred.matches_expr(&combined).unwrap_or(false) {
+            bindings.insert(name.clone(), combined);
+            return true;
+        }
+        return false;
+    }
+
+    // Try matching `first_pat` against each remaining target item.
+    for (i, cand) in tgt_items.iter().enumerate() {
+        let snap = bindings.clone();
+        if match_inner(first_pat, cand, env, bindings, depth + 1) {
+            let mut rem = Vec::with_capacity(tgt_items.len() - 1);
+            rem.extend_from_slice(&tgt_items[..i]);
+            rem.extend_from_slice(&tgt_items[i + 1..]);
+            if match_ac_list(rest_pat, &rem, env, bindings, depth + 1, is_add) {
+                return true;
+            }
+        }
+        *bindings = snap;
+    }
+    false
+}
+
+fn fold_ac(items: &[Expr], is_add: bool) -> Expr {
+    let first = items[0].clone();
+    items[1..].iter().cloned().fold(first, |acc, x| {
+        if is_add {
+            Expr::add(acc, x)
+        } else {
+            Expr::mul(acc, x)
+        }
+    })
+}
+
+/// Substitute pattern variable bindings into a replacement expression.
+pub fn subst_bindings(expr: &Expr, bindings: &Bindings) -> Expr {
+    match expr {
+        Expr::Var(s) => bindings.get(s).cloned().unwrap_or_else(|| expr.clone()),
+        Expr::Const(_) | Expr::Pi | Expr::E => expr.clone(),
+        #[cfg(feature = "complex")]
+        Expr::I => expr.clone(),
+        #[cfg(feature = "bfloat")]
+        Expr::Bfloat(_) => expr.clone(),
+        Expr::Add(a, b) => Expr::add(subst_bindings(a, bindings), subst_bindings(b, bindings)),
+        Expr::Sub(a, b) => Expr::sub(subst_bindings(a, bindings), subst_bindings(b, bindings)),
+        Expr::Mul(a, b) => Expr::mul(subst_bindings(a, bindings), subst_bindings(b, bindings)),
+        Expr::Div(a, b) => Expr::div(subst_bindings(a, bindings), subst_bindings(b, bindings)),
+        Expr::Pow(a, b) => Expr::pow(subst_bindings(a, bindings), subst_bindings(b, bindings)),
+        Expr::Neg(a) => Expr::neg(subst_bindings(a, bindings)),
+        Expr::Sin(a) => Expr::sin(subst_bindings(a, bindings)),
+        Expr::Cos(a) => Expr::cos(subst_bindings(a, bindings)),
+        Expr::Tan(a) => Expr::tan(subst_bindings(a, bindings)),
+        Expr::Exp(a) => Expr::exp(subst_bindings(a, bindings)),
+        Expr::Ln(a) => Expr::ln(subst_bindings(a, bindings)),
+        Expr::Sqrt(a) => Expr::sqrt(subst_bindings(a, bindings)),
+        Expr::Sinh(a) => Expr::sinh(subst_bindings(a, bindings)),
+        Expr::Cosh(a) => Expr::cosh(subst_bindings(a, bindings)),
+        Expr::Tanh(a) => Expr::tanh(subst_bindings(a, bindings)),
+        Expr::Asin(a) => Expr::asin(subst_bindings(a, bindings)),
+        Expr::Acos(a) => Expr::acos(subst_bindings(a, bindings)),
+        Expr::Atan(a) => Expr::atan(subst_bindings(a, bindings)),
+        Expr::Abs(a) => Expr::abs(subst_bindings(a, bindings)),
+        Expr::Atan2(y, x) => Expr::atan2(subst_bindings(y, bindings), subst_bindings(x, bindings)),
+        Expr::Factorial(a) => Expr::factorial(subst_bindings(a, bindings)),
+        Expr::Derivative(a, b) => {
+            Expr::derivative(subst_bindings(a, bindings), subst_bindings(b, bindings))
+        }
+        Expr::Integral(a, b) => {
+            Expr::integral(subst_bindings(a, bindings), subst_bindings(b, bindings))
+        }
+        Expr::Sum(e, v, lo, hi) => Expr::sum(
+            subst_bindings(e, bindings),
+            subst_bindings(v, bindings),
+            subst_bindings(lo, bindings),
+            subst_bindings(hi, bindings),
+        ),
+        Expr::Matrix(rows) => Expr::matrix(
+            rows.iter()
+                .map(|r| r.iter().map(|c| subst_bindings(c, bindings)).collect())
+                .collect(),
+        ),
+        Expr::Tensor(_, _) => expr.clone(),
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(k, args) => Expr::SpecialFn(
+            *k,
+            args.iter().map(|a| subst_bindings(a, bindings)).collect(),
+        ),
+    }
+}
+
+/// Attempt to apply a single rule once at the top level.
+pub fn apply_rule_once(rule: &RuleDef, expr: &Expr) -> Option<Expr> {
+    let rhs = rule.replacement.as_ref()?;
+    let bindings = match_expr(&rule.pattern, expr, &rule.env_snapshot)?;
+    Some(simp(&subst_bindings(rhs, &bindings)))
+}
+
+/// Map a transformation function to the immediate subexpressions of `expr`.
+fn map_children(expr: &Expr, f: &dyn Fn(&Expr) -> Expr) -> Expr {
+    match expr {
+        Expr::Add(a, b) => Expr::add(f(a), f(b)),
+        Expr::Sub(a, b) => Expr::sub(f(a), f(b)),
+        Expr::Mul(a, b) => Expr::mul(f(a), f(b)),
+        Expr::Div(a, b) => Expr::div(f(a), f(b)),
+        Expr::Pow(a, b) => Expr::pow(f(a), f(b)),
+        Expr::Neg(a) => Expr::neg(f(a)),
+        Expr::Sin(a) => Expr::sin(f(a)),
+        Expr::Cos(a) => Expr::cos(f(a)),
+        Expr::Tan(a) => Expr::tan(f(a)),
+        Expr::Exp(a) => Expr::exp(f(a)),
+        Expr::Ln(a) => Expr::ln(f(a)),
+        Expr::Sqrt(a) => Expr::sqrt(f(a)),
+        Expr::Sinh(a) => Expr::sinh(f(a)),
+        Expr::Cosh(a) => Expr::cosh(f(a)),
+        Expr::Tanh(a) => Expr::tanh(f(a)),
+        Expr::Asin(a) => Expr::asin(f(a)),
+        Expr::Acos(a) => Expr::acos(f(a)),
+        Expr::Atan(a) => Expr::atan(f(a)),
+        Expr::Abs(a) => Expr::abs(f(a)),
+        Expr::Atan2(y, x) => Expr::atan2(f(y), f(x)),
+        Expr::Factorial(a) => Expr::factorial(f(a)),
+        Expr::Derivative(a, b) => Expr::derivative(f(a), f(b)),
+        Expr::Integral(a, b) => Expr::integral(f(a), f(b)),
+        Expr::Sum(e, v, lo, hi) => Expr::sum(f(e), f(v), f(lo), f(hi)),
+        Expr::Matrix(rows) => {
+            Expr::matrix(rows.iter().map(|r| r.iter().map(f).collect()).collect())
+        }
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(k, args) => Expr::SpecialFn(*k, args.iter().map(f).collect()),
+        _ => expr.clone(),
+    }
+}
+
+/// Stateful registry of declared pattern variables and user rules.
+#[derive(Debug, Clone, Default)]
+pub struct PatternEngine {
+    pub match_env: MatchEnv,
+    pub rules: BTreeMap<String, RuleDef>,
+    pub tellsimp_order: Vec<String>,
+    pub tellsimpafter_order: Vec<String>,
+}
+
+impl PatternEngine {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn defmatch(&mut self, name: impl Into<String>, pattern: Expr) {
+        let name = name.into();
+        let def = RuleDef {
+            name: name.clone(),
+            kind: RuleKind::DefMatch,
+            pattern,
+            replacement: None,
+            env_snapshot: self.match_env.clone(),
+        };
+        self.rules.insert(name, def);
+    }
+
+    pub fn defrule(&mut self, name: impl Into<String>, pattern: Expr, replacement: Expr) {
+        let name = name.into();
+        let def = RuleDef {
+            name: name.clone(),
+            kind: RuleKind::DefRule,
+            pattern,
+            replacement: Some(replacement),
+            env_snapshot: self.match_env.clone(),
+        };
+        self.rules.insert(name, def);
+    }
+
+    pub fn tellsimp(&mut self, name: impl Into<String>, pattern: Expr, replacement: Expr) {
+        let name = name.into();
+        let def = RuleDef {
+            name: name.clone(),
+            kind: RuleKind::TellSimp,
+            pattern,
+            replacement: Some(replacement),
+            env_snapshot: self.match_env.clone(),
+        };
+        self.rules.insert(name.clone(), def);
+        self.tellsimp_order.retain(|n| n != &name);
+        self.tellsimp_order.push(name);
+    }
+
+    pub fn tellsimpafter(&mut self, name: impl Into<String>, pattern: Expr, replacement: Expr) {
+        let name = name.into();
+        let def = RuleDef {
+            name: name.clone(),
+            kind: RuleKind::TellSimpAfter,
+            pattern,
+            replacement: Some(replacement),
+            env_snapshot: self.match_env.clone(),
+        };
+        self.rules.insert(name.clone(), def);
+        self.tellsimpafter_order.retain(|n| n != &name);
+        self.tellsimpafter_order.push(name);
+    }
+
+    pub fn remrule(&mut self, name: &str) -> bool {
+        self.tellsimp_order.retain(|n| n != name);
+        self.tellsimpafter_order.retain(|n| n != name);
+        self.rules.remove(name).is_some()
+    }
+
+    /// `apply1(expr, r1, r2, ...)`: apply `r1` repeatedly top-down to fixed point, then `r2`, etc.
+    pub fn apply1(&self, expr: &Expr, rule_names: &[&str]) -> Expr {
+        let mut cur = expr.clone();
+        for name in rule_names {
+            let Some(rule) = self.rules.get(*name) else {
+                continue;
+            };
+            cur = apply_top_down_fixed(rule, &cur);
+        }
+        cur
+    }
+
+    /// `apply2(expr, r1, r2, ...)`: at each node try `r1`, else `r2`, etc., top-down to fixed point.
+    pub fn apply2(&self, expr: &Expr, rule_names: &[&str]) -> Expr {
+        let rules: Vec<&RuleDef> = rule_names
+            .iter()
+            .filter_map(|n| self.rules.get(*n))
+            .collect();
+        let mut cur = expr.clone();
+        for _ in 0..MAX_RULE_ITERATIONS {
+            if crate::cancel::is_cancelled() {
+                break;
+            }
+            let next = apply2_once(&rules, &cur);
+            if next == cur {
+                break;
+            }
+            cur = next;
+        }
+        cur
+    }
+
+    /// `applyb1(expr, r1, r2, ...)`: apply `r1` repeatedly bottom-up to fixed point, then `r2`, etc.
+    pub fn applyb1(&self, expr: &Expr, rule_names: &[&str]) -> Expr {
+        let mut cur = expr.clone();
+        for name in rule_names {
+            let Some(rule) = self.rules.get(*name) else {
+                continue;
+            };
+            cur = apply_bottom_up_fixed(rule, &cur);
+        }
+        cur
+    }
+}
+
+fn apply_top_down_fixed(rule: &RuleDef, expr: &Expr) -> Expr {
+    let mut cur = expr.clone();
+    for _ in 0..MAX_RULE_ITERATIONS {
+        if crate::cancel::is_cancelled() {
+            break;
+        }
+        let next = apply_top_down_step(rule, &cur);
+        if next == cur {
+            break;
+        }
+        cur = next;
+    }
+    cur
+}
+
+fn apply_top_down_step(rule: &RuleDef, expr: &Expr) -> Expr {
+    if let Some(replaced) = apply_rule_once(rule, expr) {
+        return replaced;
+    }
+    map_children(expr, &|child| apply_top_down_step(rule, child))
+}
+
+fn apply2_once(rules: &[&RuleDef], expr: &Expr) -> Expr {
+    for r in rules {
+        if let Some(replaced) = apply_rule_once(r, expr) {
+            return replaced;
+        }
+    }
+    map_children(expr, &|child| apply2_once(rules, child))
+}
+
+fn apply_bottom_up_fixed(rule: &RuleDef, expr: &Expr) -> Expr {
+    let mut cur = expr.clone();
+    for _ in 0..MAX_RULE_ITERATIONS {
+        if crate::cancel::is_cancelled() {
+            break;
+        }
+        let next = apply_bottom_up_step(rule, &cur);
+        if next == cur {
+            break;
+        }
+        cur = next;
+    }
+    cur
+}
+
+fn apply_bottom_up_step(rule: &RuleDef, expr: &Expr) -> Expr {
+    let mapped = map_children(expr, &|child| apply_bottom_up_step(rule, child));
+    apply_rule_once(rule, &mapped).unwrap_or(mapped)
+}

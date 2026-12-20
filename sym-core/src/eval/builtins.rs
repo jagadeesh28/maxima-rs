@@ -1,0 +1,1911 @@
+//! Built-in functions, special forms, introspection, list/map/apply, and CAS bridges.
+//!
+//! References:
+//! - `References/maxima-5.50.0/src/mstuff.lisp`
+//! - `References/maxima-5.50.0/src/comm.lisp`
+//! - `References/maxima-5.50.0/src/suprv1.lisp`
+
+use std::collections::BTreeSet;
+
+use num_traits::ToPrimitive;
+
+use crate::assume::{Comparison, Fact, PredicateResult, PropertyKind, Sign};
+use crate::eval::control::{
+    EvalError, EvalResult, apply_value, eval_predicate, eval_quoted, eval_stmt,
+};
+use crate::eval::env::{Env, Stmt};
+use crate::eval::nset;
+use crate::eval::value::{BoolOp, RelOp, Value, ordergreatp, orderlessp};
+use crate::expr::Expr;
+use crate::rational::Rat;
+
+/// Evaluate special forms whose arguments are NOT eagerly evaluated.
+pub fn try_eval_special_form(
+    env: &mut Env,
+    name: &str,
+    args: &[Stmt],
+) -> Result<Option<Value>, EvalError> {
+    match name {
+        "errcatch" => {
+            if args.len() != 1 {
+                return Err(EvalError::Runtime("errcatch expects 1 argument".into()));
+            }
+            match eval_stmt(env, &args[0]) {
+                Ok(v) => Ok(Some(Value::List(vec![v]))),
+                Err(EvalError::Cancelled) => Err(EvalError::Cancelled),
+                Err(_) => Ok(Some(Value::List(vec![]))),
+            }
+        }
+        "kill" => {
+            for a in args {
+                if let Stmt::Var(n) = a {
+                    env.kill_name(n);
+                }
+            }
+            Ok(Some(Value::Done))
+        }
+        "reset" => {
+            env.reset_flags();
+            if args.is_empty() {
+                Ok(Some(Value::List(vec![])))
+            } else {
+                let names = args
+                    .iter()
+                    .map(|a| Value::Symbol(a.to_maxima_string()))
+                    .collect();
+                Ok(Some(Value::List(names)))
+            }
+        }
+        "local" => {
+            for a in args {
+                if let Stmt::Var(n) = a {
+                    env.save_local_func(n);
+                }
+            }
+            Ok(Some(Value::Done))
+        }
+        "ev" => {
+            if args.is_empty() {
+                return Err(EvalError::Runtime("ev expects at least 1 argument".into()));
+            }
+            Ok(Some(eval_ev(env, &args[0], &args[1..])?))
+        }
+        "makelist" => Ok(Some(eval_makelist(env, args)?)),
+        "sum" => Ok(Some(eval_sum_or_product(env, args, true)?)),
+        "product" => Ok(Some(eval_sum_or_product(env, args, false)?)),
+        "push" => {
+            if args.len() != 2 {
+                return Err(EvalError::Runtime("push expects 2 arguments".into()));
+            }
+            let val = eval_stmt(env, &args[0])?;
+            let Stmt::Var(list_name) = &args[1] else {
+                return Err(EvalError::Runtime("push target must be a variable".into()));
+            };
+            let mut items = match env.get_var(list_name) {
+                Some(Value::List(v)) => v,
+                _ => return Err(EvalError::Runtime(format!("{list_name} is not a list"))),
+            };
+            items.insert(0, val);
+            let out = Value::List(items);
+            env.set_var(list_name, out.clone());
+            Ok(Some(out))
+        }
+        "quote" => {
+            if args.len() == 1 {
+                Ok(Some(eval_quoted(env, &args[0])))
+            } else {
+                Err(EvalError::Runtime("quote expects 1 argument".into()))
+            }
+        }
+        "assume" => Ok(Some(eval_assume(env, args)?)),
+        "forget" => Ok(Some(eval_forget(env, args)?)),
+        "is" | "maybe" => {
+            if args.len() != 1 {
+                return Err(EvalError::Runtime(format!("{name} expects 1 argument")));
+            }
+            let val = eval_stmt(env, &args[0])?;
+            match eval_predicate(env, &val) {
+                Some(b) => Ok(Some(Value::Bool(b))),
+                None => Ok(Some(Value::Symbol("unknown".to_string()))),
+            }
+        }
+        "declare" => Ok(Some(eval_declare(env, args)?)),
+        "matchdeclare" => {
+            let mut i = 0;
+            while i + 1 < args.len() {
+                let pred_name = args[i + 1].to_maxima_string();
+                let pred = crate::pattern::MatchPred::from_name(&pred_name);
+                match &args[i] {
+                    Stmt::Var(v) => env.pattern.match_env.declare(v.clone(), pred),
+                    Stmt::List(items) => {
+                        for it in items {
+                            if let Stmt::Var(v) = it {
+                                env.pattern.match_env.declare(v.clone(), pred.clone());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                i += 2;
+            }
+            Ok(Some(Value::Done))
+        }
+        "defmatch" => {
+            if args.len() >= 2
+                && let Stmt::Var(rname) = &args[0]
+            {
+                let pat = eval_stmt(env, &args[1])?
+                    .as_expr()
+                    .unwrap_or_else(|| Expr::var(&args[1].to_maxima_string()));
+                env.pattern.defmatch(rname.clone(), pat);
+                return Ok(Some(Value::Symbol(rname.clone())));
+            }
+            Ok(Some(Value::Bool(false)))
+        }
+        "defrule" => {
+            if args.len() == 3
+                && let Stmt::Var(rname) = &args[0]
+            {
+                let pat = eval_stmt(env, &args[1])?
+                    .as_expr()
+                    .unwrap_or_else(|| Expr::var(&args[1].to_maxima_string()));
+                let rep = eval_stmt(env, &args[2])?
+                    .as_expr()
+                    .unwrap_or_else(|| Expr::var(&args[2].to_maxima_string()));
+                env.pattern.defrule(rname.clone(), pat, rep);
+                return Ok(Some(Value::Symbol(rname.clone())));
+            }
+            Ok(Some(Value::Bool(false)))
+        }
+        "tellsimp" | "tellsimpafter" => {
+            if args.len() == 2 {
+                let pat = eval_stmt(env, &args[0])?
+                    .as_expr()
+                    .unwrap_or_else(|| Expr::var(&args[0].to_maxima_string()));
+                let rep = eval_stmt(env, &args[1])?
+                    .as_expr()
+                    .unwrap_or_else(|| Expr::var(&args[1].to_maxima_string()));
+                let rname = format!("{}rule{}", name, env.pattern.rules.len() + 1);
+                if name == "tellsimp" {
+                    env.pattern.tellsimp(rname.clone(), pat, rep);
+                } else {
+                    env.pattern.tellsimpafter(rname.clone(), pat, rep);
+                }
+                return Ok(Some(Value::List(vec![Value::Symbol(rname)])));
+            }
+            Ok(Some(Value::List(vec![])))
+        }
+        "genmatrix" => Ok(Some(eval_genmatrix(env, args)?)),
+        "create_list" => Ok(Some(eval_create_list(env, args)?)),
+        _ => Ok(None),
+    }
+}
+
+/// Evaluate `ev(expr, mod1, mod2, ...)` and comma-modifier syntax `expr, k: v, flag`.
+pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
+    env.push_frame();
+    let mut do_numer = false;
+    let mut do_float = false;
+    let mut do_expand = false;
+    let mut do_ratsimp = false;
+    let mut do_factor = false;
+    let mut do_noeval = false;
+    let mut do_eval = false;
+    let mut do_nouns = false;
+
+    for m in mods {
+        match m {
+            Stmt::Assign(lhs, rhs) => {
+                if let Stmt::Var(k) = lhs.as_ref() {
+                    let v = eval_stmt(env, rhs)?;
+                    env.bind_local(k, v);
+                }
+            }
+            Stmt::Rel(RelOp::Eq, lhs, rhs) => {
+                if let Stmt::Var(k) = lhs.as_ref() {
+                    let v = eval_stmt(env, rhs)?;
+                    env.bind_local(k, v);
+                }
+            }
+            Stmt::Var(flag) => match flag.as_str() {
+                "numer" => {
+                    do_numer = true;
+                    env.bind_local("numer", Value::Bool(true));
+                }
+                "float" => do_float = true,
+                "expand" => do_expand = true,
+                "ratsimp" => do_ratsimp = true,
+                "factor" => do_factor = true,
+                "noeval" => do_noeval = true,
+                "eval" => do_eval = true,
+                "nouns" => do_nouns = true,
+                "pred" => {}
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    let mut val = if do_noeval {
+        eval_quoted(env, expr_stmt)
+    } else {
+        eval_stmt(env, expr_stmt)?
+    };
+    if do_eval || do_nouns {
+        if let Value::Quoted(inner) = val {
+            val = eval_stmt(env, &inner)?;
+        }
+    } else if let Stmt::Var(_) = expr_stmt
+        && let Value::Expr(ref e) = val
+        && !matches!(
+            e,
+            Expr::Var(_) | Expr::Const(_) | Expr::Pi | Expr::E | Expr::I
+        )
+    {
+        // Maxima `ev(x)` re-evaluates the expression bound to `x` in the active scope
+        // (e.g. `h(n, x) := sum(ev(x), i, n, n+2)` called as `h(2, i^2)`).
+        let re_expr = env.resolve_expr(e);
+        if let Some(f) = re_expr.eval(&std::collections::HashMap::new())
+            && f.is_finite()
+            && let Some(r) = crate::parser::parse_exact_rational(&format!("{f}"))
+        {
+            val = Value::Expr(Expr::Const(r));
+        } else {
+            val = Value::Expr(re_expr);
+        }
+    }
+    env.pop_frame();
+
+    if do_expand && let Some(e) = val.as_expr() {
+        val = Value::Expr(crate::poly::expand(&e));
+    }
+    if do_ratsimp
+        && let Some(e) = val.as_expr()
+        && let Ok(r) = crate::poly::ratsimp(&e)
+    {
+        val = Value::Expr(r);
+    }
+    if do_factor && let Some(e) = val.as_expr() {
+        val = Value::Expr(crate::poly::factor(&e));
+    }
+    if (do_numer || do_float)
+        && let Some(e) = val.as_expr()
+    {
+        let resolved = env.resolve_expr(&e);
+        if let Some(f) = resolved.eval(&std::collections::HashMap::new())
+            && f.is_finite()
+            && let Some(r) = crate::parser::parse_exact_rational(&format!("{f}"))
+        {
+            val = Value::Expr(Expr::Const(r));
+        }
+    }
+    Ok(val)
+}
+
+fn eval_makelist(env: &mut Env, args: &[Stmt]) -> EvalResult {
+    match args {
+        [] => Ok(Value::List(vec![])),
+        [expr, var_stmt, lo_stmt, hi_stmt] => {
+            let Stmt::Var(var) = var_stmt else {
+                return Err(EvalError::Runtime(
+                    "makelist variable must be a symbol".into(),
+                ));
+            };
+            let lo = eval_stmt(env, lo_stmt)?.as_i64().ok_or_else(|| {
+                EvalError::Runtime("makelist lower bound must be an integer".into())
+            })?;
+            let hi = eval_stmt(env, hi_stmt)?.as_i64().ok_or_else(|| {
+                EvalError::Runtime("makelist upper bound must be an integer".into())
+            })?;
+            let mut out = Vec::new();
+            env.push_frame();
+            for i in lo..=hi {
+                if crate::cancel::is_cancelled() {
+                    env.pop_frame();
+                    return Err(EvalError::Cancelled);
+                }
+                env.bind_local(var, Value::int(i));
+                out.push(eval_stmt(env, expr)?);
+            }
+            env.pop_frame();
+            Ok(Value::List(out))
+        }
+        [expr, var_stmt, lo_stmt, hi_stmt, step_stmt] => {
+            let Stmt::Var(var) = var_stmt else {
+                return Err(EvalError::Runtime(
+                    "makelist variable must be a symbol".into(),
+                ));
+            };
+            let lo = eval_stmt(env, lo_stmt)?.as_i64().ok_or_else(|| {
+                EvalError::Runtime("makelist lower bound must be an integer".into())
+            })?;
+            let hi = eval_stmt(env, hi_stmt)?.as_i64().ok_or_else(|| {
+                EvalError::Runtime("makelist upper bound must be an integer".into())
+            })?;
+            let step = eval_stmt(env, step_stmt)?.as_i64().unwrap_or(1);
+            if step == 0 {
+                return Err(EvalError::Runtime("makelist step cannot be 0".into()));
+            }
+            let mut out = Vec::new();
+            env.push_frame();
+            let mut i = lo;
+            while (step > 0 && i <= hi) || (step < 0 && i >= hi) {
+                if crate::cancel::is_cancelled() {
+                    env.pop_frame();
+                    return Err(EvalError::Cancelled);
+                }
+                env.bind_local(var, Value::int(i));
+                out.push(eval_stmt(env, expr)?);
+                i += step;
+            }
+            env.pop_frame();
+            Ok(Value::List(out))
+        }
+        [expr, var_stmt, list_stmt] => {
+            let Stmt::Var(var) = var_stmt else {
+                return Err(EvalError::Runtime(
+                    "makelist variable must be a symbol".into(),
+                ));
+            };
+            let coll = eval_stmt(env, list_stmt)?;
+            let items = match coll {
+                Value::List(v) => v,
+                Value::Set(s) => s.into_iter().collect(),
+                _ => {
+                    return Err(EvalError::Runtime(
+                        "makelist collection must be a list or set".into(),
+                    ));
+                }
+            };
+            let mut out = Vec::with_capacity(items.len());
+            env.push_frame();
+            for it in items {
+                if crate::cancel::is_cancelled() {
+                    env.pop_frame();
+                    return Err(EvalError::Cancelled);
+                }
+                env.bind_local(var, it);
+                out.push(eval_stmt(env, expr)?);
+            }
+            env.pop_frame();
+            Ok(Value::List(out))
+        }
+        [expr, n_stmt] => {
+            let n = eval_stmt(env, n_stmt)?.as_i64().unwrap_or(0);
+            let mut out = Vec::with_capacity(n.max(0) as usize);
+            for _ in 0..n {
+                if crate::cancel::is_cancelled() {
+                    return Err(EvalError::Cancelled);
+                }
+                out.push(eval_stmt(env, expr)?);
+            }
+            Ok(Value::List(out))
+        }
+        _ => Err(EvalError::Runtime("invalid makelist arguments".into())),
+    }
+}
+
+fn eval_create_list(env: &mut Env, args: &[Stmt]) -> EvalResult {
+    if args.len() < 4 {
+        return Err(EvalError::Runtime(
+            "create_list expects at least 4 args".into(),
+        ));
+    }
+    let expr = &args[0];
+    let mut specs = Vec::new();
+    let mut idx = 1;
+    while idx < args.len() {
+        let Stmt::Var(v) = &args[idx] else {
+            return Err(EvalError::Runtime("create_list var must be symbol".into()));
+        };
+        if idx + 1 >= args.len() {
+            return Err(EvalError::Runtime("create_list incomplete spec".into()));
+        }
+        let next = eval_stmt(env, &args[idx + 1])?;
+        match next {
+            Value::List(items) => {
+                specs.push((v.clone(), items));
+                idx += 2;
+            }
+            lo_val => {
+                if idx + 2 >= args.len() {
+                    return Err(EvalError::Runtime("create_list missing upper bound".into()));
+                }
+                let hi_val = eval_stmt(env, &args[idx + 2])?;
+                let (Some(lo), Some(hi)) = (lo_val.as_i64(), hi_val.as_i64()) else {
+                    return Err(EvalError::Runtime(
+                        "create_list bounds must be integers".into(),
+                    ));
+                };
+                specs.push((v.clone(), (lo..=hi).map(Value::int).collect()));
+                idx += 3;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    env.push_frame();
+    create_list_rec(env, expr, &specs, 0, &mut out)?;
+    env.pop_frame();
+    Ok(Value::List(out))
+}
+
+fn create_list_rec(
+    env: &mut Env,
+    expr: &Stmt,
+    specs: &[(String, Vec<Value>)],
+    idx: usize,
+    out: &mut Vec<Value>,
+) -> Result<(), EvalError> {
+    if crate::cancel::is_cancelled() {
+        return Err(EvalError::Cancelled);
+    }
+    if idx >= specs.len() {
+        out.push(eval_stmt(env, expr)?);
+        return Ok(());
+    }
+    let (var, items) = &specs[idx];
+    for item in items {
+        env.bind_local(var, item.clone());
+        create_list_rec(env, expr, specs, idx + 1, out)?;
+    }
+    Ok(())
+}
+
+fn eval_sum_or_product(env: &mut Env, args: &[Stmt], is_sum: bool) -> EvalResult {
+    let [body, var_stmt, lo_stmt, hi_stmt] = args else {
+        return Err(EvalError::Runtime(format!(
+            "{} expects 4 arguments",
+            if is_sum { "sum" } else { "product" }
+        )));
+    };
+    let Stmt::Var(var) = var_stmt else {
+        return Err(EvalError::Runtime("index variable must be a symbol".into()));
+    };
+    let lo_v = eval_stmt(env, lo_stmt)?;
+    let hi_v = eval_stmt(env, hi_stmt)?;
+    if let (Some(lo), Some(hi)) = (lo_v.as_i64(), hi_v.as_i64()) {
+        if hi < lo {
+            return Ok(Value::int(if is_sum { 0 } else { 1 }));
+        }
+        if (hi - lo) <= 5000 {
+            let mut acc = Value::int(if is_sum { 0 } else { 1 });
+            env.push_frame();
+            for i in lo..=hi {
+                if crate::cancel::is_cancelled() {
+                    env.pop_frame();
+                    return Err(EvalError::Cancelled);
+                }
+                env.bind_local(var, Value::int(i));
+                let term = eval_stmt(env, body)?;
+                let op = if is_sum {
+                    crate::eval::env::BinOp::Add
+                } else {
+                    crate::eval::env::BinOp::Mul
+                };
+                acc = crate::eval::control::eval_binary(env, op, acc, term)?;
+            }
+            env.pop_frame();
+            return Ok(acc);
+        }
+    }
+    let body_v = eval_stmt(env, body)?;
+    Ok(Value::Call(
+        if is_sum { "sum" } else { "product" }.to_string(),
+        vec![body_v, Value::Symbol(var.clone()), lo_v, hi_v],
+    ))
+}
+
+fn eval_genmatrix(env: &mut Env, args: &[Stmt]) -> EvalResult {
+    if args.len() < 3 {
+        return Err(EvalError::Runtime(
+            "genmatrix expects at least 3 args".into(),
+        ));
+    }
+    let f = eval_stmt(env, &args[0])?;
+    let rows = eval_stmt(env, &args[1])?
+        .as_i64()
+        .ok_or_else(|| EvalError::Runtime("genmatrix rows must be integer".into()))?;
+    let cols = eval_stmt(env, &args[2])?
+        .as_i64()
+        .ok_or_else(|| EvalError::Runtime("genmatrix cols must be integer".into()))?;
+    let (r0, c0) = if args.len() >= 5 {
+        (
+            eval_stmt(env, &args[3])?.as_i64().unwrap_or(1),
+            eval_stmt(env, &args[4])?.as_i64().unwrap_or(1),
+        )
+    } else if args.len() == 4 {
+        let start = eval_stmt(env, &args[3])?.as_i64().unwrap_or(1);
+        (start, start)
+    } else {
+        (1, 1)
+    };
+    let mut mat = Vec::new();
+    for i in r0..=rows {
+        let mut row = Vec::new();
+        for j in c0..=cols {
+            if crate::cancel::is_cancelled() {
+                return Err(EvalError::Cancelled);
+            }
+            let val = apply_value(env, &f, &[Value::int(i), Value::int(j)])?;
+            row.push(val);
+        }
+        mat.push(row);
+    }
+    Ok(Value::Matrix(mat))
+}
+
+fn eval_assume(env: &mut Env, args: &[Stmt]) -> EvalResult {
+    let mut accepted = Vec::new();
+    for a in args {
+        let val = eval_stmt(env, a)?;
+        if let Value::Rel(op, l, r) = val
+            && let (Some(le), Some(re)) = (l.as_expr(), r.as_expr())
+        {
+            let cmp = match op {
+                RelOp::Lt => Comparison::LessThan,
+                RelOp::Le => Comparison::LessThanOrEqual,
+                RelOp::Gt => Comparison::GreaterThan,
+                RelOp::Ge => Comparison::GreaterThanOrEqual,
+                RelOp::Eq | RelOp::Equal => Comparison::Equal,
+                RelOp::Ne | RelOp::NotEq => Comparison::NotEqual,
+            };
+            let fact = Fact::Rel(le, cmp, re);
+            if let Ok(next) = env.assumptions.assume(fact) {
+                env.assumptions = next;
+                accepted.push(Value::Rel(op, l, r));
+            } else {
+                accepted.push(Value::Symbol("inconsistent".to_string()));
+            }
+        }
+    }
+    Ok(Value::List(accepted))
+}
+
+fn eval_forget(env: &mut Env, args: &[Stmt]) -> EvalResult {
+    let mut removed = Vec::new();
+    for a in args {
+        let val = eval_stmt(env, a)?;
+        if let Value::Rel(op, l, r) = val
+            && let (Some(le), Some(re)) = (l.as_expr(), r.as_expr())
+        {
+            let cmp = match op {
+                RelOp::Lt => Comparison::LessThan,
+                RelOp::Le => Comparison::LessThanOrEqual,
+                RelOp::Gt => Comparison::GreaterThan,
+                RelOp::Ge => Comparison::GreaterThanOrEqual,
+                RelOp::Eq | RelOp::Equal => Comparison::Equal,
+                RelOp::Ne | RelOp::NotEq => Comparison::NotEqual,
+            };
+            let fact = Fact::Rel(le, cmp, re);
+            let next = env.assumptions.forget(&fact);
+            env.assumptions = next;
+            removed.push(Value::Rel(op, l, r));
+        }
+    }
+    Ok(Value::List(removed))
+}
+
+fn eval_declare(env: &mut Env, args: &[Stmt]) -> EvalResult {
+    if args.len() < 2 {
+        return Ok(Value::Done);
+    }
+    let vars = match eval_stmt(env, &args[0])? {
+        Value::List(vs) => vs,
+        v => vec![v],
+    };
+    let prop_name = match &args[1] {
+        Stmt::Var(s) => s.as_str(),
+        _ => return Ok(Value::Done),
+    };
+    let prop = match prop_name {
+        "integer" => Some(PropertyKind::Integer),
+        "noninteger" => Some(PropertyKind::NonInteger),
+        "even" => Some(PropertyKind::Even),
+        "odd" => Some(PropertyKind::Odd),
+        "real" => Some(PropertyKind::Real),
+        "complex" => Some(PropertyKind::Complex),
+        "rational" => Some(PropertyKind::Rational),
+        "irrational" => Some(PropertyKind::Irrational),
+        "imaginary" => None,
+        _ => None,
+    };
+    if let Some(p) = prop {
+        for v in vars {
+            if let Some(name) = v.as_symbol_name()
+                && let Ok(next) = env.assumptions.assume(Fact::Prop(Expr::var(name), p))
+            {
+                env.assumptions = next;
+            }
+        }
+    }
+    Ok(Value::Done)
+}
+
+/// Dispatch all standard built-in functions (lists, maps, predicates, introspection, CAS).
+pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
+    // 1. Check `nset` functions first
+    if let Some(res) = nset::try_call_nset(env, name, &args) {
+        return res;
+    }
+
+    match name {
+        // ── Identity / printing ──
+        "identity" => args
+            .into_iter()
+            .next()
+            .ok_or_else(|| EvalError::Runtime("identity expects 1 arg".into())),
+        "print" => Ok(args.last().cloned().unwrap_or(Value::Done)),
+        "string" => match args.as_slice() {
+            [v] => {
+                if env.obase != 10
+                    && let Some(n) = v.as_i64()
+                {
+                    return Ok(Value::Str(format_in_base(n, env.obase)));
+                }
+                Ok(Value::Str(v.to_maxima_string()))
+            }
+            _ => Err(EvalError::Runtime("string expects 1 arg".into())),
+        },
+
+        // ── List / sequence operations ──
+        "append" => {
+            let mut out = Vec::new();
+            for a in args {
+                match a {
+                    Value::List(items) => out.extend(items),
+                    _ => return Err(EvalError::Runtime("append expects lists".into())),
+                }
+            }
+            Ok(Value::List(out))
+        }
+        "cons" => match args.as_slice() {
+            [elem, Value::List(items)] => {
+                let mut out = Vec::with_capacity(items.len() + 1);
+                out.push(elem.clone());
+                out.extend(items.iter().cloned());
+                Ok(Value::List(out))
+            }
+            _ => Err(EvalError::Runtime("cons expects (elem, list)".into())),
+        },
+        "endcons" => match args.as_slice() {
+            [elem, Value::List(items)] => {
+                let mut out = items.clone();
+                out.push(elem.clone());
+                Ok(Value::List(out))
+            }
+            _ => Err(EvalError::Runtime("endcons expects (elem, list)".into())),
+        },
+        "first" | "second" | "third" | "fourth" | "fifth" | "sixth" | "seventh" | "eighth"
+        | "ninth" | "tenth" => {
+            let idx = match name {
+                "first" => 0,
+                "second" => 1,
+                "third" => 2,
+                "fourth" => 3,
+                "fifth" => 4,
+                "sixth" => 5,
+                "seventh" => 6,
+                "eighth" => 7,
+                "ninth" => 8,
+                "tenth" => 9,
+                _ => unreachable!(),
+            };
+            let [v] = args.as_slice() else {
+                return Err(EvalError::Runtime(format!("{name} expects 1 arg")));
+            };
+            let items = value_args(env, v);
+            items
+                .get(idx)
+                .cloned()
+                .ok_or_else(|| EvalError::Runtime(format!("{name}: index out of bounds")))
+        }
+        "last" => {
+            let [v] = args.as_slice() else {
+                return Err(EvalError::Runtime("last expects 1 arg".into()));
+            };
+            value_args(env, v)
+                .last()
+                .cloned()
+                .ok_or_else(|| EvalError::Runtime("last: empty expression".into()))
+        }
+        "rest" => {
+            let (v, n) = match args.as_slice() {
+                [v] => (v, 1i64),
+                [v, k] => (v, k.as_i64().unwrap_or(1)),
+                _ => return Err(EvalError::Runtime("rest expects 1 or 2 args".into())),
+            };
+            match v {
+                Value::List(items) => {
+                    if n >= 0 {
+                        let start = (n as usize).min(items.len());
+                        Ok(Value::List(items[start..].to_vec()))
+                    } else {
+                        let drop = (-n) as usize;
+                        let end = items.len().saturating_sub(drop);
+                        Ok(Value::List(items[..end].to_vec()))
+                    }
+                }
+                _ => Err(EvalError::Runtime("rest expects a list".into())),
+            }
+        }
+        "length" => match args.as_slice() {
+            [Value::List(items)] => Ok(Value::int(items.len() as i64)),
+            [Value::Set(s)] => Ok(Value::int(s.len() as i64)),
+            [Value::Matrix(rows)] => Ok(Value::int(rows.len() as i64)),
+            [v] => Ok(Value::int(value_args(env, v).len() as i64)),
+            _ => Err(EvalError::Runtime("length expects 1 arg".into())),
+        },
+        "reverse" => match args.as_slice() {
+            [Value::List(items)] => {
+                let mut out = items.clone();
+                out.reverse();
+                Ok(Value::List(out))
+            }
+            _ => Err(EvalError::Runtime("reverse expects a list".into())),
+        },
+        "sort" => eval_sort(env, &args),
+        "unique" => match args.as_slice() {
+            [Value::List(items)] => {
+                let set: BTreeSet<Value> = items.iter().cloned().collect();
+                Ok(Value::List(set.into_iter().collect()))
+            }
+            _ => Err(EvalError::Runtime("unique expects a list".into())),
+        },
+        "sublist" => {
+            let [Value::List(items), pred] = args.as_slice() else {
+                return Err(EvalError::Runtime("sublist expects (list, pred)".into()));
+            };
+            let mut out = Vec::new();
+            for it in items {
+                let r = apply_value(env, pred, std::slice::from_ref(it))?;
+                if eval_predicate(env, &r) == Some(true) {
+                    out.push(it.clone());
+                }
+            }
+            Ok(Value::List(out))
+        }
+        "member" => match args.as_slice() {
+            [elem, Value::List(items)] => Ok(Value::Bool(items.contains(elem))),
+            [elem, Value::Set(s)] => Ok(Value::Bool(s.contains(elem))),
+            _ => Err(EvalError::Runtime("member expects (elem, list|set)".into())),
+        },
+        "delete" => match args.as_slice() {
+            [elem, Value::List(items)] => Ok(Value::List(
+                items.iter().filter(|x| *x != elem).cloned().collect(),
+            )),
+            _ => Err(EvalError::Runtime("delete expects (elem, list)".into())),
+        },
+        "assoc" => {
+            let (key, alist, default) = match args.as_slice() {
+                [k, Value::List(items)] => (k, items, Value::Bool(false)),
+                [k, Value::List(items), d] => (k, items, d.clone()),
+                _ => {
+                    return Err(EvalError::Runtime(
+                        "assoc expects (key, alist[, default])".into(),
+                    ));
+                }
+            };
+            for item in alist {
+                if let Value::Rel(RelOp::Eq, l, r) = item
+                    && l.as_ref() == key
+                {
+                    return Ok(r.as_ref().clone());
+                }
+                if let Value::Eq(l, r) = item
+                    && l.as_ref() == key
+                {
+                    return Ok(r.as_ref().clone());
+                }
+            }
+            Ok(default)
+        }
+
+        // ── Higher-order functional builtins ──
+        "map" => eval_map(env, &args, false),
+        "fullmap" => eval_map(env, &args, true),
+        "maplist" => eval_maplist(env, &args),
+        "matrixmap" => eval_matrixmap(env, &args),
+        "apply" => match args.as_slice() {
+            [f, Value::List(list_args)] => apply_value(env, f, list_args),
+            _ => Err(EvalError::Runtime("apply expects (fn, list)".into())),
+        },
+
+        // ── Introspection (`op`, `args`, `part`, `inpart`) ──
+        "op" => match args.as_slice() {
+            [v] => Ok(Value::Str(value_op(v))),
+            _ => Err(EvalError::Runtime("op expects 1 arg".into())),
+        },
+        "args" => match args.as_slice() {
+            [v] => Ok(Value::List(value_args(env, v))),
+            _ => Err(EvalError::Runtime("args expects 1 arg".into())),
+        },
+        "part" | "inpart" => eval_part(env, &args),
+
+        "remainder" => match args.as_slice() {
+            [a, b] => {
+                if let (Some(x), Some(y)) = (a.as_i64(), b.as_i64())
+                    && y != 0
+                {
+                    return Ok(Value::int(x % y));
+                }
+                Ok(Value::Call("remainder".to_string(), args))
+            }
+            _ => Err(EvalError::Runtime("remainder expects 2 args".into())),
+        },
+        "quotient" => match args.as_slice() {
+            [a, b] => {
+                if let (Some(x), Some(y)) = (a.as_i64(), b.as_i64())
+                    && y != 0
+                {
+                    return Ok(Value::int(x / y));
+                }
+                Ok(Value::Call("quotient".to_string(), args))
+            }
+            _ => Err(EvalError::Runtime("quotient expects 2 args".into())),
+        },
+        // ── Predicates ──
+        "atom" => match args.as_slice() {
+            [v] => Ok(Value::Bool(is_atom(v))),
+            _ => Err(EvalError::Runtime("atom expects 1 arg".into())),
+        },
+        "mapatom" => match args.as_slice() {
+            [v] => Ok(Value::Bool(is_mapatom(v))),
+            _ => Err(EvalError::Runtime("mapatom expects 1 arg".into())),
+        },
+        "symbolp" => match args.as_slice() {
+            [Value::Symbol(_)] | [Value::Expr(Expr::Var(_))] => Ok(Value::Bool(true)),
+            [Value::Bool(_)] => Ok(Value::Bool(true)),
+            [_] => Ok(Value::Bool(false)),
+            _ => Err(EvalError::Runtime("symbolp expects 1 arg".into())),
+        },
+        "numberp" => match args.as_slice() {
+            [Value::Expr(Expr::Const(_))] => Ok(Value::Bool(true)),
+            [Value::Expr(Expr::Neg(inner))] => {
+                Ok(Value::Bool(matches!(inner.as_ref(), Expr::Const(_))))
+            }
+            [_] => Ok(Value::Bool(false)),
+            _ => Err(EvalError::Runtime("numberp expects 1 arg".into())),
+        },
+        "integerp" => match args.as_slice() {
+            [v] => Ok(Value::Bool(v.as_i64().is_some())),
+            _ => Err(EvalError::Runtime("integerp expects 1 arg".into())),
+        },
+        "ratnump" => match args.as_slice() {
+            [Value::Expr(Expr::Const(_))] => Ok(Value::Bool(true)),
+            [Value::Expr(Expr::Neg(inner))] => {
+                Ok(Value::Bool(matches!(inner.as_ref(), Expr::Const(_))))
+            }
+            [_] => Ok(Value::Bool(false)),
+            _ => Err(EvalError::Runtime("ratnump expects 1 arg".into())),
+        },
+        "floatnump" => Ok(Value::Bool(false)),
+        "evenp" => match args.as_slice() {
+            [v] => Ok(Value::Bool(v.as_i64().is_some_and(|n| n % 2 == 0))),
+            _ => Err(EvalError::Runtime("evenp expects 1 arg".into())),
+        },
+        "oddp" => match args.as_slice() {
+            [v] => Ok(Value::Bool(v.as_i64().is_some_and(|n| n % 2 != 0))),
+            _ => Err(EvalError::Runtime("oddp expects 1 arg".into())),
+        },
+        "listp" => match args.as_slice() {
+            [v] => Ok(Value::Bool(matches!(v, Value::List(_)))),
+            _ => Err(EvalError::Runtime("listp expects 1 arg".into())),
+        },
+        "matrixp" => match args.as_slice() {
+            [v] => Ok(Value::Bool(matches!(v, Value::Matrix(_)))),
+            _ => Err(EvalError::Runtime("matrixp expects 1 arg".into())),
+        },
+        "stringp" => match args.as_slice() {
+            [v] => Ok(Value::Bool(matches!(v, Value::Str(_)))),
+            _ => Err(EvalError::Runtime("stringp expects 1 arg".into())),
+        },
+        "orderlessp" => match args.as_slice() {
+            [a, b] => Ok(Value::Bool(orderlessp(a, b))),
+            _ => Err(EvalError::Runtime("orderlessp expects 2 args".into())),
+        },
+        "ordergreatp" => match args.as_slice() {
+            [a, b] => Ok(Value::Bool(ordergreatp(a, b))),
+            _ => Err(EvalError::Runtime("ordergreatp expects 2 args".into())),
+        },
+        "freeof" => {
+            if args.len() < 2 {
+                return Err(EvalError::Runtime("freeof expects >= 2 args".into()));
+            }
+            let target = args.last().unwrap();
+            let needles = &args[..args.len() - 1];
+            let target_s = target.to_maxima_string();
+            let is_free = needles.iter().all(|n| {
+                let ns = n.as_symbol_name().unwrap_or("");
+                if ns.is_empty() {
+                    true
+                } else if let Some(e) = target.as_expr() {
+                    !e.variables().iter().any(|v| v == ns)
+                } else {
+                    !target_s.contains(ns)
+                }
+            });
+            Ok(Value::Bool(is_free))
+        }
+
+        // ── Matrix constructor ──
+        "matrix" => {
+            let mut rows = Vec::with_capacity(args.len());
+            for a in args {
+                match a {
+                    Value::List(r) => rows.push(r),
+                    _ => return Err(EvalError::Runtime("matrix rows must be lists".into())),
+                }
+            }
+            Ok(Value::Matrix(rows))
+        }
+
+        // ── Substitution ──
+        "subst" => match args.as_slice() {
+            [eq_or_list, target] => {
+                let pairs: Vec<(Value, Value)> = match eq_or_list {
+                    Value::Rel(RelOp::Eq, l, r) | Value::Eq(l, r) => {
+                        vec![(l.as_ref().clone(), r.as_ref().clone())]
+                    }
+                    Value::List(items) => items
+                        .iter()
+                        .filter_map(|it| match it {
+                            Value::Rel(RelOp::Eq, l, r) | Value::Eq(l, r) => {
+                                Some((l.as_ref().clone(), r.as_ref().clone()))
+                            }
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => return Err(EvalError::Runtime("subst 2-arg expects eq or list".into())),
+                };
+                let mut cur = target.clone();
+                for (old_v, new_v) in pairs {
+                    cur = subst_value(&new_v, &old_v, &cur);
+                }
+                Ok(cur)
+            }
+            [new_v, old_v, target] => Ok(subst_value(new_v, old_v, target)),
+            _ => Err(EvalError::Runtime("subst expects 2 or 3 args".into())),
+        },
+
+        // ── Context / facts ──
+        "facts" => Ok(Value::List(vec![])),
+        "newcontext" => {
+            let name = args
+                .first()
+                .and_then(Value::as_symbol_name)
+                .unwrap_or("ctx")
+                .to_string();
+            if !env.contexts.contains(&name) {
+                env.contexts.push(name.clone());
+            }
+            env.current_context = name.clone();
+            Ok(Value::Symbol(name))
+        }
+        "killcontext" => {
+            for a in &args {
+                if let Some(n) = a.as_symbol_name() {
+                    env.contexts.retain(|c| c != n);
+                }
+            }
+            Ok(Value::Done)
+        }
+
+        // ── CAS & Math bridges ──
+        "expand" | "ratexpand" => match args.as_slice() {
+            [v] => {
+                if let Some(e) = v.as_expr() {
+                    Ok(Value::Expr(crate::poly::expand(&env.resolve_expr(&e))))
+                } else {
+                    Ok(v.clone())
+                }
+            }
+            [v, expop, expon] if expop.as_i64() == Some(0) && expon.as_i64() == Some(0) => {
+                Ok(v.clone())
+            }
+            [v, ..] => {
+                if let Some(e) = v.as_expr() {
+                    Ok(Value::Expr(crate::poly::expand(&env.resolve_expr(&e))))
+                } else {
+                    Ok(v.clone())
+                }
+            }
+            _ => Err(EvalError::Runtime("expand expects >= 1 arg".into())),
+        },
+        "ratsimp" | "radcan" | "rat" => match args.as_slice() {
+            [v] => {
+                if let Some(e) = v.as_expr() {
+                    let r = env.resolve_expr(&e);
+                    if name == "radcan" {
+                        Ok(Value::Expr(crate::maxima_ops::radcan(&r)))
+                    } else {
+                        Ok(Value::Expr(crate::poly::ratsimp(&r).unwrap_or(r)))
+                    }
+                } else {
+                    Ok(v.clone())
+                }
+            }
+            _ => Err(EvalError::Runtime(format!("{name} expects 1 arg"))),
+        },
+        "ratdisrep" => match args.as_slice() {
+            [v] => Ok(v.clone()),
+            _ => Err(EvalError::Runtime("ratdisrep expects 1 arg".into())),
+        },
+        "factor" => match args.as_slice() {
+            [v] => {
+                if let Some(e) = v.as_expr() {
+                    Ok(Value::Expr(crate::poly::factor(&env.resolve_expr(&e))))
+                } else {
+                    Ok(v.clone())
+                }
+            }
+            _ => Err(EvalError::Runtime("factor expects 1 arg".into())),
+        },
+        "diff" => {
+            if args.is_empty() {
+                return Err(EvalError::Runtime("diff expects >= 1 arg".into()));
+            }
+            let Some(e) = args[0].as_expr() else {
+                return Ok(Value::Call("diff".into(), args));
+            };
+            let var = args.get(1).and_then(Value::as_symbol_name).unwrap_or("x");
+            let order = args.get(2).and_then(Value::as_i64).unwrap_or(1);
+            let mut cur = env.resolve_expr(&e);
+            for _ in 0..order {
+                cur = crate::diff::differentiate(&cur, var);
+            }
+            Ok(Value::Expr(cur))
+        }
+        "integrate" => match args.as_slice() {
+            [f, v] => {
+                if let (Some(fe), Some(var)) = (f.as_expr(), v.as_symbol_name()) {
+                    Ok(Value::Expr(crate::integrate::integrate(
+                        &env.resolve_expr(&fe),
+                        var,
+                    )))
+                } else {
+                    Ok(Value::Call("integrate".into(), args))
+                }
+            }
+            [f, v, lo, hi] => {
+                if let (Some(fe), Some(var), Some(loe), Some(hie)) =
+                    (f.as_expr(), v.as_symbol_name(), lo.as_expr(), hi.as_expr())
+                {
+                    match crate::integrate::defint::defint(
+                        &env.resolve_expr(&fe),
+                        var,
+                        &env.resolve_expr(&loe),
+                        &env.resolve_expr(&hie),
+                    ) {
+                        crate::integrate::defint::DefiniteResult::Value(val) => {
+                            Ok(Value::Expr(val))
+                        }
+                        _ => Ok(Value::Call("integrate".into(), args)),
+                    }
+                } else {
+                    Ok(Value::Call("integrate".into(), args))
+                }
+            }
+            _ => Ok(Value::Call("integrate".into(), args)),
+        },
+        "sign" | "csign" | "asksign" => match args.as_slice() {
+            [v] => {
+                if let Some(e) = v.as_expr() {
+                    let s = crate::assume::csign(&env.resolve_expr(&e), Some(&env.assumptions));
+                    let label = match s {
+                        Sign::Pos => "pos",
+                        Sign::Neg => "neg",
+                        Sign::Zero => "zero",
+                        Sign::NonNeg => "pz",
+                        Sign::NonPos => "nz",
+                        Sign::NonZero => "pn",
+                        Sign::Complex => "complex",
+                        Sign::Unknown => "pnz",
+                    };
+                    Ok(Value::Symbol(label.to_string()))
+                } else {
+                    Ok(Value::Symbol("pnz".to_string()))
+                }
+            }
+            _ => Err(EvalError::Runtime(format!("{name} expects 1 arg"))),
+        },
+        "float" => match args.as_slice() {
+            [v] => {
+                if let Some(e) = v.as_expr() {
+                    let resolved = env.resolve_expr(&e);
+                    if let Some(f) = resolved.eval(&std::collections::HashMap::new())
+                        && f.is_finite()
+                        && let Some(r) = crate::parser::parse_exact_rational(&format!("{f}"))
+                    {
+                        return Ok(Value::Expr(Expr::Const(r)));
+                    }
+                }
+                Ok(v.clone())
+            }
+            _ => Err(EvalError::Runtime("float expects 1 arg".into())),
+        },
+        "float_eps" => Ok(Value::Expr(
+            crate::parser::parse_exact_rational(&format!("{}", f64::EPSILON))
+                .map(Expr::Const)
+                .unwrap_or_else(|| Expr::int(0)),
+        )),
+        "float_approx_equal" => match args.as_slice() {
+            [a, b] => {
+                if let (Some(x), Some(y)) = (a.as_f64(), b.as_f64()) {
+                    let tol = env
+                        .get_var("float_approx_equal_tolerance")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(1e-12);
+                    let diff = (x - y).abs();
+                    let bound = tol * x.abs().max(y.abs()).max(1e-300);
+                    return Ok(Value::Bool(diff <= bound));
+                }
+                Err(EvalError::Runtime(
+                    "float_approx_equal expects numeric args".into(),
+                ))
+            }
+            _ => Err(EvalError::Runtime(
+                "float_approx_equal expects 2 args".into(),
+            )),
+        },
+        "sconcat" => {
+            let mut out = String::new();
+            for a in args {
+                out.push_str(&a.to_maxima_string());
+            }
+            Ok(Value::Str(out))
+        }
+        "unicode" => match args.as_slice() {
+            [v] => {
+                if let Some(code) = v.as_i64()
+                    && code >= 0
+                    && let Some(ch) = char::from_u32(code as u32)
+                {
+                    return Ok(Value::Str(ch.to_string()));
+                }
+                Err(EvalError::Runtime(
+                    "unicode expects valid code point".into(),
+                ))
+            }
+            _ => Err(EvalError::Runtime("unicode expects 1 arg".into())),
+        },
+        "parse_string" => match args.as_slice() {
+            [Value::Str(s)] => {
+                let stmt = crate::eval::parser::parse_stmt_with_ibase(s, env.ibase)
+                    .map_err(|e| EvalError::Parse(e.to_string()))?;
+                Ok(Value::Quoted(Box::new(stmt)))
+            }
+            _ => Err(EvalError::Runtime("parse_string expects a string".into())),
+        },
+        "gf_set_data" => Err(EvalError::Runtime("gf_set_data error".into())),
+        "sin" | "cos" | "tan" | "exp" | "ln" | "log" | "sqrt" | "sinh" | "cosh" | "tanh"
+        | "asin" | "acos" | "atan" | "asinh" | "acosh" | "atanh" | "abs" => {
+            if args.len() != 1 {
+                return Ok(Value::Call(name.to_string(), args));
+            }
+            let Some(e) = args[0].as_expr() else {
+                return Ok(Value::Call(name.to_string(), args));
+            };
+            let arg = env.resolve_expr(&e);
+            if env.is_numer()
+                && let Some(val) = arg.eval(&std::collections::HashMap::new())
+            {
+                let f = match name {
+                    "sin" => val.sin(),
+                    "cos" => val.cos(),
+                    "tan" => val.tan(),
+                    "exp" => val.exp(),
+                    "ln" | "log" => val.ln(),
+                    "sqrt" => val.sqrt(),
+                    "sinh" => val.sinh(),
+                    "cosh" => val.cosh(),
+                    "tanh" => val.tanh(),
+                    "asin" => val.asin(),
+                    "acos" => val.acos(),
+                    "atan" => val.atan(),
+                    "asinh" => val.asinh(),
+                    "acosh" => val.acosh(),
+                    "atanh" => val.atanh(),
+                    "abs" => val.abs(),
+                    _ => unreachable!(),
+                };
+                if f.is_finite()
+                    && let Some(r) = crate::parser::parse_exact_rational(&format!("{f}"))
+                {
+                    return Ok(Value::Expr(Expr::Const(r)));
+                }
+            }
+            if (name == "log" || name == "ln") && arg == Expr::int(0) {
+                return Err(EvalError::Runtime("log(0) is undefined".into()));
+            }
+            let ctx = env.simp_ctx();
+            let raw_expr = match name {
+                "sin" => Expr::sin(arg),
+                "cos" => Expr::cos(arg),
+                "tan" => Expr::tan(arg),
+                "exp" => Expr::exp(arg),
+                "ln" | "log" => Expr::ln(arg),
+                "sqrt" => Expr::sqrt(arg),
+                "sinh" => Expr::sinh(arg),
+                "cosh" => Expr::cosh(arg),
+                "tanh" => Expr::tanh(arg),
+                "asin" => Expr::asin(arg),
+                "acos" => Expr::acos(arg),
+                "atan" => Expr::atan(arg),
+                "asinh" | "acosh" | "atanh" => {
+                    return Ok(Value::Call(name.to_string(), vec![Value::Expr(arg)]));
+                }
+                "abs" => Expr::abs(arg),
+                _ => unreachable!(),
+            };
+            let simplified = crate::simp::simp_with_ctx(&raw_expr, &ctx);
+            Ok(Value::Expr(simplified))
+        }
+        "sec" | "csc" | "cot" | "sech" | "csch" | "coth" | "asec" | "acsc" | "acot" | "asech"
+        | "acsch" | "acoth" => {
+            if args.len() != 1 {
+                return Ok(Value::Call(name.to_string(), args));
+            }
+            let Some(e) = args[0].as_expr() else {
+                return Ok(Value::Call(name.to_string(), args));
+            };
+            let arg = env.resolve_expr(&e);
+            let ctx = env.simp_ctx();
+            if let Some(res) = crate::simp::trig::expand_reciprocal_trig(name, &arg, &ctx) {
+                Ok(Value::Expr(res))
+            } else {
+                Ok(Value::Call(name.to_string(), args))
+            }
+        }
+        "atan2" => {
+            if args.len() != 2 {
+                return Err(EvalError::Runtime("atan2 expects 2 args".into()));
+            }
+            if let (Some(y), Some(x)) = (args[0].as_expr(), args[1].as_expr()) {
+                let ry = env.resolve_expr(&y);
+                let rx = env.resolve_expr(&x);
+                let ctx = env.simp_ctx();
+                match crate::simp::power::simp_atan2(&ry, &rx, &ctx) {
+                    Ok(e) => Ok(Value::Expr(e)),
+                    Err(msg) => Err(EvalError::Runtime(msg.to_string())),
+                }
+            } else {
+                Ok(Value::Call("atan2".to_string(), args))
+            }
+        }
+        "sqrtdenest" => {
+            if args.len() != 1 {
+                return Err(EvalError::Runtime("sqrtdenest expects 1 arg".into()));
+            }
+            if let Some(e) = args[0].as_expr() {
+                let re = env.resolve_expr(&e);
+                Ok(Value::Expr(crate::simp::sqrtdenest(&re)))
+            } else {
+                Ok(args[0].clone())
+            }
+        }
+        "logarc" => {
+            if args.len() != 1 {
+                return Err(EvalError::Runtime("logarc expects 1 arg".into()));
+            }
+            if let Some(e) = args[0].as_expr() {
+                let re = env.resolve_expr(&e);
+                Ok(Value::Expr(crate::simp::trig::logarc(&re)))
+            } else {
+                Ok(args[0].clone())
+            }
+        }
+        "signum" => {
+            if args.len() != 1 {
+                return Err(EvalError::Runtime("signum expects 1 arg".into()));
+            }
+            if let Some(e) = args[0].as_expr() {
+                let re = env.resolve_expr(&e);
+                let ctx = env.simp_ctx();
+                if let Some(res) = crate::simp::power::simp_signum(&re, &ctx) {
+                    return Ok(Value::Expr(res));
+                }
+                return Ok(Value::Call("signum".to_string(), vec![Value::Expr(re)]));
+            }
+            Ok(Value::Call("signum".to_string(), args))
+        }
+        "floor" | "ceiling" | "round" | "truncate" => {
+            if args.len() != 1 {
+                return Err(EvalError::Runtime(format!("{name} expects 1 arg")));
+            }
+            if let Some(e) = args[0].as_expr() {
+                let re = env.resolve_expr(&e);
+                if let Some(r) = crate::simp::as_const_rat(&re) {
+                    let n = match name {
+                        "floor" => crate::simp::power::floor_rat(&r),
+                        "ceiling" => crate::simp::power::ceiling_rat(&r),
+                        "round" => crate::simp::power::round_rat(&r),
+                        "truncate" => crate::simp::power::truncate_rat(&r),
+                        _ => unreachable!(),
+                    };
+                    return Ok(Value::Expr(Expr::Const(
+                        num_rational::BigRational::from_integer(n),
+                    )));
+                }
+                return Ok(Value::Call(name.to_string(), vec![Value::Expr(re)]));
+            }
+            Ok(Value::Call(name.to_string(), args))
+        }
+        "mod" => {
+            if args.len() != 2 {
+                return Err(EvalError::Runtime("mod expects 2 args".into()));
+            }
+            if let (Some(a), Some(b)) = (args[0].as_expr(), args[1].as_expr()) {
+                let ra = env.resolve_expr(&a);
+                let rb = env.resolve_expr(&b);
+                if let (Some(x), Some(y)) = (
+                    crate::simp::as_const_rat(&ra),
+                    crate::simp::as_const_rat(&rb),
+                ) && let Some(m) = crate::simp::power::mod_rat(&x, &y)
+                {
+                    return Ok(Value::Expr(Expr::Const(m)));
+                }
+                return Ok(Value::Call(
+                    "mod".to_string(),
+                    vec![Value::Expr(ra), Value::Expr(rb)],
+                ));
+            }
+            Ok(Value::Call("mod".to_string(), args))
+        }
+        "min" | "max" => {
+            if args.is_empty() {
+                return Ok(Value::Symbol(
+                    if name == "min" { "inf" } else { "minf" }.to_string(),
+                ));
+            }
+            let exprs: Option<Vec<Expr>> = args
+                .iter()
+                .map(|v| v.as_expr().map(|e| env.resolve_expr(&e)))
+                .collect();
+            if let Some(es) = exprs {
+                let res = if name == "min" {
+                    crate::simp::power::simp_min(&es)
+                } else {
+                    crate::simp::power::simp_max(&es)
+                };
+                if let Some(e) = res {
+                    return Ok(Value::Expr(e));
+                }
+            }
+            Ok(Value::Call(name.to_string(), args))
+        }
+        "apply1" | "apply2" | "applyb1" => {
+            if args.is_empty() {
+                return Err(EvalError::Runtime(format!("{name} expects at least 1 arg")));
+            }
+            let Some(e) = args[0].as_expr() else {
+                return Ok(args[0].clone());
+            };
+            let rule_names: Vec<String> = args[1..]
+                .iter()
+                .filter_map(|v| v.as_symbol_name().map(str::to_string))
+                .collect();
+            let refs: Vec<&str> = rule_names.iter().map(String::as_str).collect();
+            let out = match name {
+                "apply1" => env.pattern.apply1(&e, &refs),
+                "apply2" => env.pattern.apply2(&e, &refs),
+                "applyb1" => env.pattern.applyb1(&e, &refs),
+                _ => unreachable!(),
+            };
+            Ok(Value::Expr(out))
+        }
+        "remrule" => {
+            if args.len() != 2 {
+                return Err(EvalError::Runtime("remrule expects 2 args".into()));
+            }
+            if let Some(rname) = args[1].as_symbol_name() {
+                env.pattern.remrule(rname);
+            }
+            Ok(Value::Done)
+        }
+        "equal" => match args.as_slice() {
+            [a, b] => Ok(Value::Rel(
+                RelOp::Equal,
+                Box::new(a.clone()),
+                Box::new(b.clone()),
+            )),
+            _ => Err(EvalError::Runtime("equal expects 2 args".into())),
+        },
+        "notequal" => match args.as_slice() {
+            [a, b] => Ok(Value::Rel(
+                RelOp::NotEq,
+                Box::new(a.clone()),
+                Box::new(b.clone()),
+            )),
+            _ => Err(EvalError::Runtime("notequal expects 2 args".into())),
+        },
+        "and" => Ok(crate::eval::control::simplify_bool_expr(BoolOp::And, args)),
+        "or" => Ok(crate::eval::control::simplify_bool_expr(BoolOp::Or, args)),
+        "not" => Ok(crate::eval::control::simplify_bool_expr(BoolOp::Not, args)),
+        "is_zero" => match args.as_slice() {
+            [v] => {
+                if let Some(e) = v.as_expr() {
+                    Ok(Value::Bool(
+                        env.assumptions.is(&e, Comparison::Equal, &Expr::int(0))
+                            == PredicateResult::True,
+                    ))
+                } else {
+                    Ok(Value::Bool(false))
+                }
+            }
+            _ => Err(EvalError::Runtime("is_zero expects 1 arg".into())),
+        },
+        _ => Ok(Value::Call(name.to_string(), args)),
+    }
+}
+
+fn eval_sort(env: &mut Env, args: &[Value]) -> EvalResult {
+    let (items, pred) = match args {
+        [Value::List(items)] => (items.clone(), None),
+        [Value::List(items), p] => (items.clone(), Some(p.clone())),
+        _ => return Err(EvalError::Runtime("sort expects (list[, pred])".into())),
+    };
+    let mut out = items;
+    if let Some(p) = pred {
+        // Simple insertion sort so we can propagate EvalError cleanly.
+        for i in 1..out.len() {
+            let mut j = i;
+            while j > 0 {
+                if crate::cancel::is_cancelled() {
+                    return Err(EvalError::Cancelled);
+                }
+                let cmp = apply_value(env, &p, &[out[j].clone(), out[j - 1].clone()])?;
+                match eval_predicate(env, &cmp) {
+                    Some(true) => {
+                        out.swap(j, j - 1);
+                        j -= 1;
+                    }
+                    Some(false) => break,
+                    None => {
+                        return Err(EvalError::Runtime(format!(
+                            "sort predicate returned non-boolean: {cmp}"
+                        )));
+                    }
+                }
+            }
+        }
+    } else {
+        out.sort();
+    }
+    Ok(Value::List(out))
+}
+
+fn eval_map(env: &mut Env, args: &[Value], full: bool) -> EvalResult {
+    if args.len() < 2 {
+        return Err(EvalError::Runtime(
+            "map expects at least 2 arguments".into(),
+        ));
+    }
+    let f = &args[0];
+    if args.len() == 2 {
+        return map_single(env, f, &args[1], full);
+    }
+    // Multi-argument map across lists, sets, or expressions
+    let mut seqs: Vec<(String, Vec<Value>)> = Vec::with_capacity(args.len() - 1);
+    for a in &args[1..] {
+        if is_mapatom(a) {
+            return Err(EvalError::Runtime(format!("map: argument is an atom: {a}")));
+        }
+        seqs.push((value_op(a), value_args(env, a)));
+    }
+    let first_len = seqs[0].1.len();
+    if env.is_maperror() && seqs.iter().any(|(_, s)| s.len() != first_len) {
+        return Err(EvalError::Runtime(
+            "map: arguments have different lengths".into(),
+        ));
+    }
+    let n = seqs.iter().map(|(_, s)| s.len()).min().unwrap_or(0);
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        if crate::cancel::is_cancelled() {
+            return Err(EvalError::Cancelled);
+        }
+        let call_args: Vec<Value> = seqs.iter().map(|(_, s)| s[i].clone()).collect();
+        out.push(apply_value(env, f, &call_args)?);
+    }
+    Ok(rebuild_value(&seqs[0].0, out))
+}
+
+fn map_single(env: &mut Env, f: &Value, target: &Value, full: bool) -> EvalResult {
+    if is_mapatom(target) {
+        return Err(EvalError::Runtime(format!(
+            "map: cannot map over atom {target}"
+        )));
+    }
+    let op = value_op(target);
+    let items = value_args(env, target);
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if crate::cancel::is_cancelled() {
+            return Err(EvalError::Cancelled);
+        }
+        if full && !is_mapatom(&item) {
+            out.push(map_single(env, f, &item, true)?);
+        } else {
+            out.push(apply_value(env, f, std::slice::from_ref(&item))?);
+        }
+    }
+    Ok(rebuild_value(&op, out))
+}
+
+fn eval_maplist(env: &mut Env, args: &[Value]) -> EvalResult {
+    if args.len() < 2 {
+        return Err(EvalError::Runtime("maplist expects at least 2 args".into()));
+    }
+    let f = &args[0];
+    let mut seqs = Vec::with_capacity(args.len() - 1);
+    for a in &args[1..] {
+        if is_mapatom(a) {
+            return Err(EvalError::Runtime(format!(
+                "maplist: argument is an atom: {a}"
+            )));
+        }
+        seqs.push(value_args(env, a));
+    }
+    let n = seqs.iter().map(Vec::len).min().unwrap_or(0);
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        if crate::cancel::is_cancelled() {
+            return Err(EvalError::Cancelled);
+        }
+        let call_args: Vec<Value> = seqs.iter().map(|s| s[i].clone()).collect();
+        out.push(apply_value(env, f, &call_args)?);
+    }
+    Ok(Value::List(out))
+}
+
+fn eval_matrixmap(env: &mut Env, args: &[Value]) -> EvalResult {
+    if args.len() < 2 {
+        return Err(EvalError::Runtime("matrixmap expects >= 2 args".into()));
+    }
+    let f = &args[0];
+    let mut mats = Vec::with_capacity(args.len() - 1);
+    for a in &args[1..] {
+        match a {
+            Value::Matrix(rows) => mats.push(rows),
+            _ => {
+                return Err(EvalError::Runtime(
+                    "matrixmap expects matrix arguments".into(),
+                ));
+            }
+        }
+    }
+    let nrows = mats[0].len();
+    let mut out_rows = Vec::with_capacity(nrows);
+    for r in 0..nrows {
+        let ncols = mats[0][r].len();
+        let mut row = Vec::with_capacity(ncols);
+        for c in 0..ncols {
+            let call_args: Vec<Value> = mats.iter().map(|m| m[r][c].clone()).collect();
+            row.push(apply_value(env, f, &call_args)?);
+        }
+        out_rows.push(row);
+    }
+    Ok(Value::Matrix(out_rows))
+}
+
+fn eval_part(env: &Env, args: &[Value]) -> EvalResult {
+    if args.is_empty() {
+        return Err(EvalError::Runtime("part expects at least 1 arg".into()));
+    }
+    let mut cur = args[0].clone();
+    for idx_v in &args[1..] {
+        let idx = idx_v
+            .as_i64()
+            .ok_or_else(|| EvalError::Runtime("part index must be integer".into()))?;
+        if idx == 0 {
+            cur = Value::Str(value_op(&cur));
+        } else if idx > 0 {
+            let items = value_args(env, &cur);
+            cur = items
+                .get(idx as usize - 1)
+                .cloned()
+                .ok_or_else(|| EvalError::Runtime(format!("part index {idx} out of range")))?;
+        } else {
+            return Err(EvalError::Runtime("part negative index unsupported".into()));
+        }
+    }
+    Ok(cur)
+}
+
+fn is_atom(v: &Value) -> bool {
+    matches!(
+        v,
+        Value::Expr(Expr::Var(_))
+            | Value::Expr(Expr::Const(_))
+            | Value::Expr(Expr::Pi)
+            | Value::Expr(Expr::E)
+            | Value::Expr(Expr::I)
+            | Value::Bool(_)
+            | Value::Str(_)
+            | Value::Symbol(_)
+            | Value::Done
+    )
+}
+
+fn is_mapatom(v: &Value) -> bool {
+    is_atom(v) || matches!(v, Value::SubscriptedFn(_, _))
+}
+
+fn flatten_expr_add(e: &Expr, out: &mut Vec<Expr>) {
+    match e {
+        Expr::Add(a, b) => {
+            flatten_expr_add(a, out);
+            flatten_expr_add(b, out);
+        }
+        Expr::Sub(a, b) => {
+            flatten_expr_add(a, out);
+            out.push(Expr::neg(b.as_ref().clone()));
+        }
+        other => out.push(other.clone()),
+    }
+}
+
+fn flatten_expr_mul(e: &Expr, out: &mut Vec<Expr>) {
+    match e {
+        Expr::Mul(a, b) => {
+            flatten_expr_mul(a, out);
+            flatten_expr_mul(b, out);
+        }
+        other => out.push(other.clone()),
+    }
+}
+
+fn value_op(v: &Value) -> String {
+    match v {
+        Value::List(_) => "[".to_string(),
+        Value::Set(_) => "{".to_string(),
+        Value::Matrix(_) => "matrix".to_string(),
+        Value::Eq(_, _) => "=".to_string(),
+        Value::Rel(op, _, _) => op.as_str().to_string(),
+        Value::BoolExpr(op, _) => op.as_str().to_string(),
+        Value::Call(name, _) => name.clone(),
+        Value::Quoted(stmt) => match stmt.as_ref() {
+            Stmt::If(_, _) => "if".to_string(),
+            Stmt::BoolOp(op, _) => op.as_str().to_string(),
+            Stmt::Rel(op, _, _) => op.as_str().to_string(),
+            Stmt::Call(callee, _) => callee.to_maxima_string(),
+            _ => "quote".to_string(),
+        },
+        Value::Expr(e) => match e {
+            Expr::Add(_, _) | Expr::Sub(_, _) => "+".to_string(),
+            Expr::Mul(_, _) => "*".to_string(),
+            Expr::Div(_, _) => "/".to_string(),
+            Expr::Pow(_, _) => "^".to_string(),
+            Expr::Neg(_) => "-".to_string(),
+            Expr::Sin(_) => "sin".to_string(),
+            Expr::Cos(_) => "cos".to_string(),
+            Expr::Tan(_) => "tan".to_string(),
+            Expr::Exp(_) => "exp".to_string(),
+            Expr::Ln(_) => "log".to_string(),
+            Expr::Sqrt(_) => "sqrt".to_string(),
+            Expr::Sinh(_) => "sinh".to_string(),
+            Expr::Cosh(_) => "cosh".to_string(),
+            Expr::Tanh(_) => "tanh".to_string(),
+            _ => e.to_string(),
+        },
+        _ => v.to_maxima_string(),
+    }
+}
+
+fn value_args(env: &Env, v: &Value) -> Vec<Value> {
+    match v {
+        Value::List(items) => items.clone(),
+        Value::Set(s) => s.iter().cloned().collect(),
+        Value::Matrix(rows) => rows.iter().cloned().map(Value::List).collect(),
+        Value::Eq(l, r) => vec![l.as_ref().clone(), r.as_ref().clone()],
+        Value::Rel(_, l, r) => vec![l.as_ref().clone(), r.as_ref().clone()],
+        Value::BoolExpr(_, args) => args.clone(),
+        Value::Call(_, args) => args.clone(),
+        Value::Quoted(stmt) => match stmt.as_ref() {
+            Stmt::If(branches, else_br) => {
+                let mut out = Vec::new();
+                for (c, t) in branches {
+                    out.push(eval_quoted(env, c));
+                    out.push(eval_quoted(env, t));
+                }
+                if let Some(e) = else_br {
+                    out.push(eval_quoted(env, e));
+                }
+                out
+            }
+            _ => vec![],
+        },
+        Value::Expr(e) => match e {
+            Expr::Add(_, _) => {
+                let mut terms = Vec::new();
+                flatten_expr_add(e, &mut terms);
+                terms.into_iter().map(Value::Expr).collect()
+            }
+            Expr::Sub(a, b) => vec![
+                Value::Expr(a.as_ref().clone()),
+                Value::Expr(Expr::neg(b.as_ref().clone())),
+            ],
+            Expr::Mul(_, _) => {
+                let mut factors = Vec::new();
+                flatten_expr_mul(e, &mut factors);
+                factors.into_iter().map(Value::Expr).collect()
+            }
+            Expr::Div(a, b) | Expr::Pow(a, b) => {
+                vec![
+                    Value::Expr(a.as_ref().clone()),
+                    Value::Expr(b.as_ref().clone()),
+                ]
+            }
+            Expr::Neg(a)
+            | Expr::Sin(a)
+            | Expr::Cos(a)
+            | Expr::Tan(a)
+            | Expr::Exp(a)
+            | Expr::Ln(a)
+            | Expr::Sqrt(a)
+            | Expr::Sinh(a)
+            | Expr::Cosh(a)
+            | Expr::Tanh(a) => {
+                vec![Value::Expr(a.as_ref().clone())]
+            }
+            _ => vec![],
+        },
+        _ => vec![],
+    }
+}
+
+fn rebuild_value(op: &str, items: Vec<Value>) -> Value {
+    match op {
+        "[" => Value::List(items),
+        "{" => Value::Set(items.into_iter().collect()),
+        "matrix" => {
+            let rows = items
+                .into_iter()
+                .map(|v| match v {
+                    Value::List(r) => r,
+                    other => vec![other],
+                })
+                .collect();
+            Value::Matrix(rows)
+        }
+        "if" if items.len() == 3 => Value::Call("if".to_string(), items),
+        "=" if items.len() == 2 => Value::Rel(
+            RelOp::Eq,
+            Box::new(items[0].clone()),
+            Box::new(items[1].clone()),
+        ),
+        "#" if items.len() == 2 => Value::Rel(
+            RelOp::Ne,
+            Box::new(items[0].clone()),
+            Box::new(items[1].clone()),
+        ),
+        "<" if items.len() == 2 => Value::Rel(
+            RelOp::Lt,
+            Box::new(items[0].clone()),
+            Box::new(items[1].clone()),
+        ),
+        "<=" if items.len() == 2 => Value::Rel(
+            RelOp::Le,
+            Box::new(items[0].clone()),
+            Box::new(items[1].clone()),
+        ),
+        ">" if items.len() == 2 => Value::Rel(
+            RelOp::Gt,
+            Box::new(items[0].clone()),
+            Box::new(items[1].clone()),
+        ),
+        ">=" if items.len() == 2 => Value::Rel(
+            RelOp::Ge,
+            Box::new(items[0].clone()),
+            Box::new(items[1].clone()),
+        ),
+        "+" if items.len() >= 2 => {
+            if items.iter().all(|x| x.as_expr().is_some()) {
+                let mut iter = items.into_iter().filter_map(|x| x.as_expr());
+                let first = iter.next().unwrap();
+                return Value::Expr(iter.fold(first, Expr::add));
+            }
+            let mut iter = items.into_iter();
+            let first = iter.next().unwrap();
+            iter.fold(first, |acc, x| Value::Call("+".to_string(), vec![acc, x]))
+        }
+        "*" if items.len() >= 2 => {
+            if items.iter().all(|x| x.as_expr().is_some()) {
+                let mut iter = items.into_iter().filter_map(|x| x.as_expr());
+                let first = iter.next().unwrap();
+                return Value::Expr(iter.fold(first, Expr::mul));
+            }
+            let mut iter = items.into_iter();
+            let first = iter.next().unwrap();
+            iter.fold(first, |acc, x| Value::Call("*".to_string(), vec![acc, x]))
+        }
+        "-" if items.len() == 1 => {
+            if let Some(a) = items[0].as_expr() {
+                return Value::Expr(Expr::neg(a));
+            }
+            Value::Call("-".to_string(), items)
+        }
+        "-" if items.len() == 2 => {
+            if let (Some(a), Some(b)) = (items[0].as_expr(), items[1].as_expr()) {
+                return Value::Expr(Expr::sub(a, b));
+            }
+            Value::Call("-".to_string(), items)
+        }
+        _ => Value::Call(op.to_string(), items),
+    }
+}
+
+fn subst_value(new_v: &Value, old_v: &Value, target: &Value) -> Value {
+    if target == old_v {
+        return new_v.clone();
+    }
+    match target {
+        Value::List(items) => Value::List(
+            items
+                .iter()
+                .map(|it| subst_value(new_v, old_v, it))
+                .collect(),
+        ),
+        Value::Set(s) => Value::Set(s.iter().map(|it| subst_value(new_v, old_v, it)).collect()),
+        Value::Matrix(rows) => Value::Matrix(
+            rows.iter()
+                .map(|r| r.iter().map(|it| subst_value(new_v, old_v, it)).collect())
+                .collect(),
+        ),
+        Value::Eq(l, r) => Value::Eq(
+            Box::new(subst_value(new_v, old_v, l)),
+            Box::new(subst_value(new_v, old_v, r)),
+        ),
+        Value::Rel(op, l, r) => Value::Rel(
+            *op,
+            Box::new(subst_value(new_v, old_v, l)),
+            Box::new(subst_value(new_v, old_v, r)),
+        ),
+        Value::Call(op, args) => Value::Call(
+            op.clone(),
+            args.iter()
+                .map(|it| subst_value(new_v, old_v, it))
+                .collect(),
+        ),
+        Value::Expr(te) => {
+            if let (Some(ne), Some(oe)) = (new_v.as_expr(), old_v.as_expr())
+                && let Expr::Var(var_name) = oe
+            {
+                return Value::Expr(crate::maxima_ops::subst_expr(&ne, &var_name, te));
+            }
+            target.clone()
+        }
+        _ => target.clone(),
+    }
+}
+
+fn format_in_base(n: i64, base: u32) -> String {
+    if n == 0 {
+        return "0".to_string();
+    }
+    let neg = n < 0;
+    let mut val = n.unsigned_abs();
+    let b = u64::from(base.clamp(2, 36));
+    let digits = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let mut buf = Vec::new();
+    while val > 0 {
+        buf.push(digits[(val % b) as usize] as char);
+        val /= b;
+    }
+    if base > 10 && buf.last().is_some_and(char::is_ascii_alphabetic) {
+        buf.push('0');
+    }
+    if neg {
+        buf.push('-');
+    }
+    buf.into_iter().rev().collect()
+}
+
+/// Convert `Expr` rational number if exact integer, unused warning guard helper.
+#[allow(dead_code)]
+fn expr_to_i64(e: &Expr) -> Option<i64> {
+    match e {
+        Expr::Const(r) if Rat::is_integer(r) => r.numer().to_i64(),
+        _ => None,
+    }
+}

@@ -6,7 +6,7 @@ license.workspace = true
 
 [features]
 default = ["full"]
-full = ["diff", "egraph", "cse", "codegen", "parser", "pipeline", "tensor", "poly", "integrate", "series", "limit", "solve", "cas", "bfloat", "matrix", "complex", "specfn", "transform", "assume"]
+full = ["diff", "egraph", "cse", "codegen", "parser", "pipeline", "tensor", "poly", "integrate", "series", "limit", "solve", "cas", "bfloat", "matrix", "complex", "specfn", "transform", "assume", "pattern", "eval"]
 tensor = []
 diff = []
 egraph = ["dep:egg"]
@@ -26,6 +26,8 @@ complex = ["poly", "series", "diff"]
 specfn = ["diff", "poly"]
 transform = ["diff", "poly", "solve", "specfn", "dep:thiserror"]
 assume = ["dep:thiserror"]
+pattern = []
+eval = ["parser", "cas", "assume", "complex", "specfn", "transform", "matrix", "pattern", "dep:thiserror"]
 
 [dependencies]
 num-rational = { workspace = true }

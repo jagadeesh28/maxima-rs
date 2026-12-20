@@ -238,12 +238,12 @@ function renderCell(container, cellData, callbacks) {
       </div>
       <div class="flex items-center gap-1 flex-wrap text-xs text-muted">
         <span class="px-2">${Number(durationMs) || 0}ms</span>
-        <button type="button" class="btn btn-sm btn-secondary edit-cell-btn" title="Load back into editor to edit and re-run">Edit</button>
-        <button type="button" class="btn btn-sm btn-secondary use-as-input-btn" title="Promote output expression to active input">Use as input</button>
-        <button type="button" class="btn btn-sm btn-secondary copy-cell-btn" title="Copy active tab content">Copy</button>
-        <button type="button" class="btn btn-sm btn-secondary export-md-btn" title="Export cell as Markdown">.md</button>
-        <button type="button" class="btn btn-sm btn-secondary export-tex-btn" title="Export cell as LaTeX">.tex</button>
-        <button type="button" class="btn btn-sm btn-secondary delete-cell-btn" aria-label="Delete cell ${index}" title="Delete this cell">&times;</button>
+        <button type="button" class="btn btn-sm btn-secondary cell-action-btn edit-cell-btn" aria-label="Edit cell ${index}" title="Load back into editor to edit and re-run">&#x270E;</button>
+        <button type="button" class="btn btn-sm btn-secondary cell-action-btn use-as-input-btn" aria-label="Promote cell ${index} output to input" title="Promote output expression to active input">&uarr; In</button>
+        <button type="button" class="btn btn-sm btn-secondary cell-action-btn copy-cell-btn" aria-label="Copy cell ${index} active tab" title="Copy active tab content">&#x29C9;</button>
+        <button type="button" class="btn btn-sm btn-secondary cell-action-btn export-md-btn" aria-label="Export cell ${index} as Markdown" title="Export cell as Markdown">.md</button>
+        <button type="button" class="btn btn-sm btn-secondary cell-action-btn export-tex-btn" aria-label="Export cell ${index} as LaTeX" title="Export cell as LaTeX">.tex</button>
+        <button type="button" class="btn btn-sm btn-secondary cell-action-btn delete-cell-btn" aria-label="Delete cell ${index}" title="Delete this cell">&times;</button>
       </div>
     </div>
     <div class="cell-input-body">${escapeHtml(request.expression)}</div>
@@ -334,8 +334,8 @@ function renderCell(container, cellData, callbacks) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(val);
     }
-    copyBtn.textContent = 'Copied!';
-    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+    copyBtn.textContent = '✓';
+    setTimeout(() => { copyBtn.textContent = '⧉'; }, 1500);
   });
 
   cell.querySelector('.export-md-btn').addEventListener('click', () => {

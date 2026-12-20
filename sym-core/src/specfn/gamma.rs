@@ -580,3 +580,55 @@ pub fn binomial_f64(n: f64, k: f64) -> Option<f64> {
     let gnk = gamma_f64(n - k + 1.0)?;
     Some(gn / (gk * gnk))
 }
+
+/// Evaluate exact integer generalized factorial `genfact(x, y, z)`.
+///
+/// Maxima 5.50 `src/asum.lisp` (`def-simplifier genfact`):
+/// $\operatorname{genfact}(a, b, c) = \prod_{k=0}^{\lfloor b \rfloor - 1} (a - k c)$.
+/// In particular, double factorial is `genfact(n, n/2, 2)`.
+pub fn genfact_eval(x: &Expr, y: &Expr, z: &Expr) -> Option<Expr> {
+    use num_bigint::BigInt;
+    use num_traits::{One, ToPrimitive};
+    let (Expr::Const(rx), Expr::Const(ry), Expr::Const(rz)) = (x, y, z) else {
+        return None;
+    };
+    if !Rat::is_integer(rx) || !Rat::is_integer(rz) {
+        return None;
+    }
+    let a = rx.to_integer();
+    let c = rz.to_integer();
+    // Floor of rational y
+    let b_int = ry.floor().to_integer();
+    if a < BigInt::from(0) || b_int < BigInt::from(0) || c <= BigInt::from(0) {
+        return None;
+    }
+    let b_u32 = b_int.to_u32()?;
+    if b_u32 > 500 {
+        return None;
+    }
+    let mut acc = BigInt::one();
+    for k in 0..b_u32 {
+        acc *= &a - BigInt::from(k) * &c;
+    }
+    Some(Expr::constant(BigRational::from_integer(acc)))
+}
+
+/// Numerical evaluation of generalized factorial `genfact(x, y, z)` in `f64`.
+pub fn genfact_f64(x: f64, y: f64, z: f64) -> Option<f64> {
+    if !x.is_finite() || !y.is_finite() || !z.is_finite() || z <= 0.0 {
+        return None;
+    }
+    let b = y.floor();
+    if !(0.0..=500.0).contains(&b) {
+        return None;
+    }
+    let bu = b as usize;
+    let mut acc = 1.0_f64;
+    for k in 0..bu {
+        acc *= x - (k as f64) * z;
+        if !acc.is_finite() {
+            return None;
+        }
+    }
+    Some(acc)
+}

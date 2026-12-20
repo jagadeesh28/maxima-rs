@@ -188,7 +188,18 @@ fn postfix(i: &mut &str, guard: &mut RecursionDepthGuard) -> PResult<Expr> {
                 base = Expr::Const(df);
                 continue;
             }
-            base = Expr::factorial(Expr::factorial(base));
+            #[cfg(feature = "specfn")]
+            {
+                let half_base = Expr::div(base.clone(), Expr::int(2));
+                base = Expr::special_fn(
+                    crate::specfn::SpecialFnKind::Genfact,
+                    vec![base, half_base, Expr::int(2)],
+                );
+            }
+            #[cfg(not(feature = "specfn"))]
+            {
+                return cut();
+            }
         } else if i.starts_with('!') {
             *i = &i[1..];
             base = Expr::factorial(base);
@@ -633,6 +644,16 @@ fn build_call(name: &str, args: Vec<Expr>) -> PResult<Expr> {
             }
             Ok(Expr::special_fn(
                 crate::specfn::SpecialFnKind::UnitStep,
+                args,
+            ))
+        }
+        #[cfg(feature = "specfn")]
+        "genfact" => {
+            if args.len() != 3 {
+                return cut();
+            }
+            Ok(Expr::special_fn(
+                crate::specfn::SpecialFnKind::Genfact,
                 args,
             ))
         }

@@ -70,6 +70,7 @@ export async function initPalette({
         }
       });
       renderParams(paramsContainer, activeOp, onParamsChanged, customParams);
+      syncMatrixBuilderVisibility(activeOp);
       if (onOpChanged) onOpChanged(activeOp);
     }
   };
@@ -115,20 +116,116 @@ export async function initPalette({
     });
   }
 
+  initMathKeypad(inputEl, formatEl);
+  initMatrixBuilder(inputEl, formatEl);
+
   return paletteApi;
 }
 
+function syncMatrixBuilderVisibility(opId) {
+  const builder = document.getElementById('matrixBuilder');
+  if (!builder) return;
+  const op = operationsCatalog.find(o => o.id === opId);
+  builder.style.display = (op && op.category === 'matrix') ? 'flex' : 'none';
+}
+
+function initMathKeypad(inputEl, formatEl) {
+  const keypad = document.getElementById('mathKeypad');
+  if (!keypad || !inputEl) return;
+  keypad.querySelectorAll('.keypad-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const isLatex = formatEl && formatEl.value === 'latex';
+      const snippet = isLatex ? (btn.dataset.latex || '') : (btn.dataset.maxima || '');
+      if (!snippet) return;
+      undoStack.push(inputEl.value);
+      const start = inputEl.selectionStart ?? inputEl.value.length;
+      const end = inputEl.selectionEnd ?? inputEl.value.length;
+      const selected = inputEl.value.substring(start, end);
+      let insertText = snippet;
+      let cursorOffset = snippet.length;
+      if (selected && snippet.includes('{}')) {
+        insertText = snippet.replace('{}', selected);
+        cursorOffset = insertText.length;
+      } else if (selected && snippet.endsWith('()')) {
+        insertText = snippet.slice(0, -1) + selected + ')';
+        cursorOffset = insertText.length;
+      } else if (snippet.endsWith('()')) {
+        cursorOffset = snippet.length - 1;
+      } else if (snippet.endsWith('{}')) {
+        cursorOffset = snippet.length - 1;
+      }
+      inputEl.value = inputEl.value.substring(0, start) + insertText + inputEl.value.substring(end);
+      inputEl.focus();
+      inputEl.setSelectionRange(start + cursorOffset, start + cursorOffset);
+      inputEl.dispatchEvent(new Event('input'));
+    });
+  });
+}
+
+function initMatrixBuilder(inputEl, formatEl) {
+  const builder = document.getElementById('matrixBuilder');
+  const grid = document.getElementById('matrixGrid');
+  const insertBtn = document.getElementById('matrixInsertBtn');
+  if (!builder || !grid || !insertBtn || !inputEl) return;
+
+  let dim = 2;
+  const renderGrid = () => {
+    grid.innerHTML = '';
+    grid.style.gridTemplateColumns = `repeat(${dim}, 1fr)`;
+    for (let r = 0; r < dim; r++) {
+      for (let c = 0; c < dim; c++) {
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.className = 'matrix-cell-input';
+        inp.value = r === c ? '1' : '0';
+        inp.dataset.row = String(r);
+        inp.dataset.col = String(c);
+        inp.setAttribute('aria-label', `Row ${r + 1} Column ${c + 1}`);
+        grid.appendChild(inp);
+      }
+    }
+  };
+
+  builder.querySelectorAll('.matrix-dim-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      dim = parseInt(btn.dataset.dim || '2', 10);
+      builder.querySelectorAll('.matrix-dim-btn').forEach(b => b.classList.toggle('active', b === btn));
+      renderGrid();
+    });
+  });
+
+  insertBtn.addEventListener('click', () => {
+    const cells = Array.from(grid.querySelectorAll('.matrix-cell-input'));
+    const rows = [];
+    for (let r = 0; r < dim; r++) {
+      const rowVals = [];
+      for (let c = 0; c < dim; c++) {
+        const cell = cells[r * dim + c];
+        rowVals.push((cell && cell.value.trim()) ? cell.value.trim() : '0');
+      }
+      rows.push(`[${rowVals.join(', ')}]`);
+    }
+    undoStack.push(inputEl.value);
+    if (formatEl) formatEl.value = 'maxima';
+    inputEl.value = `matrix(${rows.join(', ')})`;
+    inputEl.dispatchEvent(new Event('input'));
+    inputEl.focus();
+  });
+
+  renderGrid();
+}
+
 const CATEGORY_META = {
-  algebra: { name: 'Algebra', icon: '📐' },
+  algebra: { name: 'Algebra', icon: '∑' },
   calculus: { name: 'Calculus', icon: '∫' },
-  solve: { name: 'Solvers & ODEs', icon: '⚡' },
-  matrix: { name: 'Matrix & Linear Algebra', icon: '▦' },
+  solve: { name: 'Solvers & ODEs', icon: '=' },
+  matrix: { name: 'Matrix & Linear Algebra', icon: '[A]' },
   transform: { name: 'Transforms & BVPs', icon: 'ℒ' },
-  assume: { name: 'Assumptions & Signs', icon: '⚖' },
+  assume: { name: 'Assumptions & Signs', icon: '≷' },
   complex: { name: 'Complex & Residues', icon: 'ℂ' },
   vector: { name: 'Vector & Multivariable', icon: '∇' },
-  codegen: { name: 'Code Generation', icon: '⚙️' },
-  reference: { name: 'Reference & Inspection', icon: '📖' }
+  codegen: { name: 'Code Generation', icon: 'rs' },
+  reference: { name: 'Reference & Inspection', icon: '§' }
 };
 
 const CATEGORY_ORDER = [
@@ -207,10 +304,35 @@ function renderOperations(container, operations, onSelectOp) {
     ops.forEach(op => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `op-btn ${op.id === activeOp ? 'active' : ''}`;
+      btn.className = `op-btn math-btn ${op.id === activeOp ? 'active' : ''}`;
       btn.dataset.op = op.id;
-      btn.textContent = op.name || op.label || op.id;
-      btn.title = op.description || '';
+      const fullLabel = op.name || op.label || op.id;
+      const tip = op.description ? `${fullLabel} — ${op.description}` : fullLabel;
+      btn.title = tip;
+      btn.setAttribute('aria-label', tip);
+
+      const notationSpan = document.createElement('span');
+      notationSpan.className = 'math-notation';
+      if (op.notation_latex && window.katex) {
+        try {
+          notationSpan.innerHTML = window.katex.renderToString(op.notation_latex, {
+            displayMode: false,
+            throwOnError: false
+          });
+        } catch (_) {
+          notationSpan.textContent = fullLabel;
+        }
+      } else {
+        notationSpan.textContent = fullLabel;
+      }
+
+      const subSpan = document.createElement('span');
+      subSpan.className = 'math-sub';
+      subSpan.textContent = op.short_code || op.id;
+
+      btn.appendChild(notationSpan);
+      btn.appendChild(subSpan);
+
       btn.addEventListener('click', (e) => {
         e.preventDefault();
         if (onSelectOp) onSelectOp(op.id);

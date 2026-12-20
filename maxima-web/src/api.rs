@@ -231,6 +231,8 @@ pub struct HealthResponse {
 pub struct Operation {
     pub id: &'static str,
     pub name: &'static str,
+    pub notation_latex: &'static str,
+    pub short_code: &'static str,
     pub category: &'static str,
     pub description: &'static str,
     pub needs_variables: bool,

@@ -331,12 +331,72 @@ static PARAM_ORTHOPOLY: &[ParamSpec] = &[
     },
 ];
 
+static PARAM_SUM_PROD: &[ParamSpec] = &[
+    ParamSpec {
+        name: "variable",
+        param_type: "variable",
+        required: true,
+        default: Some("k"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "lower",
+        param_type: "point",
+        required: true,
+        default: Some("1"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "upper",
+        param_type: "point",
+        required: true,
+        default: Some("5"),
+        accepts: None,
+    },
+];
+
+static PARAM_SUBST: &[ParamSpec] = &[
+    ParamSpec {
+        name: "variable",
+        param_type: "variable",
+        required: true,
+        default: Some("x"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "value",
+        param_type: "point",
+        required: true,
+        default: Some("0"),
+        accepts: None,
+    },
+];
+
+static PARAM_DIVIDE: &[ParamSpec] = &[
+    ParamSpec {
+        name: "divisor",
+        param_type: "point",
+        required: true,
+        default: Some("x - 1"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "variable",
+        param_type: "variable",
+        required: false,
+        default: Some("x"),
+        accepts: None,
+    },
+];
+
 /// Declarative, authoritative specification of all available operations.
 pub static OPERATIONS: &[Operation] = &[
     // ── Algebra ──────────────────────────────────────────────────────────
     Operation {
         id: "simplify",
         name: "Simplify / Optimize",
+        notation_latex: r"\equiv",
+        short_code: "simp",
         category: "algebra",
         description: "E-graph equality saturation + cost-optimal extraction",
         needs_variables: false,
@@ -346,6 +406,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "expand",
         name: "Expand",
+        notation_latex: r"(a+b)^n",
+        short_code: "expand",
         category: "algebra",
         description: "Expand polynomial products and powers",
         needs_variables: false,
@@ -355,6 +417,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "factor",
         name: "Factor",
+        notation_latex: r"\prod p_i",
+        short_code: "factor",
         category: "algebra",
         description: "Factor polynomial into irreducible factors over rationals",
         needs_variables: false,
@@ -364,6 +428,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "ratsimp",
         name: "Rational Simplify",
+        notation_latex: r"\frac{P}{Q}",
+        short_code: "ratsimp",
         category: "algebra",
         description: "Canonical coprime quotient reduction via polynomial GCD",
         needs_variables: false,
@@ -373,16 +439,64 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "partfrac",
         name: "Partial Fractions",
+        notation_latex: r"\sum \frac{A_i}{q_i}",
+        short_code: "partfrac",
         category: "algebra",
         description: "Decompose rational function into partial fractions",
         needs_variables: true,
         needs_env: false,
         params: PARAM_VAR,
     },
+    Operation {
+        id: "subst",
+        name: "Substitute",
+        notation_latex: r"f\big|_{x=a}",
+        short_code: "subst",
+        category: "algebra",
+        description: "Substitute a symbolic expression for a variable",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_SUBST,
+    },
+    Operation {
+        id: "divide",
+        name: "Polynomial Divide",
+        notation_latex: r"P \div Q",
+        short_code: "divide",
+        category: "algebra",
+        description: "Compute polynomial quotient and remainder [q, r]",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_DIVIDE,
+    },
+    Operation {
+        id: "sum",
+        name: "Finite Sum",
+        notation_latex: r"\sum_{k=a}^{b}",
+        short_code: "sum",
+        category: "algebra",
+        description: "Evaluate finite symbolic or numeric summation",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_SUM_PROD,
+    },
+    Operation {
+        id: "product",
+        name: "Finite Product",
+        notation_latex: r"\prod_{k=a}^{b}",
+        short_code: "product",
+        category: "algebra",
+        description: "Evaluate finite symbolic or numeric product",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_SUM_PROD,
+    },
     // ── Calculus ─────────────────────────────────────────────────────────
     Operation {
         id: "differentiate",
         name: "Differentiate",
+        notation_latex: r"\frac{d}{dx}",
+        short_code: "diff",
         category: "calculus",
         description: "Exact symbolic derivative d/dx with respect to variable",
         needs_variables: true,
@@ -392,6 +506,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "integrate",
         name: "Indefinite Integral",
+        notation_latex: r"\int f\,dx",
+        short_code: "int",
         category: "calculus",
         description: "Symbolic antiderivative via Risch/Hermite/LRT algorithms",
         needs_variables: true,
@@ -401,6 +517,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "defint",
         name: "Definite Integral",
+        notation_latex: r"\int_a^b f",
+        short_code: "defint",
         category: "calculus",
         description: "Definite integral with real pole scanning and improper limits",
         needs_variables: true,
@@ -410,6 +528,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "limit",
         name: "Limit",
+        notation_latex: r"\lim_{x\to a}",
+        short_code: "limit",
         category: "calculus",
         description: "Two-sided limit via Dominik Gruntz's MRV algorithm",
         needs_variables: true,
@@ -419,6 +539,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "taylor",
         name: "Taylor / Series",
+        notation_latex: r"\sum c_n x^n",
+        short_code: "taylor",
         category: "calculus",
         description: "Truncated Taylor/Laurent series asymptotic expansion",
         needs_variables: true,
@@ -429,6 +551,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "solve",
         name: "Solve Equation",
+        notation_latex: r"f(x)=0",
+        short_code: "solve",
         category: "solve",
         description: "Find exact closed-form roots of expr = 0",
         needs_variables: true,
@@ -436,8 +560,21 @@ pub static OPERATIONS: &[Operation] = &[
         params: PARAM_VAR,
     },
     Operation {
+        id: "algsys",
+        name: "Algebraic System",
+        notation_latex: r"\{f_i=0\}",
+        short_code: "algsys",
+        category: "solve",
+        description: "Solve system of polynomial equations [eq1, eq2, ...]",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_VARS,
+    },
+    Operation {
         id: "ode2",
         name: "Solve ODE",
+        notation_latex: r"y''+py'=q",
+        short_code: "ode2",
         category: "solve",
         description: "Solve 1st-order and 2nd-order ordinary differential equations",
         needs_variables: true,
@@ -448,6 +585,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "determinant",
         name: "Determinant",
+        notation_latex: r"\det(A)",
+        short_code: "det",
         category: "matrix",
         description: "Matrix determinant via Bareiss fraction-free algorithm",
         needs_variables: false,
@@ -457,6 +596,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "invert",
         name: "Invert Matrix",
+        notation_latex: r"A^{-1}",
+        short_code: "inv",
         category: "matrix",
         description: "Matrix adjoint inverse",
         needs_variables: false,
@@ -466,6 +607,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "charpoly",
         name: "Characteristic Polynomial",
+        notation_latex: r"\det(A-\lambda I)",
+        short_code: "charp",
         category: "matrix",
         description: "Characteristic polynomial det(M - λI)",
         needs_variables: true,
@@ -475,6 +618,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "trace",
         name: "Matrix Trace",
+        notation_latex: r"\operatorname{tr}(A)",
+        short_code: "trace",
         category: "matrix",
         description: "Sum of diagonal elements",
         needs_variables: false,
@@ -484,6 +629,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "eigenvalues",
         name: "Eigenvalues",
+        notation_latex: r"\lambda_i",
+        short_code: "eig",
         category: "matrix",
         description: "Exact eigenvalues from characteristic polynomial roots",
         needs_variables: false,
@@ -493,6 +640,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "adjoint",
         name: "Adjoint Matrix",
+        notation_latex: r"\operatorname{adj}(A)",
+        short_code: "adj",
         category: "matrix",
         description: "Classical adjugate matrix via Bareiss-Jordan elimination",
         needs_variables: false,
@@ -502,6 +651,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "transpose",
         name: "Transpose Matrix",
+        notation_latex: r"A^{\top}",
+        short_code: "transp",
         category: "matrix",
         description: "Matrix transpose A^T",
         needs_variables: false,
@@ -512,6 +663,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "laplace",
         name: "Laplace Transform",
+        notation_latex: r"\mathcal{L}\{f\}",
+        short_code: "laplace",
         category: "transform",
         description: "Forward Laplace transform L{f(t)}(s)",
         needs_variables: false,
@@ -521,6 +674,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "ilt",
         name: "Inverse Laplace Transform",
+        notation_latex: r"\mathcal{L}^{-1}",
+        short_code: "ilt",
         category: "transform",
         description: "Inverse Laplace transform L^-1{F(s)}(t)",
         needs_variables: false,
@@ -530,6 +685,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "ic1",
         name: "1st-Order IVP (ic1)",
+        notation_latex: r"y(x_0)=y_0",
+        short_code: "ic1",
         category: "transform",
         description: "Solve 1st-order initial value problem y(x0) = y0",
         needs_variables: false,
@@ -539,6 +696,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "ic2",
         name: "2nd-Order IVP (ic2)",
+        notation_latex: r"y'(x_0)=d_0",
+        short_code: "ic2",
         category: "transform",
         description: "Solve 2nd-order initial value problem y(x0) = y0, y'(x0) = dy0",
         needs_variables: false,
@@ -548,6 +707,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "bc2",
         name: "2nd-Order BVP (bc2)",
+        notation_latex: r"y(x_1)=y_1",
+        short_code: "bc2",
         category: "transform",
         description: "Solve 2nd-order boundary value problem y(x0) = y0, y(x1) = y1",
         needs_variables: false,
@@ -558,6 +719,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "bfloat",
         name: "Arbitrary-Precision Float",
+        notation_latex: r"\mathbb{R}_{p}",
+        short_code: "bfloat",
         category: "calculus",
         description: "Evaluate expression to fpprec decimal digits",
         needs_variables: false,
@@ -567,6 +730,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "orthopoly",
         name: "Orthogonal Polynomial",
+        notation_latex: r"P_n(x)",
+        short_code: "ortho",
         category: "algebra",
         description: "Generate Legendre, Chebyshev, Hermite, or Laguerre polynomial",
         needs_variables: false,
@@ -576,6 +741,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "assume",
         name: "Assume Relation",
+        notation_latex: r"x > 0",
+        short_code: "assume",
         category: "assume",
         description: "Validate and record an inequality relation (e.g. x > 0)",
         needs_variables: false,
@@ -585,6 +752,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "is",
         name: "Evaluate Predicate (is)",
+        notation_latex: r"P \stackrel{?}{=}\top",
+        short_code: "is",
         category: "assume",
         description: "Decide inequality relation (true / false / unknown)",
         needs_variables: false,
@@ -594,6 +763,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "csign",
         name: "Complex/Real Sign (csign)",
+        notation_latex: r"\operatorname{sgn}(z)",
+        short_code: "csign",
         category: "assume",
         description: "Deduce sign (pos, neg, zero, nonneg, nonpos, complex, unknown)",
         needs_variables: false,
@@ -604,6 +775,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "rectform",
         name: "Rectangular Form",
+        notation_latex: r"u + iv",
+        short_code: "rect",
         category: "complex",
         description: "Decompose into real and imaginary parts u + %i*v",
         needs_variables: false,
@@ -613,6 +786,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "polarform",
         name: "Polar Form",
+        notation_latex: r"r e^{i\theta}",
+        short_code: "polar",
         category: "complex",
         description: "Convert into polar form r * %e^(%i*theta)",
         needs_variables: false,
@@ -622,6 +797,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "realpart",
         name: "Real Part",
+        notation_latex: r"\operatorname{Re}(z)",
+        short_code: "Re",
         category: "complex",
         description: "Extract real component Re(z)",
         needs_variables: false,
@@ -631,6 +808,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "imagpart",
         name: "Imaginary Part",
+        notation_latex: r"\operatorname{Im}(z)",
+        short_code: "Im",
         category: "complex",
         description: "Extract imaginary component Im(z)",
         needs_variables: false,
@@ -640,6 +819,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "conjugate",
         name: "Complex Conjugate",
+        notation_latex: r"\bar{z}",
+        short_code: "conj",
         category: "complex",
         description: "Complex conjugate u - %i*v",
         needs_variables: false,
@@ -649,6 +830,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "carg",
         name: "Complex Argument",
+        notation_latex: r"\arg(z)",
+        short_code: "carg",
         category: "complex",
         description: "Phase angle in (-pi, pi]",
         needs_variables: false,
@@ -658,6 +841,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "cabs",
         name: "Complex Absolute Value",
+        notation_latex: r"|z|",
+        short_code: "cabs",
         category: "complex",
         description: "Modulus sqrt(u^2 + v^2)",
         needs_variables: false,
@@ -667,6 +852,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "residue",
         name: "Residue",
+        notation_latex: r"\operatorname{Res}_{z_0}",
+        short_code: "res",
         category: "complex",
         description: "Laurent series residue at pole z = z0",
         needs_variables: true,
@@ -677,6 +864,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "gradient",
         name: "Gradient",
+        notation_latex: r"\nabla f",
+        short_code: "grad",
         category: "vector",
         description: "Vector of partial derivatives ∇f",
         needs_variables: true,
@@ -686,6 +875,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "jacobian",
         name: "Jacobian",
+        notation_latex: r"J_f",
+        short_code: "jac",
         category: "vector",
         description: "Jacobian matrix of partial derivatives",
         needs_variables: true,
@@ -695,6 +886,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "hessian",
         name: "Hessian",
+        notation_latex: r"H_f",
+        short_code: "hess",
         category: "vector",
         description: "Hessian matrix of second-order partial derivatives",
         needs_variables: true,
@@ -705,6 +898,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "cse",
         name: "Common Subexpressions (CSE)",
+        notation_latex: r"\text{let } t_i",
+        short_code: "cse",
         category: "codegen",
         description: "Factor repeated subcomputations into let-bindings",
         needs_variables: false,
@@ -714,6 +909,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "rust_code",
         name: "Generate Rust Scalar",
+        notation_latex: r"\text{fn } f()",
+        short_code: "rust",
         category: "codegen",
         description: "Zero-overhead optimized Rust scalar function (CSE + codegen)",
         needs_variables: true,
@@ -723,6 +920,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "rust_gradient",
         name: "Generate Rust Gradient",
+        notation_latex: r"\text{fn } \nabla f",
+        short_code: "rust∇",
         category: "codegen",
         description: "Combined value and gradient function with joint CSE",
         needs_variables: true,
@@ -733,6 +932,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "evaluate",
         name: "Evaluate Numeric",
+        notation_latex: r"f(x_0)",
+        short_code: "eval",
         category: "reference",
         description: "Substitute variable values and compute a number",
         needs_variables: false,
@@ -742,6 +943,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "provenance",
         name: "Maxima Rule Coverage",
+        notation_latex: r"\S\,\text{lisp}",
+        short_code: "rules",
         category: "reference",
         description: "1:1 Maxima LISP citations and per-file rule counts",
         needs_variables: false,
@@ -751,6 +954,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "parse_maxima",
         name: "Parse Maxima",
+        notation_latex: r"\text{AST}_M",
+        short_code: "parseM",
         category: "reference",
         description: "Parse a Maxima-syntax expression into the symbolic AST",
         needs_variables: false,
@@ -760,6 +965,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "parse_latex",
         name: "Parse LaTeX",
+        notation_latex: r"\text{AST}_L",
+        short_code: "parseL",
         category: "reference",
         description: "Parse a LaTeX math formula into the symbolic AST",
         needs_variables: false,
@@ -769,6 +976,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "trigexpand",
         name: "Trig Expand",
+        notation_latex: r"\sin(a+b)",
+        short_code: "trigexp",
         category: "algebra",
         description: "Expand trigonometric angle sums and multiples",
         needs_variables: false,
@@ -778,6 +987,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "trigreduce",
         name: "Trig Reduce",
+        notation_latex: r"\sin a\cos b",
+        short_code: "trigred",
         category: "algebra",
         description: "Reduce products and powers of sines and cosines",
         needs_variables: false,
@@ -787,6 +998,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "trigsimp",
         name: "Trig Simplify",
+        notation_latex: r"\sin^2+\cos^2",
+        short_code: "trigsimp",
         category: "algebra",
         description: "Simplify trigonometric expressions using Pythagorean identities",
         needs_variables: false,
@@ -796,6 +1009,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "radcan",
         name: "Radcan",
+        notation_latex: r"\sqrt[n]{x^m}",
+        short_code: "radcan",
         category: "algebra",
         description: "Canonicalize radicals, logarithms, and exponentials",
         needs_variables: false,
@@ -805,6 +1020,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "demoivre",
         name: "Demoivre",
+        notation_latex: r"e^{ix}\to\cos",
+        short_code: "demoiv",
         category: "complex",
         description: "Convert complex exponentials to trigonometric form",
         needs_variables: false,
@@ -814,6 +1031,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "exponentialize",
         name: "Exponentialize",
+        notation_latex: r"\cos\to e^{ix}",
+        short_code: "expze",
         category: "complex",
         description: "Convert trigonometric and hyperbolic functions to exponentials",
         needs_variables: false,
@@ -823,6 +1042,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "num",
         name: "Numerator",
+        notation_latex: r"\operatorname{num}",
+        short_code: "num",
         category: "algebra",
         description: "Extract numerator of a rational expression",
         needs_variables: false,
@@ -832,6 +1053,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "denom",
         name: "Denominator",
+        notation_latex: r"\operatorname{den}",
+        short_code: "denom",
         category: "algebra",
         description: "Extract denominator of a rational expression",
         needs_variables: false,
@@ -841,6 +1064,8 @@ pub static OPERATIONS: &[Operation] = &[
     Operation {
         id: "float",
         name: "Numeric Float",
+        notation_latex: r"\approx f_{64}",
+        short_code: "float",
         category: "algebra",
         description: "Evaluate constant expressions to IEEE-754 f64",
         needs_variables: false,
@@ -912,8 +1137,8 @@ fn run_operation(
         return Ok(());
     }
 
-    // For jacobian, allow vector `[f1, f2, ...]` inputs in Maxima format.
-    let (mut expr, mut vector_exprs) = if req.operation == "jacobian"
+    // For jacobian and algsys, allow vector `[f1, f2, ...]` inputs in Maxima format.
+    let (mut expr, mut vector_exprs) = if matches!(req.operation.as_str(), "jacobian" | "algsys")
         && req.input_format != "latex"
         && is_bracket_vector(&req.expression)
     {
@@ -2275,14 +2500,44 @@ fn run_operation(
             resp.status = Status::Ok;
         }
         "subst" | "divide" | "quotient" | "remainder" | "sum" | "product" => {
-            let cmd = cas_cmd.as_ref().ok_or_else(|| {
-                (
-                    format!("{op_name} requires Maxima function call syntax"),
-                    None,
-                )
-            })?;
-            let res = maxima_rs::parser::maxima::execute_cas(cmd)
-                .ok_or_else(|| (format!("{op_name} evaluation failed"), None))?;
+            let res = if let Some(cmd) = cas_cmd.as_ref() {
+                maxima_rs::parser::maxima::execute_cas(cmd)
+                    .ok_or_else(|| (format!("{op_name} evaluation failed"), None))?
+            } else {
+                match op_name {
+                    "subst" => {
+                        let var = param_var(req, "variable", &detected).map_err(|e| (e, None))?;
+                        let val = param_point(req, "value", Some("0")).map_err(|e| (e, None))?;
+                        let raw = maxima_rs::maxima_ops::subst_expr(&val, &var, &expr);
+                        maxima_rs::poly::ratsimp(&raw).unwrap_or(raw)
+                    }
+                    "divide" => {
+                        let divisor =
+                            param_point(req, "divisor", Some("x - 1")).map_err(|e| (e, None))?;
+                        let var = get_str_param(req, "variable").map(|s| s.to_string());
+                        let (quot, rem) =
+                            maxima_rs::maxima_ops::poly_divide(&expr, &divisor, var.as_deref())
+                                .map_err(|e| (format!("divide failed: {e}"), None))?;
+                        Expr::matrix(vec![vec![quot, rem]])
+                    }
+                    "sum" | "product" => {
+                        let var = param_var(req, "variable", &detected).map_err(|e| (e, None))?;
+                        let lo = param_point(req, "lower", Some("1")).map_err(|e| (e, None))?;
+                        let hi = param_point(req, "upper", Some("5")).map_err(|e| (e, None))?;
+                        let is_product = op_name == "product";
+                        maxima_rs::maxima_ops::eval_finite_aggregate(
+                            &expr, &var, &lo, &hi, is_product,
+                        )
+                        .map_err(|e| (format!("{op_name} evaluation failed: {e}"), None))?
+                    }
+                    _ => {
+                        return Err((
+                            format!("{op_name} requires Maxima function call syntax"),
+                            None,
+                        ));
+                    }
+                }
+            };
             let res_str = res.to_string();
             let res_latex = latex(&res);
             resp.result = res_str.clone();
@@ -2290,6 +2545,63 @@ fn run_operation(
             resp.extra.insert("result".into(), res_str.clone().into());
             resp.outputs = vec![Output::new(op_name, res_str, res_latex)];
             resp.status = Status::Ok;
+        }
+        "algsys" => {
+            let eqs: Vec<Expr> = vector_exprs.unwrap_or_else(|| vec![expr.clone()]);
+            let vars = resolve_vars(req, &detected).map_err(|e| (e, None))?;
+            let var_refs: Vec<&str> = vars.iter().map(String::as_str).collect();
+            match maxima_rs::solve::algsys(&eqs, &var_refs) {
+                Some(solutions) if !solutions.is_empty() => {
+                    let sol_strings: Vec<String> = solutions
+                        .iter()
+                        .map(|sol| {
+                            let pairs: Vec<String> =
+                                sol.iter().map(|(v, val)| format!("{v} = {val}")).collect();
+                            format!("[{}]", pairs.join(", "))
+                        })
+                        .collect();
+                    let sol_latexes: Vec<String> = solutions
+                        .iter()
+                        .map(|sol| {
+                            let pairs: Vec<String> = sol
+                                .iter()
+                                .map(|(v, val)| format!("{v} = {}", latex(val)))
+                                .collect();
+                            format!(r"\left[{}\right]", pairs.join(", "))
+                        })
+                        .collect();
+                    let res_str = format!("[{}]", sol_strings.join(", "));
+                    let res_latex = format!(r"\left[{}\right]", sol_latexes.join(r",\; "));
+                    resp.result = res_str.clone();
+                    resp.result_latex = res_latex.clone();
+                    resp.extra.insert("result".into(), res_str.into());
+                    resp.outputs = solutions
+                        .iter()
+                        .enumerate()
+                        .map(|(i, _)| {
+                            Output::new(
+                                format!("solution {}", i + 1),
+                                sol_strings[i].clone(),
+                                sol_latexes[i].clone(),
+                            )
+                        })
+                        .collect();
+                    resp.status = Status::Ok;
+                }
+                Some(_) => {
+                    resp.result = "[]".into();
+                    resp.result_latex = r"\emptyset".into();
+                    resp.outputs = vec![Output::new("algsys", "[]", r"\emptyset")];
+                    resp.status = Status::NoSolution;
+                }
+                None => {
+                    resp.result = "algsys(...)".into();
+                    resp.result_latex = r"\text{algsys (unevaluated)}".into();
+                    resp.warnings
+                        .push("System could not be solved in closed form within budget".into());
+                    resp.status = Status::Unevaluated;
+                }
+            }
         }
         other => return Err((format!("unknown operation: {other}"), None)),
     }
@@ -3864,6 +4176,45 @@ pub fn functions_catalog() -> crate::api::FunctionCatalog {
         maxima_template: "taylor({}, x, 0, 6)".to_string(),
         latex_template: "taylor({}, x, 0, 6)".to_string(),
     });
+
+    // Special functions & distributions (Phase P6)
+    for (name, latex_tpl) in [
+        ("erf", r"\operatorname{erf}({})"),
+        ("erfc", r"\operatorname{erfc}({})"),
+        ("airy_ai", r"\operatorname{Ai}({})"),
+        ("airy_bi", r"\operatorname{Bi}({})"),
+        ("delta", r"\delta({})"),
+        ("unit_step", r"\theta({})"),
+    ] {
+        functions.push(FunctionCatalogEntry {
+            name: name.to_string(),
+            arity: 1,
+            kind: "unary",
+            maxima_template: format!("{name}({{}})"),
+            latex_template: latex_tpl.to_string(),
+        });
+    }
+    for (name, maxima_tpl, latex_tpl) in [
+        (
+            "gamma_incomplete",
+            "gamma_incomplete({}, x)",
+            r"\Gamma({}, x)",
+        ),
+        ("binomial", "binomial({}, k)", r"\binom{}{k}"),
+        ("bessel_j", "bessel_j(0, {})", r"J_0({})"),
+        ("bessel_y", "bessel_y(0, {})", r"Y_0({})"),
+        ("bessel_i", "bessel_i(0, {})", r"I_0({})"),
+        ("bessel_k", "bessel_k(0, {})", r"K_0({})"),
+        ("psi", "psi[0]({})", r"\psi^{(0)}({})"),
+    ] {
+        functions.push(FunctionCatalogEntry {
+            name: name.to_string(),
+            arity: 2,
+            kind: "unary",
+            maxima_template: maxima_tpl.to_string(),
+            latex_template: latex_tpl.to_string(),
+        });
+    }
 
     FunctionCatalog { functions }
 }

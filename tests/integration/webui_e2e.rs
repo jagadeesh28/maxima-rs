@@ -42,31 +42,111 @@ fn req_with_params(expr: &str, op: &str, params: &[(&str, serde_json::Value)]) -
 fn functions_catalog_contract() {
     let cat = functions_catalog();
     assert!(!cat.functions.is_empty());
-    assert!(cat.functions.iter().any(|f| f.name == "sin"));
-    assert!(cat.functions.iter().any(|f| f.name == "+"));
-    assert!(cat.functions.iter().any(|f| f.name == "expand"));
-    assert!(cat.functions.iter().any(|f| f.name == "ode2"));
+    for expected in [
+        "sin",
+        "+",
+        "expand",
+        "ode2",
+        "gamma_incomplete",
+        "binomial",
+        "erf",
+        "erfc",
+        "bessel_j",
+        "bessel_y",
+        "bessel_i",
+        "bessel_k",
+        "airy_ai",
+        "airy_bi",
+        "psi",
+        "delta",
+        "unit_step",
+    ] {
+        assert!(
+            cat.functions.iter().any(|f| f.name == expected),
+            "missing function template: {expected}"
+        );
+    }
 }
 
 #[test]
 fn operations_catalog_contract() {
     let ops = operations_catalog();
-    assert!(ops.len() >= 18);
+    assert!(ops.len() >= 52);
     for op in &ops {
         assert!(!op.id.is_empty());
         assert!(!op.name.is_empty());
+        assert!(
+            !op.notation_latex.is_empty(),
+            "empty notation_latex for {}",
+            op.id
+        );
+        assert!(!op.short_code.is_empty(), "empty short_code for {}", op.id);
         assert!(!op.category.is_empty());
         assert!(!op.description.is_empty());
     }
-    assert!(
-        ops.iter()
-            .any(|o| o.id == "expand" && o.category == "algebra")
-    );
-    assert!(
-        ops.iter()
-            .any(|o| o.id == "integrate" && o.category == "calculus")
-    );
-    assert!(ops.iter().any(|o| o.id == "solve" && o.category == "solve"));
+    for (id, cat) in [
+        ("expand", "algebra"),
+        ("sum", "algebra"),
+        ("product", "algebra"),
+        ("subst", "algebra"),
+        ("divide", "algebra"),
+        ("integrate", "calculus"),
+        ("solve", "solve"),
+        ("algsys", "solve"),
+    ] {
+        assert!(
+            ops.iter().any(|o| o.id == id && o.category == cat),
+            "missing operation {id} in category {cat}"
+        );
+    }
+}
+
+#[test]
+fn compute_phase_p6_operations() {
+    let sum_resp = compute(&req_with_params(
+        "k",
+        "sum",
+        &[
+            ("variable", "k".into()),
+            ("lower", "1".into()),
+            ("upper", "4".into()),
+        ],
+    ));
+    assert!(sum_resp.success, "sum failed: {:?}", sum_resp.error);
+    assert_eq!(sum_resp.result, "10");
+
+    let prod_resp = compute(&req_with_params(
+        "k",
+        "product",
+        &[
+            ("variable", "k".into()),
+            ("lower", "1".into()),
+            ("upper", "4".into()),
+        ],
+    ));
+    assert!(prod_resp.success, "product failed: {:?}", prod_resp.error);
+    assert_eq!(prod_resp.result, "24");
+
+    let subst_resp = compute(&req_with_params(
+        "x^2 + 1",
+        "subst",
+        &[("variable", "x".into()), ("value", "3".into())],
+    ));
+    assert!(subst_resp.success, "subst failed: {:?}", subst_resp.error);
+    assert_eq!(subst_resp.result, "10");
+
+    let div_resp = compute(&req_with_params(
+        "x^2 - 1",
+        "divide",
+        &[("divisor", "x - 1".into()), ("variable", "x".into())],
+    ));
+    assert!(div_resp.success, "divide failed: {:?}", div_resp.error);
+    assert!(div_resp.result.contains("x + 1"));
+
+    let alg_resp = compute(&req("[x + y - 3, x - y - 1]", "algsys", &["x", "y"]));
+    assert!(alg_resp.success, "algsys failed: {:?}", alg_resp.error);
+    assert_eq!(alg_resp.status, Status::Ok);
+    assert!(alg_resp.result.contains("x = 2") && alg_resp.result.contains("y = 1"));
 }
 
 #[test]

@@ -298,11 +298,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     openRulesBtn.addEventListener('click', async () => {
       rulesModal.style.display = 'flex';
-      closeRulesBtn.focus();
+      const searchInput = document.getElementById('rulesSearchInput');
+      if (searchInput) searchInput.focus();
+      else closeRulesBtn.focus();
       rulesList.innerHTML = '<div class="text-sm text-muted">Loading rules from engine...</div>';
       try {
         const data = await fetchRules();
-        renderRulesModal(rulesList, data.rules || []);
+        initRulesDrawer(rulesList, data.rules || [], data.by_file || []);
       } catch (err) {
         const errDiv = document.createElement('div');
         errDiv.className = 'text-sm text-danger';
@@ -390,30 +392,104 @@ async function checkServerHealth(badge) {
   }
 }
 
+function initRulesDrawer(container, allRules, byFile) {
+  const searchInput = document.getElementById('rulesSearchInput');
+  const pillsContainer = document.getElementById('rulesFilterPills');
+  let activeFile = 'all';
+
+  const applyFilter = () => {
+    const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+    const filtered = allRules.filter(r => {
+      if (activeFile !== 'all' && r.source_file !== activeFile) return false;
+      if (!q) return true;
+      const hay = `${r.name} ${r.source_file} ${r.source_fn || ''} ${r.identity || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+    renderRulesModal(container, filtered);
+  };
+
+  if (pillsContainer) {
+    pillsContainer.innerHTML = '';
+    const makePill = (label, fileVal) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `rules-filter-pill ${fileVal === activeFile ? 'active' : ''}`;
+      btn.textContent = label;
+      btn.addEventListener('click', () => {
+        activeFile = fileVal;
+        pillsContainer.querySelectorAll('.rules-filter-pill').forEach(b => b.classList.toggle('active', b === btn));
+        applyFilter();
+      });
+      pillsContainer.appendChild(btn);
+    };
+    makePill(`All (${allRules.length})`, 'all');
+    (byFile || []).forEach(entry => {
+      makePill(`${entry.file} (${entry.count})`, entry.file);
+    });
+  }
+
+  if (searchInput) {
+    searchInput.value = '';
+    searchInput.oninput = applyFilter;
+  }
+
+  applyFilter();
+}
+
 function renderRulesModal(container, rules) {
   if (!rules || rules.length === 0) {
-    container.innerHTML = '<div class="text-sm text-muted">No rules reported.</div>';
+    container.innerHTML = '<div class="text-sm text-muted">No matching rules.</div>';
     return;
   }
-  container.innerHTML = rules.map(r => {
+  container.replaceChildren();
+  rules.forEach(r => {
     const fnName = r.source_fn || r.source_function || '';
     const identity = r.identity || r.rule || '';
-    const fastBadge = r.fast_math_only
-      ? '<span class="badge badge-partial">fast-math</span>'
-      : '';
-    return `
-    <div class="p-3 border-b border-app flex flex-col gap-1">
-      <div class="flex items-center justify-between gap-2">
-        <span class="font-bold text-sm text-primary">${escapeHtml(r.name)}</span>
-        <div class="flex items-center gap-2">
-          ${fastBadge}
-          <span class="text-xs text-muted">${escapeHtml(r.source_file)} (${escapeHtml(fnName)})</span>
-        </div>
-      </div>
-      <div class="text-xs font-mono bg-subtle p-2 rounded">${escapeHtml(identity)}</div>
-    </div>
-  `;
-  }).join('');
+    const card = document.createElement('div');
+    card.className = 'rule-card';
+
+    const header = document.createElement('div');
+    header.className = 'flex items-center justify-between gap-2';
+
+    const title = document.createElement('span');
+    title.className = 'font-bold text-sm text-primary';
+    title.textContent = r.name || '';
+
+    const meta = document.createElement('div');
+    meta.className = 'flex items-center gap-2';
+    if (r.fast_math_only) {
+      const badge = document.createElement('span');
+      badge.className = 'badge badge-partial';
+      badge.textContent = 'fast-math';
+      meta.appendChild(badge);
+    }
+    const src = document.createElement('span');
+    src.className = 'text-xs text-muted';
+    src.textContent = `${r.source_file || ''} (${fnName})`;
+    meta.appendChild(src);
+
+    header.appendChild(title);
+    header.appendChild(meta);
+
+    const idBox = document.createElement('div');
+    idBox.className = 'rule-identity';
+    if (identity && window.katex) {
+      try {
+        idBox.innerHTML = window.katex.renderToString(identity, {
+          displayMode: false,
+          throwOnError: false
+        });
+      } catch (_) {
+        idBox.textContent = identity;
+      }
+    } else {
+      idBox.textContent = identity;
+    }
+
+    card.appendChild(header);
+    card.appendChild(idBox);
+    container.appendChild(card);
+  });
 }
 
 function showToast(message, type = 'info') {

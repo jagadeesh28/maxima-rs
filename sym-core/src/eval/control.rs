@@ -1,0 +1,1256 @@
+//! Evaluator and control flow engine (`meval`, `mcond`, `mdo`, `mprog`, `mapply1`).
+//!
+//! Reference: `References/maxima-5.50.0/src/mlisp.lisp`.
+
+use std::collections::BTreeSet;
+
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::{One, ToPrimitive, Zero};
+
+use crate::eval::builtins;
+use crate::eval::env::{ArrayFuncDef, BinOp, Env, FuncDef, Stmt, UnOp};
+use crate::eval::value::{BoolOp, RelOp, Value};
+use crate::expr::Expr;
+use crate::rational::Rat;
+
+/// Errors produced during Maxima language evaluation.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum EvalError {
+    #[error("evaluation cancelled")]
+    Cancelled,
+    #[error("recursion depth limit ({}) exceeded", Env::MAX_DEPTH)]
+    RecursionLimit,
+    #[error("parse error: {0}")]
+    Parse(String),
+    #[error("runtime error: {0}")]
+    Runtime(String),
+    #[error("unsupported: {0}")]
+    Unsupported(String),
+    /// Internal control-flow signal for `return(val)` inside `block`.
+    #[error("return outside block")]
+    Return(Value),
+}
+
+pub type EvalResult = Result<Value, EvalError>;
+
+const MAX_LOOP_ITERS: usize = 10_000;
+
+/// Evaluate a Maxima AST statement in the given environment.
+pub fn eval_stmt(env: &mut Env, stmt: &Stmt) -> EvalResult {
+    if crate::cancel::is_cancelled() {
+        return Err(EvalError::Cancelled);
+    }
+    if env.depth >= Env::MAX_DEPTH || env.stack.len() >= 64 {
+        return Err(EvalError::RecursionLimit);
+    }
+    env.depth += 1;
+    let res = eval_stmt_inner(env, stmt);
+    env.depth -= 1;
+    res
+}
+
+fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
+    match stmt {
+        Stmt::Number(e) => Ok(Value::Expr(e.clone())),
+        Stmt::Str(s) => Ok(Value::Str(s.clone())),
+        Stmt::Bool(b) => Ok(Value::Bool(*b)),
+        Stmt::LispVar(name) => Err(EvalError::Unsupported(format!("lisp:{name}"))),
+        Stmt::Var(name) => {
+            if let Some(val) = env.get_var(name) {
+                return Ok(val);
+            }
+            Ok(match name.as_str() {
+                "%pi" => Value::Expr(Expr::pi()),
+                "%e" => Value::Expr(Expr::e()),
+                #[cfg(feature = "complex")]
+                "%i" => Value::Expr(Expr::i()),
+                _ => Value::Symbol(name.clone()),
+            })
+        }
+        Stmt::List(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for it in items {
+                out.push(eval_stmt(env, it)?);
+            }
+            Ok(Value::List(out))
+        }
+        Stmt::Set(items) => {
+            let mut set = BTreeSet::new();
+            for it in items {
+                set.insert(eval_stmt(env, it)?);
+            }
+            Ok(Value::Set(set))
+        }
+        Stmt::Quote(inner) => Ok(eval_quoted(env, inner)),
+        Stmt::EvalQuote(inner) => eval_stmt(env, inner),
+        Stmt::Assign(lhs, rhs) => {
+            let val = eval_stmt(env, rhs)?;
+            match lhs.as_ref() {
+                Stmt::Var(name) => {
+                    env.set_var(name, val.clone());
+                    Ok(val)
+                }
+                Stmt::List(targets) => {
+                    let Value::List(ref vals) = val else {
+                        return Err(EvalError::Runtime(
+                            "multiple assignment expects a list on RHS".into(),
+                        ));
+                    };
+                    if targets.len() != vals.len() {
+                        return Err(EvalError::Runtime(
+                            "multiple assignment length mismatch".into(),
+                        ));
+                    }
+                    for (t, v) in targets.iter().zip(vals.iter()) {
+                        match t {
+                            Stmt::Var(n) => env.set_var(n, v.clone()),
+                            _ => {
+                                return Err(EvalError::Runtime(
+                                    "invalid multiple assignment target".into(),
+                                ));
+                            }
+                        }
+                    }
+                    Ok(val)
+                }
+                Stmt::Subscript(base, subs) => {
+                    let base_name = match base.as_ref() {
+                        Stmt::Var(n) => n.clone(),
+                        _ => return Err(EvalError::Runtime("invalid subscript target".into())),
+                    };
+                    let mut key = Vec::with_capacity(subs.len());
+                    for s in subs {
+                        key.push(eval_stmt(env, s)?);
+                    }
+                    // If modifying a bound list element `a[i] : val` (1-indexed)
+                    if key.len() == 1
+                        && let Some(idx) = key[0].as_i64()
+                        && idx >= 1
+                        && let Some(Value::List(mut items)) = env.get_var(&base_name)
+                        && (idx as usize) <= items.len()
+                    {
+                        items[idx as usize - 1] = val.clone();
+                        env.set_var(&base_name, Value::List(items));
+                        return Ok(val);
+                    }
+                    env.arrays.insert((base_name, key), val.clone());
+                    Ok(val)
+                }
+                _ => Err(EvalError::Runtime("invalid assignment target".into())),
+            }
+        }
+        Stmt::FuncDef(name, params, body) => {
+            let def = FuncDef {
+                name: name.clone(),
+                params: params.clone(),
+                body: body.as_ref().clone(),
+            };
+            env.funcs.insert(name.clone(), def);
+            let p_vals = params.iter().cloned().map(Value::Symbol).collect();
+            Ok(Value::Call(name.clone(), p_vals))
+        }
+        Stmt::ArrayFuncDef(name, sub_params, params, body) => {
+            // Check if all subscripts are literal numbers/values (specialization like `t[0](x) := 1`).
+            let all_const = sub_params.iter().all(|s| s.parse::<i64>().is_ok());
+            if all_const {
+                let mut key = Vec::with_capacity(sub_params.len());
+                for s in sub_params {
+                    let n = s.parse::<i64>().unwrap();
+                    key.push(Value::int(n));
+                }
+                let def = FuncDef {
+                    name: name.clone(),
+                    params: params.clone(),
+                    body: body.as_ref().clone(),
+                };
+                env.array_func_specs.insert((name.clone(), key), def);
+            } else {
+                let def = ArrayFuncDef {
+                    name: name.clone(),
+                    sub_params: sub_params.clone(),
+                    params: params.clone(),
+                    body: body.as_ref().clone(),
+                };
+                env.array_funcs.insert(name.clone(), def);
+            }
+            let subs = sub_params.iter().cloned().map(Value::Symbol).collect();
+            Ok(Value::SubscriptedFn(name.clone(), subs))
+        }
+        Stmt::ArrayDef(name, sub_params, body) => {
+            let def = ArrayFuncDef {
+                name: name.clone(),
+                sub_params: sub_params.clone(),
+                params: Vec::new(),
+                body: body.as_ref().clone(),
+            };
+            env.array_funcs.insert(name.clone(), def);
+            Ok(Value::Done)
+        }
+        Stmt::Subscript(base, subs) => {
+            let mut sub_vals = Vec::with_capacity(subs.len());
+            for s in subs {
+                sub_vals.push(eval_stmt(env, s)?);
+            }
+            // Subscript on a list value directly: `[10, 20, 30][2]` -> `20`
+            let base_val = eval_stmt(env, base)?;
+            if let Value::List(ref items) = base_val
+                && sub_vals.len() == 1
+                && let Some(idx) = sub_vals[0].as_i64()
+            {
+                if idx >= 1 && (idx as usize) <= items.len() {
+                    return Ok(items[idx as usize - 1].clone());
+                }
+                return Err(EvalError::Runtime(format!(
+                    "subscript out of bounds: {idx}"
+                )));
+            }
+            if let Some(name) = base_val.as_symbol_name() {
+                if let Some(v) = env.arrays.get(&(name.to_string(), sub_vals.clone())) {
+                    return Ok(v.clone());
+                }
+                // Check if array function specialization or generic exists -> return Lambda or SubscriptedFn
+                if let Some(spec) = env
+                    .array_func_specs
+                    .get(&(name.to_string(), sub_vals.clone()))
+                {
+                    return Ok(Value::Lambda(
+                        spec.params.clone(),
+                        Box::new(spec.body.clone()),
+                    ));
+                }
+                if let Some(af) = env.array_funcs.get(name).cloned()
+                    && af.sub_params.len() == sub_vals.len()
+                {
+                    if af.params.is_empty() {
+                        env.push_frame();
+                        for (p, v) in af.sub_params.iter().zip(sub_vals.iter()) {
+                            env.bind_local(p, v.clone());
+                        }
+                        let res = eval_stmt(env, &af.body);
+                        env.pop_frame();
+                        return res;
+                    }
+                    // Instantiate the body with subscript bindings for `p[2]` -> `lambda([x], ...)`.
+                    env.push_frame();
+                    for (p, v) in af.sub_params.iter().zip(sub_vals.iter()) {
+                        env.bind_local(p, v.clone());
+                    }
+                    let instantiated = instantiate_array_fn_body(env, name, &af, &sub_vals);
+                    env.pop_frame();
+                    if let Ok(lam) = instantiated {
+                        return Ok(lam);
+                    }
+                }
+                return Ok(Value::SubscriptedFn(name.to_string(), sub_vals));
+            }
+            Err(EvalError::Runtime("invalid subscript base".into()))
+        }
+        Stmt::Lambda(params, body) => Ok(Value::Lambda(params.clone(), body.clone())),
+        Stmt::Unary(UnOp::Pos, inner) => eval_stmt(env, inner),
+        Stmt::Unary(UnOp::Neg, inner) => {
+            let v = eval_stmt(env, inner)?;
+            eval_neg(v)
+        }
+        Stmt::Binary(op, lhs, rhs) => {
+            let l = eval_stmt(env, lhs)?;
+            let r = eval_stmt(env, rhs)?;
+            eval_binary(env, *op, l, r)
+        }
+        Stmt::Factorial(inner, double) => {
+            let v = eval_stmt(env, inner)?;
+            eval_factorial(v, *double)
+        }
+        Stmt::Rel(op, lhs, rhs) => {
+            let l = eval_stmt(env, lhs)?;
+            let r = eval_stmt(env, rhs)?;
+            Ok(Value::Rel(*op, Box::new(l), Box::new(r)))
+        }
+        Stmt::BoolOp(op, args) => {
+            let mut vals = Vec::with_capacity(args.len());
+            for a in args {
+                vals.push(eval_stmt(env, a)?);
+            }
+            Ok(simplify_bool_expr(*op, vals))
+        }
+        Stmt::Compound(stmts) => {
+            if stmts.is_empty() {
+                return Ok(Value::Done);
+            }
+            let mut last = Value::Done;
+            for s in stmts {
+                last = eval_stmt(env, s)?;
+                env.last_compound = Some(last.clone());
+            }
+            Ok(last)
+        }
+        Stmt::Block(binds, body) => {
+            env.push_frame();
+            for (name, init) in binds {
+                let val = match init {
+                    Some(e) => match eval_stmt(env, e) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            env.pop_frame();
+                            return Err(e);
+                        }
+                    },
+                    None => Value::Symbol(name.clone()),
+                };
+                env.bind_local(name, val);
+            }
+            let mut last = Value::Bool(false);
+            for s in body {
+                match eval_stmt(env, s) {
+                    Ok(v) => {
+                        last = v;
+                        env.last_compound = Some(last.clone());
+                    }
+                    Err(EvalError::Return(v)) => {
+                        env.pop_frame();
+                        return Ok(v);
+                    }
+                    Err(e) => {
+                        env.pop_frame();
+                        return Err(e);
+                    }
+                }
+            }
+            env.pop_frame();
+            Ok(last)
+        }
+        Stmt::Return(inner) => {
+            let v = eval_stmt(env, inner)?;
+            Err(EvalError::Return(v))
+        }
+        Stmt::If(branches, else_br) => {
+            for (cond, body) in branches {
+                let cv = eval_stmt(env, cond)?;
+                match eval_predicate(env, &cv) {
+                    Some(true) => return eval_stmt(env, body),
+                    Some(false) => continue,
+                    None => {
+                        if env.is_prederror() {
+                            return Err(EvalError::Runtime(format!(
+                                "cannot determine truth value of {cv}"
+                            )));
+                        }
+                        let mut out_args = vec![cv, eval_quoted(env, body)];
+                        if let Some(eb) = else_br {
+                            out_args.push(eval_quoted(env, eb));
+                        }
+                        return Ok(Value::Call("if".to_string(), out_args));
+                    }
+                }
+            }
+            if let Some(eb) = else_br {
+                eval_stmt(env, eb)
+            } else {
+                Ok(Value::Bool(false))
+            }
+        }
+        Stmt::ForRange {
+            var,
+            start,
+            step,
+            next,
+            thru,
+            while_cond,
+            unless_cond,
+            body,
+        } => {
+            let init_val = match start {
+                Some(s) => eval_stmt(env, s)?,
+                None => Value::int(1),
+            };
+            let step_val = match step {
+                Some(s) => eval_stmt(env, s)?,
+                None => Value::int(1),
+            };
+            let thru_val = match thru {
+                Some(t) => Some(eval_stmt(env, t)?),
+                None => None,
+            };
+            let mut cur = init_val;
+            let saved = var.as_ref().and_then(|v| env.get_var(v));
+            let mut iters = 0usize;
+            loop {
+                if crate::cancel::is_cancelled() {
+                    return Err(EvalError::Cancelled);
+                }
+                iters += 1;
+                if iters > MAX_LOOP_ITERS {
+                    return Err(EvalError::Runtime("loop iteration limit exceeded".into()));
+                }
+                if let Some(vname) = var {
+                    env.bind_local(vname, cur.clone());
+                }
+                if let (Some(c), Some(t)) =
+                    (cur.as_f64(), thru_val.as_ref().and_then(Value::as_f64))
+                    && let Some(st) = step_val.as_f64()
+                    && ((st >= 0.0 && c > t + 1e-12) || (st < 0.0 && c < t - 1e-12))
+                {
+                    break;
+                }
+                if let Some(wc) = while_cond {
+                    let wv = eval_stmt(env, wc)?;
+                    if eval_predicate(env, &wv) != Some(true) {
+                        break;
+                    }
+                }
+                if let Some(uc) = unless_cond {
+                    let uv = eval_stmt(env, uc)?;
+                    if eval_predicate(env, &uv) == Some(true) {
+                        break;
+                    }
+                }
+                match eval_stmt(env, body) {
+                    Ok(_) => {}
+                    Err(EvalError::Return(v)) => {
+                        restore_var(env, var, saved);
+                        return Ok(v);
+                    }
+                    Err(e) => {
+                        restore_var(env, var, saved);
+                        return Err(e);
+                    }
+                }
+                if let Some(nx) = next {
+                    cur = eval_stmt(env, nx)?;
+                } else {
+                    cur = eval_binary(env, BinOp::Add, cur, step_val.clone())?;
+                }
+            }
+            restore_var(env, var, saved);
+            Ok(Value::Done)
+        }
+        Stmt::ForIn {
+            var,
+            collection,
+            while_cond,
+            unless_cond,
+            body,
+        } => {
+            let coll = eval_stmt(env, collection)?;
+            let items = match coll {
+                Value::List(v) => v,
+                Value::Set(s) => s.into_iter().collect(),
+                _ => {
+                    return Err(EvalError::Runtime("for..in requires a list or set".into()));
+                }
+            };
+            let saved = env.get_var(var);
+            for item in items {
+                if crate::cancel::is_cancelled() {
+                    return Err(EvalError::Cancelled);
+                }
+                env.bind_local(var, item);
+                if let Some(wc) = while_cond {
+                    let wv = eval_stmt(env, wc)?;
+                    if eval_predicate(env, &wv) != Some(true) {
+                        break;
+                    }
+                }
+                if let Some(uc) = unless_cond {
+                    let uv = eval_stmt(env, uc)?;
+                    if eval_predicate(env, &uv) == Some(true) {
+                        break;
+                    }
+                }
+                match eval_stmt(env, body) {
+                    Ok(_) => {}
+                    Err(EvalError::Return(v)) => {
+                        if let Some(prev) = saved {
+                            env.bind_local(var, prev);
+                        }
+                        return Ok(v);
+                    }
+                    Err(e) => {
+                        if let Some(prev) = saved {
+                            env.bind_local(var, prev);
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            if let Some(prev) = saved {
+                env.bind_local(var, prev);
+            }
+            Ok(Value::Done)
+        }
+        Stmt::EvMod(expr_stmt, mods) => builtins::eval_ev(env, expr_stmt, mods),
+        Stmt::Call(callee, raw_args) => {
+            // Special forms that control argument evaluation!
+            if let Stmt::Var(name) = callee.as_ref() {
+                if let Some(res) = builtins::try_eval_special_form(env, name, raw_args)? {
+                    return Ok(res);
+                }
+                if let Some(fn_def) = env.funcs.get(name).cloned()
+                    && func_arity_matches(&fn_def.params, raw_args.len())
+                {
+                    let mut args = Vec::with_capacity(raw_args.len());
+                    for a in raw_args {
+                        args.push(eval_stmt(env, a)?);
+                    }
+                    return call_func_def(env, &fn_def, &args);
+                }
+                let mut args = Vec::with_capacity(raw_args.len());
+                for a in raw_args {
+                    args.push(eval_stmt(env, a)?);
+                }
+                // Check if `name` is bound to a lambda / callable variable in dynamic scope!
+                if let Some(bound) = env.get_var(name)
+                    && matches!(
+                        bound,
+                        Value::Lambda(_, _) | Value::SubscriptedFn(_, _) | Value::Symbol(_)
+                    )
+                    && bound.as_symbol_name() != Some(name.as_str())
+                {
+                    return apply_value(env, &bound, &args);
+                }
+                return builtins::call_builtin(env, name, args);
+            }
+
+            // Subscripted function call `f[2](x)` or `t[n](x)`
+            if let Stmt::Subscript(base, subs) = callee.as_ref() {
+                let name = match base.as_ref() {
+                    Stmt::Var(n) => n.clone(),
+                    _ => return Err(EvalError::Runtime("invalid call target".into())),
+                };
+                let mut sub_vals = Vec::with_capacity(subs.len());
+                for s in subs {
+                    sub_vals.push(eval_stmt(env, s)?);
+                }
+                let mut args = Vec::with_capacity(raw_args.len());
+                for a in raw_args {
+                    args.push(eval_stmt(env, a)?);
+                }
+                return call_subscripted_fn(env, &name, &sub_vals, &args);
+            }
+
+            let cval = eval_stmt(env, callee)?;
+            let mut args = Vec::with_capacity(raw_args.len());
+            for a in raw_args {
+                args.push(eval_stmt(env, a)?);
+            }
+            apply_value(env, &cval, &args)
+        }
+    }
+}
+
+fn restore_var(env: &mut Env, var: &Option<String>, saved: Option<Value>) {
+    if let Some(v) = var
+        && let Some(prev) = saved
+    {
+        env.bind_local(v, prev);
+    }
+}
+
+fn instantiate_array_fn_body(
+    env: &mut Env,
+    _name: &str,
+    af: &ArrayFuncDef,
+    _sub_vals: &[Value],
+) -> EvalResult {
+    // Evaluate body with dummy symbol args for params so `p[2]` evaluates `ratsimp(...)`.
+    let dummy_vals: Vec<Value> = af.params.iter().cloned().map(Value::Symbol).collect();
+    for (p, dv) in af.params.iter().zip(dummy_vals.iter()) {
+        env.bind_local(p, dv.clone());
+    }
+    let val = eval_stmt(env, &af.body)?;
+    Ok(Value::Lambda(
+        af.params.clone(),
+        Box::new(value_to_stmt(&val)),
+    ))
+}
+
+fn expr_to_stmt(e: &Expr) -> Stmt {
+    match e {
+        Expr::Var(s) => Stmt::Var(s.clone()),
+        Expr::Const(_) | Expr::Pi | Expr::E | Expr::I => Stmt::Number(e.clone()),
+        Expr::Neg(a) => Stmt::Unary(UnOp::Neg, Box::new(expr_to_stmt(a))),
+        Expr::Add(a, b) => Stmt::Binary(
+            BinOp::Add,
+            Box::new(expr_to_stmt(a)),
+            Box::new(expr_to_stmt(b)),
+        ),
+        Expr::Sub(a, b) => Stmt::Binary(
+            BinOp::Sub,
+            Box::new(expr_to_stmt(a)),
+            Box::new(expr_to_stmt(b)),
+        ),
+        Expr::Mul(a, b) => Stmt::Binary(
+            BinOp::Mul,
+            Box::new(expr_to_stmt(a)),
+            Box::new(expr_to_stmt(b)),
+        ),
+        Expr::Div(a, b) => Stmt::Binary(
+            BinOp::Div,
+            Box::new(expr_to_stmt(a)),
+            Box::new(expr_to_stmt(b)),
+        ),
+        Expr::Pow(a, b) => Stmt::Binary(
+            BinOp::Pow,
+            Box::new(expr_to_stmt(a)),
+            Box::new(expr_to_stmt(b)),
+        ),
+        Expr::Sin(a) => Stmt::Call(Box::new(Stmt::Var("sin".into())), vec![expr_to_stmt(a)]),
+        Expr::Cos(a) => Stmt::Call(Box::new(Stmt::Var("cos".into())), vec![expr_to_stmt(a)]),
+        Expr::Tan(a) => Stmt::Call(Box::new(Stmt::Var("tan".into())), vec![expr_to_stmt(a)]),
+        Expr::Exp(a) => Stmt::Call(Box::new(Stmt::Var("exp".into())), vec![expr_to_stmt(a)]),
+        Expr::Ln(a) => Stmt::Call(Box::new(Stmt::Var("ln".into())), vec![expr_to_stmt(a)]),
+        Expr::Sqrt(a) => Stmt::Call(Box::new(Stmt::Var("sqrt".into())), vec![expr_to_stmt(a)]),
+        other => Stmt::Number(other.clone()),
+    }
+}
+
+fn value_to_stmt(v: &Value) -> Stmt {
+    match v {
+        Value::Expr(e) => expr_to_stmt(e),
+        Value::Bool(b) => Stmt::Bool(*b),
+        Value::Str(s) => Stmt::Str(s.clone()),
+        Value::Symbol(s) => Stmt::Var(s.clone()),
+        Value::List(items) => Stmt::List(items.iter().map(value_to_stmt).collect()),
+        Value::Set(items) => Stmt::Set(items.iter().map(value_to_stmt).collect()),
+        Value::Call(name, args) => Stmt::Call(
+            Box::new(Stmt::Var(name.clone())),
+            args.iter().map(value_to_stmt).collect(),
+        ),
+        Value::Rel(op, l, r) => {
+            Stmt::Rel(*op, Box::new(value_to_stmt(l)), Box::new(value_to_stmt(r)))
+        }
+        Value::BoolExpr(op, args) => Stmt::BoolOp(*op, args.iter().map(value_to_stmt).collect()),
+        Value::Quoted(s) => s.as_ref().clone(),
+        _ => Stmt::Var(v.to_maxima_string()),
+    }
+}
+
+pub fn func_arity_matches(params: &[String], arg_count: usize) -> bool {
+    if let Some(last) = params.last()
+        && last.starts_with('[')
+        && last.ends_with(']')
+    {
+        return arg_count >= params.len() - 1;
+    }
+    params.len() == arg_count
+}
+
+pub fn call_func_def(env: &mut Env, def: &FuncDef, args: &[Value]) -> EvalResult {
+    if crate::cancel::is_cancelled() {
+        return Err(EvalError::Cancelled);
+    }
+    if env.depth >= Env::MAX_DEPTH || env.stack.len() >= 64 {
+        return Err(EvalError::RecursionLimit);
+    }
+    env.push_frame();
+    if let Some(last) = def.params.last()
+        && last.starts_with('[')
+        && last.ends_with(']')
+    {
+        let fixed = def.params.len() - 1;
+        for (p, a) in def.params[..fixed].iter().zip(args.iter()) {
+            env.bind_local(p, a.clone());
+        }
+        let rest_name = &last[1..last.len() - 1];
+        let rest_vals = if args.len() >= fixed {
+            args[fixed..].to_vec()
+        } else {
+            vec![]
+        };
+        env.bind_local(rest_name, Value::List(rest_vals));
+    } else {
+        for (p, a) in def.params.iter().zip(args.iter()) {
+            env.bind_local(p, a.clone());
+        }
+    }
+    let res = eval_stmt(env, &def.body);
+    env.pop_frame();
+    match res {
+        Err(EvalError::Return(v)) => Ok(v),
+        other => other,
+    }
+}
+
+fn call_subscripted_fn(
+    env: &mut Env,
+    name: &str,
+    sub_vals: &[Value],
+    args: &[Value],
+) -> EvalResult {
+    if let Some(spec) = env
+        .array_func_specs
+        .get(&(name.to_string(), sub_vals.to_vec()))
+        .cloned()
+        && spec.params.len() == args.len()
+    {
+        return call_func_def(env, &spec, args);
+    }
+    if let Some(af) = env.array_funcs.get(name).cloned()
+        && af.sub_params.len() == sub_vals.len()
+        && af.params.len() == args.len()
+    {
+        env.push_frame();
+        for (p, v) in af.sub_params.iter().zip(sub_vals.iter()) {
+            env.bind_local(p, v.clone());
+        }
+        // First instantiate the body with formal parameter symbols (Maxima memoizing semantics:
+        // `p[2](y+1)` computes `p[2] = lambda([x], ...)` then applies it to `y+1`).
+        let instantiated = instantiate_array_fn_body(env, name, &af, sub_vals);
+        env.pop_frame();
+        if let Ok(lam) = instantiated {
+            return apply_value(env, &lam, args);
+        }
+        env.push_frame();
+        for (p, v) in af.sub_params.iter().zip(sub_vals.iter()) {
+            env.bind_local(p, v.clone());
+        }
+        for (p, v) in af.params.iter().zip(args.iter()) {
+            env.bind_local(p, v.clone());
+        }
+        let res = eval_stmt(env, &af.body);
+        env.pop_frame();
+        return match res {
+            Err(EvalError::Return(v)) => Ok(v),
+            other => other,
+        };
+    }
+    Ok(Value::Call(
+        format!(
+            "{name}[{}]",
+            sub_vals
+                .iter()
+                .map(Value::to_maxima_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        args.to_vec(),
+    ))
+}
+
+/// Apply any callable `Value` (lambda, symbol, function name, operator string) to `args`.
+pub fn apply_value(env: &mut Env, callee: &Value, args: &[Value]) -> EvalResult {
+    match callee {
+        Value::Lambda(params, body) => {
+            if params.len() != args.len() {
+                return Err(EvalError::Runtime(format!(
+                    "lambda expected {} args, got {}",
+                    params.len(),
+                    args.len()
+                )));
+            }
+            env.push_frame();
+            for (p, a) in params.iter().zip(args.iter()) {
+                env.bind_local(p, a.clone());
+            }
+            let res = eval_stmt(env, body);
+            env.pop_frame();
+            match res {
+                Err(EvalError::Return(v)) => Ok(v),
+                other => other,
+            }
+        }
+        Value::SubscriptedFn(name, subs) => call_subscripted_fn(env, name, subs, args),
+        Value::Symbol(name) | Value::Str(name) => {
+            // Operator strings used in `every("=", a, b)`, `map("+", ...)`, etc.
+            match name.as_str() {
+                "+" if args.len() == 2 => {
+                    eval_binary(env, BinOp::Add, args[0].clone(), args[1].clone())
+                }
+                "-" if args.len() == 1 => eval_neg(args[0].clone()),
+                "-" if args.len() == 2 => {
+                    eval_binary(env, BinOp::Sub, args[0].clone(), args[1].clone())
+                }
+                "*" if args.len() == 2 => {
+                    eval_binary(env, BinOp::Mul, args[0].clone(), args[1].clone())
+                }
+                "/" if args.len() == 2 => {
+                    eval_binary(env, BinOp::Div, args[0].clone(), args[1].clone())
+                }
+                "^" if args.len() == 2 => {
+                    eval_binary(env, BinOp::Pow, args[0].clone(), args[1].clone())
+                }
+                "=" if args.len() == 2 => Ok(Value::Rel(
+                    RelOp::Eq,
+                    Box::new(args[0].clone()),
+                    Box::new(args[1].clone()),
+                )),
+                "#" if args.len() == 2 => Ok(Value::Rel(
+                    RelOp::Ne,
+                    Box::new(args[0].clone()),
+                    Box::new(args[1].clone()),
+                )),
+                "<" if args.len() == 2 => Ok(Value::Rel(
+                    RelOp::Lt,
+                    Box::new(args[0].clone()),
+                    Box::new(args[1].clone()),
+                )),
+                "<=" if args.len() == 2 => Ok(Value::Rel(
+                    RelOp::Le,
+                    Box::new(args[0].clone()),
+                    Box::new(args[1].clone()),
+                )),
+                ">" if args.len() == 2 => Ok(Value::Rel(
+                    RelOp::Gt,
+                    Box::new(args[0].clone()),
+                    Box::new(args[1].clone()),
+                )),
+                ">=" if args.len() == 2 => Ok(Value::Rel(
+                    RelOp::Ge,
+                    Box::new(args[0].clone()),
+                    Box::new(args[1].clone()),
+                )),
+                "and" => Ok(simplify_bool_expr(BoolOp::And, args.to_vec())),
+                "or" => Ok(simplify_bool_expr(BoolOp::Or, args.to_vec())),
+                "not" => Ok(simplify_bool_expr(BoolOp::Not, args.to_vec())),
+                other => {
+                    if let Some(def) = env.funcs.get(other).cloned()
+                        && func_arity_matches(&def.params, args.len())
+                    {
+                        return call_func_def(env, &def, args);
+                    }
+                    builtins::call_builtin(env, other, args.to_vec())
+                }
+            }
+        }
+        Value::Expr(Expr::Var(name)) => apply_value(env, &Value::Symbol(name.clone()), args),
+        _ => Err(EvalError::Runtime(format!("cannot apply {callee}"))),
+    }
+}
+
+/// Evaluate a quoted expression `'expr` — suppresses variable/call evaluation,
+/// while applying Maxima's simplification for booleans (`and`, `or`, `not`).
+#[allow(clippy::only_used_in_recursion)]
+pub fn eval_quoted(env: &Env, stmt: &Stmt) -> Value {
+    match stmt {
+        Stmt::Number(e) => Value::Expr(e.clone()),
+        Stmt::Str(s) => Value::Str(s.clone()),
+        Stmt::Bool(b) => Value::Bool(*b),
+        Stmt::Var(s) => match s.as_str() {
+            "%pi" => Value::Expr(Expr::pi()),
+            "%e" => Value::Expr(Expr::e()),
+            #[cfg(feature = "complex")]
+            "%i" => Value::Expr(Expr::i()),
+            _ => Value::Symbol(s.clone()),
+        },
+        Stmt::List(items) => Value::List(items.iter().map(|i| eval_quoted(env, i)).collect()),
+        Stmt::Set(items) => Value::Set(items.iter().map(|i| eval_quoted(env, i)).collect()),
+        Stmt::Quote(inner) => {
+            let inner_v = eval_quoted(env, inner);
+            Value::Quoted(Box::new(value_to_stmt(&inner_v)))
+        }
+        Stmt::BoolOp(op, args) => {
+            let vals = args.iter().map(|a| eval_quoted(env, a)).collect();
+            simplify_bool_expr(*op, vals)
+        }
+        Stmt::Rel(op, l, r) => Value::Rel(
+            *op,
+            Box::new(eval_quoted(env, l)),
+            Box::new(eval_quoted(env, r)),
+        ),
+        Stmt::Unary(UnOp::Neg, a) => {
+            let v = eval_quoted(env, a);
+            eval_neg(v).unwrap_or_else(|_| Value::Quoted(Box::new(stmt.clone())))
+        }
+        Stmt::Binary(op, l, r) => {
+            let lv = eval_quoted(env, l);
+            let rv = eval_quoted(env, r);
+            if let (Some(le), Some(re)) = (lv.as_expr(), rv.as_expr()) {
+                let expr = match op {
+                    BinOp::Add => Expr::add(le, re),
+                    BinOp::Sub => Expr::sub(le, re),
+                    BinOp::Mul => Expr::mul(le, re),
+                    BinOp::Div => Expr::div(le, re),
+                    BinOp::Pow => Expr::pow(le, re),
+                    _ => return Value::Quoted(Box::new(stmt.clone())),
+                };
+                return Value::Expr(expr);
+            }
+            Value::Quoted(Box::new(stmt.clone()))
+        }
+        Stmt::Call(callee, args) => {
+            if let Stmt::Var(name) = callee.as_ref() {
+                // Support quoted `"and"()`, `"or"()`, `"not"()` from `rtest_boolean.mac`!
+                match name.as_str() {
+                    "and" => {
+                        let vals = args.iter().map(|a| eval_quoted(env, a)).collect();
+                        return simplify_bool_expr(BoolOp::And, vals);
+                    }
+                    "or" => {
+                        let vals = args.iter().map(|a| eval_quoted(env, a)).collect();
+                        return simplify_bool_expr(BoolOp::Or, vals);
+                    }
+                    "not" => {
+                        let vals = args.iter().map(|a| eval_quoted(env, a)).collect();
+                        return simplify_bool_expr(BoolOp::Not, vals);
+                    }
+                    "set" => {
+                        let set: BTreeSet<Value> =
+                            args.iter().map(|a| eval_quoted(env, a)).collect();
+                        return Value::Set(set);
+                    }
+                    "is" | "maybe" if args.len() == 1 => {
+                        let inner = eval_quoted(env, &args[0]);
+                        return match inner {
+                            Value::Bool(b) => Value::Bool(b),
+                            other => Value::Call(name.clone(), vec![other]),
+                        };
+                    }
+                    _ => {}
+                }
+                let qargs = args.iter().map(|a| eval_quoted(env, a)).collect();
+                return Value::Call(name.clone(), qargs);
+            }
+            Value::Quoted(Box::new(stmt.clone()))
+        }
+        _ => Value::Quoted(Box::new(stmt.clone())),
+    }
+}
+
+/// Simplification of boolean expressions matching `rtest_boolean.mac` and `simp.lisp`:
+/// - `and()` -> `true`, `or()` -> `false`
+/// - Flatten nested `and`/`or` preserving order
+/// - Identity/annihilator (`true`/`false`)
+/// - Double negation `not not a -> a`
+/// - De Morgan's laws `not(a and b) -> (not a) or (not b)`, `not(a or b) -> (not a) and (not b)`
+pub fn simplify_bool_expr(op: BoolOp, args: Vec<Value>) -> Value {
+    match op {
+        BoolOp::Not => {
+            let Some(arg) = args.into_iter().next() else {
+                return Value::BoolExpr(BoolOp::Not, vec![]);
+            };
+            match arg {
+                Value::Bool(b) => Value::Bool(!b),
+                Value::BoolExpr(BoolOp::Not, mut inner) if inner.len() == 1 => inner.pop().unwrap(),
+                Value::BoolExpr(BoolOp::And, items) => {
+                    let negated = items
+                        .into_iter()
+                        .map(|it| simplify_bool_expr(BoolOp::Not, vec![it]))
+                        .collect();
+                    simplify_bool_expr(BoolOp::Or, negated)
+                }
+                Value::BoolExpr(BoolOp::Or, items) => {
+                    let negated = items
+                        .into_iter()
+                        .map(|it| simplify_bool_expr(BoolOp::Not, vec![it]))
+                        .collect();
+                    simplify_bool_expr(BoolOp::And, negated)
+                }
+                Value::Rel(RelOp::Gt, l, r) => Value::Rel(RelOp::Le, l, r),
+                Value::Rel(RelOp::Ge, l, r) => Value::Rel(RelOp::Lt, l, r),
+                Value::Rel(RelOp::Lt, l, r) => Value::Rel(RelOp::Ge, l, r),
+                Value::Rel(RelOp::Le, l, r) => Value::Rel(RelOp::Gt, l, r),
+                Value::Rel(RelOp::Equal, l, r) => Value::Rel(RelOp::NotEq, l, r),
+                Value::Rel(RelOp::NotEq, l, r) => Value::Rel(RelOp::Equal, l, r),
+                other => Value::BoolExpr(BoolOp::Not, vec![other]),
+            }
+        }
+        BoolOp::And => {
+            let mut flat = Vec::new();
+            for a in args {
+                match a {
+                    Value::Bool(false) => return Value::Bool(false),
+                    Value::Bool(true) => continue,
+                    Value::BoolExpr(BoolOp::And, nested) => flat.extend(nested),
+                    other => flat.push(other),
+                }
+            }
+            if flat.is_empty() {
+                Value::Bool(true)
+            } else if flat.len() == 1 {
+                flat.pop().unwrap()
+            } else {
+                Value::BoolExpr(BoolOp::And, flat)
+            }
+        }
+        BoolOp::Or => {
+            let mut flat = Vec::new();
+            for a in args {
+                match a {
+                    Value::Bool(true) => return Value::Bool(true),
+                    Value::Bool(false) => continue,
+                    Value::BoolExpr(BoolOp::Or, nested) => flat.extend(nested),
+                    other => flat.push(other),
+                }
+            }
+            if flat.is_empty() {
+                Value::Bool(false)
+            } else if flat.len() == 1 {
+                flat.pop().unwrap()
+            } else {
+                Value::BoolExpr(BoolOp::Or, flat)
+            }
+        }
+    }
+}
+
+/// Evaluate a boolean/relational predicate to `Some(true)`, `Some(false)`, or `None` (`unknown`).
+pub fn eval_predicate(env: &Env, v: &Value) -> Option<bool> {
+    match v {
+        Value::Bool(b) => Some(*b),
+        Value::Symbol(s) if s == "true" => Some(true),
+        Value::Symbol(s) if s == "false" => Some(false),
+        Value::BoolExpr(BoolOp::Not, args) if args.len() == 1 => {
+            eval_predicate(env, &args[0]).map(|b| !b)
+        }
+        Value::BoolExpr(BoolOp::And, args) => {
+            let mut unknown = false;
+            for a in args {
+                match eval_predicate(env, a) {
+                    Some(false) => return Some(false),
+                    None => unknown = true,
+                    Some(true) => {}
+                }
+            }
+            if unknown { None } else { Some(true) }
+        }
+        Value::BoolExpr(BoolOp::Or, args) => {
+            let mut unknown = false;
+            for a in args {
+                match eval_predicate(env, a) {
+                    Some(true) => return Some(true),
+                    None => unknown = true,
+                    Some(false) => {}
+                }
+            }
+            if unknown { None } else { Some(false) }
+        }
+        Value::Rel(op, l, r) => eval_rel(env, *op, l, r),
+        Value::Eq(l, r) => Some(l == r),
+        _ => None,
+    }
+}
+
+pub fn eval_rel(env: &Env, op: RelOp, l: &Value, r: &Value) -> Option<bool> {
+    match op {
+        RelOp::Eq => Some(l == r),
+        RelOp::Ne => Some(l != r),
+        RelOp::Equal | RelOp::NotEq => {
+            let eq = if l == r {
+                Some(true)
+            } else if let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) {
+                let diff = Expr::sub(env.resolve_expr(&le), env.resolve_expr(&re));
+                if let Ok(simp) = crate::poly::ratsimp(&diff) {
+                    if simp.is_zero() {
+                        Some(true)
+                    } else {
+                        simp.eval(&std::collections::HashMap::new())
+                            .map(|val| val.abs() < 1e-12)
+                    }
+                } else {
+                    None
+                }
+            } else {
+                Some(false)
+            };
+            eq.map(|b| if op == RelOp::Equal { b } else { !b })
+        }
+        RelOp::Lt | RelOp::Le | RelOp::Gt | RelOp::Ge => {
+            if let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) {
+                let lr = env.resolve_expr(&le);
+                let rr = env.resolve_expr(&re);
+                if let (Some(a), Some(b)) = (
+                    lr.eval(&std::collections::HashMap::new()),
+                    rr.eval(&std::collections::HashMap::new()),
+                ) && a.is_finite()
+                    && b.is_finite()
+                {
+                    return Some(match op {
+                        RelOp::Lt => a < b,
+                        RelOp::Le => a <= b,
+                        RelOp::Gt => a > b,
+                        RelOp::Ge => a >= b,
+                        _ => unreachable!(),
+                    });
+                }
+                // Try assumptions DB sign check on `lr - rr`
+                let diff = Expr::sub(lr, rr);
+                let sign = crate::assume::csign(&diff, Some(&env.assumptions));
+                return match (op, sign) {
+                    (RelOp::Lt, crate::assume::Sign::Neg) => Some(true),
+                    (
+                        RelOp::Lt,
+                        crate::assume::Sign::Pos
+                        | crate::assume::Sign::Zero
+                        | crate::assume::Sign::NonNeg,
+                    ) => Some(false),
+                    (
+                        RelOp::Le,
+                        crate::assume::Sign::Neg
+                        | crate::assume::Sign::Zero
+                        | crate::assume::Sign::NonPos,
+                    ) => Some(true),
+                    (RelOp::Le, crate::assume::Sign::Pos) => Some(false),
+                    (RelOp::Gt, crate::assume::Sign::Pos) => Some(true),
+                    (
+                        RelOp::Gt,
+                        crate::assume::Sign::Neg
+                        | crate::assume::Sign::Zero
+                        | crate::assume::Sign::NonPos,
+                    ) => Some(false),
+                    (
+                        RelOp::Ge,
+                        crate::assume::Sign::Pos
+                        | crate::assume::Sign::Zero
+                        | crate::assume::Sign::NonNeg,
+                    ) => Some(true),
+                    (RelOp::Ge, crate::assume::Sign::Neg) => Some(false),
+                    _ => None,
+                };
+            }
+            None
+        }
+    }
+}
+
+pub fn eval_neg(v: Value) -> EvalResult {
+    match v {
+        Value::Expr(Expr::Const(r)) => Ok(Value::Expr(Expr::Const(-r))),
+        Value::Expr(e) => Ok(Value::Expr(Expr::neg(e))),
+        Value::List(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for it in items {
+                out.push(eval_neg(it)?);
+            }
+            Ok(Value::List(out))
+        }
+        Value::Symbol(s) => Ok(Value::Expr(Expr::neg(Expr::var(&s)))),
+        other => Err(EvalError::Runtime(format!("cannot negate {other}"))),
+    }
+}
+
+pub fn eval_binary(env: &Env, op: BinOp, l: Value, r: Value) -> EvalResult {
+    // List arithmetic when `listarith` is true
+    if env.listarith {
+        match (&l, &r) {
+            (Value::List(ls), Value::List(rs)) if ls.len() == rs.len() => {
+                let mut out = Vec::with_capacity(ls.len());
+                for (a, b) in ls.iter().zip(rs.iter()) {
+                    out.push(eval_binary(env, op, a.clone(), b.clone())?);
+                }
+                return Ok(Value::List(out));
+            }
+            (Value::List(ls), scalar) if !matches!(scalar, Value::List(_)) => {
+                let mut out = Vec::with_capacity(ls.len());
+                for a in ls {
+                    out.push(eval_binary(env, op, a.clone(), scalar.clone())?);
+                }
+                return Ok(Value::List(out));
+            }
+            (scalar, Value::List(rs)) if !matches!(scalar, Value::List(_)) => {
+                let mut out = Vec::with_capacity(rs.len());
+                for b in rs {
+                    out.push(eval_binary(env, op, scalar.clone(), b.clone())?);
+                }
+                return Ok(Value::List(out));
+            }
+            _ => {}
+        }
+    }
+
+    // Equation arithmetic: `a = b` with scalar/expr
+    if matches!(op, BinOp::Pow)
+        && let Value::Set(_) = r
+    {
+        return Ok(Value::Call("^".to_string(), vec![l, r]));
+    }
+
+    if matches!(op, BinOp::Dot) {
+        return Ok(Value::Call(".".to_string(), vec![l, r]));
+    }
+    if matches!(op, BinOp::NCExpt) {
+        return Ok(Value::Call("^^".to_string(), vec![l, r]));
+    }
+
+    let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) else {
+        return Err(EvalError::Runtime(format!(
+            "invalid binary operands: {l}, {r}"
+        )));
+    };
+
+    // Exact rational folding for constants
+    if let (Expr::Const(a), Expr::Const(b)) = (&le, &re) {
+        let folded = match op {
+            BinOp::Add => Some(a + b),
+            BinOp::Sub => Some(a - b),
+            BinOp::Mul => Some(a * b),
+            BinOp::Div if !b.is_zero() => Some(a / b),
+            BinOp::Pow if Rat::is_integer(b) => b.numer().to_i32().and_then(|exp| {
+                if exp <= 0 && a.is_zero() {
+                    None
+                } else if exp.unsigned_abs() <= 256 {
+                    Some(pow_rat(a, exp))
+                } else {
+                    None
+                }
+            }),
+            _ => None,
+        };
+        if let Some(res) = folded {
+            return Ok(Value::Expr(Expr::Const(res)));
+        }
+    }
+
+    let expr = match op {
+        BinOp::Add => Expr::add(le, re),
+        BinOp::Sub => Expr::sub(le, re),
+        BinOp::Mul => Expr::mul(le, re),
+        BinOp::Div => Expr::div(le, re),
+        BinOp::Pow => Expr::pow(le, re),
+        BinOp::Dot => {
+            return Ok(Value::Call(".".to_string(), vec![l, r]));
+        }
+        BinOp::NCExpt => {
+            return Ok(Value::Call("^^".to_string(), vec![l, r]));
+        }
+    };
+    Ok(Value::Expr(expr))
+}
+
+fn pow_rat(base: &BigRational, exp: i32) -> BigRational {
+    if exp == 0 {
+        return BigRational::one();
+    }
+    let pos = exp.unsigned_abs();
+    let mut acc = BigRational::one();
+    let mut cur = base.clone();
+    let mut p = pos;
+    while p > 0 {
+        if p & 1 == 1 {
+            acc *= &cur;
+        }
+        p >>= 1;
+        if p > 0 {
+            cur = &cur * &cur;
+        }
+    }
+    if exp < 0 { acc.recip() } else { acc }
+}
+
+fn eval_factorial(v: Value, double: bool) -> EvalResult {
+    let Some(e) = v.as_expr() else {
+        return Err(EvalError::Runtime("factorial requires expression".into()));
+    };
+    if let Expr::Const(ref r) = e
+        && Rat::is_integer(r)
+        && let Some(n) = r.numer().to_u32()
+        && n <= 200
+    {
+        let mut acc = BigInt::one();
+        let step = if double { 2 } else { 1 };
+        let mut k = n;
+        while k > 1 {
+            acc *= BigInt::from(k);
+            k = k.saturating_sub(step);
+        }
+        return Ok(Value::Expr(Expr::Const(BigRational::from_integer(acc))));
+    }
+    if double {
+        let half = Expr::div(e.clone(), Expr::int(2));
+        Ok(Value::Expr(Expr::special_fn(
+            crate::specfn::SpecialFnKind::Genfact,
+            vec![e, half, Expr::int(2)],
+        )))
+    } else {
+        Ok(Value::Expr(Expr::factorial(e)))
+    }
+}

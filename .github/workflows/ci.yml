@@ -94,6 +94,8 @@ jobs:
           - specfn
           - transform
           - assume
+          - pattern
+          - eval
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust toolchain
