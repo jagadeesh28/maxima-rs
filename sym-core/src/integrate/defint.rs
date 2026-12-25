@@ -255,6 +255,9 @@ fn defint_impl(
     if has_interior_pole(expr, var, a, b) {
         return DefiniteResult::Divergent;
     }
+    if let Some(contour_res) = super::contour::try_contour_defint(expr, var, a, b) {
+        return contour_res;
+    }
     #[cfg(feature = "assume")]
     let mut f = super::integrate_with_assumptions(expr, var, assumptions);
     #[cfg(not(feature = "assume"))]
@@ -329,5 +332,13 @@ fn defint_impl(
     {
         return DefiniteResult::Divergent;
     }
-    DefiniteResult::Value(fold_const(Expr::sub(ub, lb)))
+    let mut diff = fold_const(Expr::sub(ub, lb));
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b)) {
+        let jumps = super::contour::count_tan_half_jumps(&f, var, af.min(bf), af.max(bf));
+        if jumps > 0 {
+            let sign = if af <= bf { jumps } else { -jumps };
+            diff = fold_const(Expr::add(diff, Expr::mul(Expr::int(sign), Expr::Pi)));
+        }
+    }
+    DefiniteResult::Value(diff)
 }

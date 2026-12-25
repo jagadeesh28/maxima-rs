@@ -19,9 +19,18 @@ use crate::rational::Rat;
 use num_rational::BigRational;
 use num_traits::{One, Zero};
 
-/// Try to integrate a transcendental derivative-divides pattern.
+/// Try to integrate a transcendental derivative-divides or Risch DE tower pattern.
 pub(crate) fn try_risch(expr: &Expr, var: &str) -> Option<Expr> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     if let Some(r) = try_exp_times_derivative(expr, var) {
+        return Some(r);
+    }
+    if let Some(r) = try_exp_risch_de(expr, var) {
+        return Some(r);
+    }
+    if let Some(r) = try_log_tower(expr, var) {
         return Some(r);
     }
     if let Some(r) = try_power_times_derivative(expr, var) {
@@ -34,6 +43,72 @@ pub(crate) fn try_risch(expr: &Expr, var: &str) -> Option<Expr> {
         return Some(r);
     }
     None
+}
+
+/// Exponential Risch tower: `∫ p(x) * exp(g(x)) dx = y(x) * exp(g(x))`
+/// where `y(x)` solves the Risch differential equation `y' + g'(x) * y = p(x)`.
+fn try_exp_risch_de(expr: &Expr, var: &str) -> Option<Expr> {
+    let Expr::Mul(a, b) = expr else {
+        return None;
+    };
+    for (node, rest) in [(a, b), (b, a)] {
+        let arg = match node.as_ref() {
+            Expr::Exp(g) => g.as_ref(),
+            Expr::Pow(base, g) if matches!(base.as_ref(), Expr::E) => g.as_ref(),
+            _ => continue,
+        };
+        let gp = differentiate(arg, var);
+        if let Some(y) = super::risch_de::solve_risch_de(&gp, rest.as_ref(), var) {
+            return Some(Expr::mul(y, Expr::exp(arg.clone())));
+        }
+    }
+    None
+}
+
+/// Logarithmic Risch tower: `∫ p(x) * ln(g(x)) dx = P(x) * ln(g(x)) - ∫ P(x) * g'(x)/g(x) dx`
+/// when `P(x) = ∫ p(x) dx` is elementary and the remainder integrates without noun forms.
+fn try_log_tower(expr: &Expr, var: &str) -> Option<Expr> {
+    let (p_expr, g_expr) = match expr {
+        Expr::Ln(g) => (Expr::int(1), g.as_ref().clone()),
+        Expr::Mul(a, b) => {
+            if let Expr::Ln(g) = a.as_ref() {
+                (b.as_ref().clone(), g.as_ref().clone())
+            } else if let Expr::Ln(g) = b.as_ref() {
+                (a.as_ref().clone(), g.as_ref().clone())
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    // Avoid infinite recursion if p_expr itself contains ln
+    if contains_ln(&p_expr) {
+        return None;
+    }
+    let big_p = super::integrate(&p_expr, var);
+    if super::contains_integral(&big_p) {
+        return None;
+    }
+    let gp = differentiate(&g_expr, var);
+    let rem_integrand = Expr::div(Expr::mul(big_p.clone(), gp), g_expr.clone());
+    // Simplify rational remainder so hermite/lrt can handle it cleanly
+    let rem_simp = crate::poly::ratsimp(&rem_integrand).unwrap_or(rem_integrand);
+    let rem = super::integrate(&rem_simp, var);
+    if super::contains_integral(&rem) {
+        return None;
+    }
+    Some(Expr::sub(Expr::mul(big_p, Expr::ln(g_expr)), rem))
+}
+
+fn contains_ln(e: &Expr) -> bool {
+    match e {
+        Expr::Ln(_) => true,
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) | Expr::Pow(a, b) => {
+            contains_ln(a) || contains_ln(b)
+        }
+        Expr::Neg(a) | Expr::Sin(a) | Expr::Cos(a) | Expr::Exp(a) | Expr::Sqrt(a) => contains_ln(a),
+        _ => false,
+    }
 }
 
 /// Map non-polynomial transcendental kernels (sin, cos, exp, ln, sqrt, etc.) to

@@ -1,0 +1,872 @@
+//! Contour, residue, and improper definite integration (`defint.lisp` / `residu.lisp` subset).
+//!
+//! Provides exact closed forms for:
+//! - Gaussian and Gamma-type improper integrals on `[0, inf)` and `(-inf, inf)`
+//! - Fourier / Dirichlet improper integrals (`sin(a*x)/x`, `cos(a*x)/(x^2+b^2)`)
+//! - Upper half-plane residue theorem for proper rational functions `P(x)/Q(x)`
+//!   with `deg(Q) >= deg(P) + 2` and no real poles
+//! - Unit-circle trigonometric integrals `∫_0^(2π) 1/(a + b*cos(θ)) dθ`
+//! - Discontinuity / branch-cut jump adjustment for `atan(u/v)` antiderivatives
+
+use super::defint::DefiniteResult;
+use super::is_constant_wrt;
+use crate::expr::Expr;
+use crate::poly::factor::factor_poly_list;
+use crate::poly::gcd::poly_derivative;
+use crate::poly::rat::to_fraction;
+use crate::poly::{VarContext, expand, ratsimp};
+use crate::rational::Rat;
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::{One, Signed, ToPrimitive, Zero};
+
+/// Classify an endpoint expression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bound {
+    Zero,
+    Inf,
+    Minf,
+    TwoPi,
+    Other,
+}
+
+fn classify_bound(e: &Expr) -> Bound {
+    match e {
+        Expr::Const(r) if r.is_zero() => Bound::Zero,
+        Expr::Var(v) if v == "inf" => Bound::Inf,
+        Expr::Var(v) if v == "minf" => Bound::Minf,
+        Expr::Mul(a, b) => {
+            let is_two_pi = (matches!(a.as_ref(), Expr::Const(r) if *r == Rat::from_int(2))
+                && matches!(b.as_ref(), Expr::Pi))
+                || (matches!(b.as_ref(), Expr::Const(r) if *r == Rat::from_int(2))
+                    && matches!(a.as_ref(), Expr::Pi));
+            if is_two_pi {
+                Bound::TwoPi
+            } else {
+                Bound::Other
+            }
+        }
+        _ => Bound::Other,
+    }
+}
+
+fn simplify_c(e: Expr) -> Expr {
+    ratsimp(&e).unwrap_or_else(|_| expand(&e))
+}
+
+fn eval_const(e: &Expr) -> Option<BigRational> {
+    match e {
+        Expr::Const(r) => Some(r.clone()),
+        Expr::Neg(a) => Some(-eval_const(a)?),
+        Expr::Add(a, b) => Some(eval_const(a)? + eval_const(b)?),
+        Expr::Sub(a, b) => Some(eval_const(a)? - eval_const(b)?),
+        Expr::Mul(a, b) => Some(eval_const(a)? * eval_const(b)?),
+        Expr::Div(a, b) => {
+            let bv = eval_const(b)?;
+            if bv.is_zero() {
+                None
+            } else {
+                Some(eval_const(a)? / bv)
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Try contour / residue / improper integral rules for `∫_a^b expr d(var)`.
+pub(crate) fn try_contour_defint(
+    expr: &Expr,
+    var: &str,
+    a: &Expr,
+    b: &Expr,
+) -> Option<DefiniteResult> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
+    let ba = classify_bound(a);
+    let bb = classify_bound(b);
+
+    // Handle reversed bounds by flipping sign
+    if matches!(
+        (ba, bb),
+        (Bound::Inf, Bound::Zero) | (Bound::Inf, Bound::Minf)
+    ) {
+        return match try_contour_defint(expr, var, b, a)? {
+            DefiniteResult::Value(v) => Some(DefiniteResult::Value(simplify_c(Expr::neg(v)))),
+            other => Some(other),
+        };
+    }
+
+    match (ba, bb) {
+        (Bound::Minf, Bound::Inf) => {
+            if let Some(r) = try_gaussian_improper(expr, var, true) {
+                return Some(r);
+            }
+            if let Some(r) = try_fourier_improper(expr, var, true) {
+                return Some(r);
+            }
+            if let Some(r) = try_rational_uhp_residue(expr, var) {
+                return Some(r);
+            }
+        }
+        (Bound::Zero, Bound::Inf) => {
+            if let Some(r) = try_gaussian_improper(expr, var, false) {
+                return Some(r);
+            }
+            if let Some(r) = try_gamma_exp_improper(expr, var) {
+                return Some(r);
+            }
+            if let Some(r) = try_fourier_improper(expr, var, false) {
+                return Some(r);
+            }
+            // Even rational function on [0, inf) = (1/2) * ∫_{-inf}^{inf}
+            if is_even_expr(expr, var)
+                && let Some(DefiniteResult::Value(v)) = try_rational_uhp_residue(expr, var)
+            {
+                return Some(DefiniteResult::Value(simplify_c(Expr::div(
+                    v,
+                    Expr::int(2),
+                ))));
+            }
+        }
+        (Bound::Zero, Bound::TwoPi) => {
+            if let Some(r) = try_unit_circle_trig(expr, var) {
+                return Some(r);
+            }
+        }
+        _ => {}
+    }
+    None
+}
+
+fn subst_var(expr: &Expr, var: &str, replacement: &Expr) -> Expr {
+    match expr {
+        Expr::Var(v) if v == var => replacement.clone(),
+        Expr::Add(a, b) => Expr::add(
+            subst_var(a, var, replacement),
+            subst_var(b, var, replacement),
+        ),
+        Expr::Sub(a, b) => Expr::sub(
+            subst_var(a, var, replacement),
+            subst_var(b, var, replacement),
+        ),
+        Expr::Mul(a, b) => Expr::mul(
+            subst_var(a, var, replacement),
+            subst_var(b, var, replacement),
+        ),
+        Expr::Div(a, b) => Expr::div(
+            subst_var(a, var, replacement),
+            subst_var(b, var, replacement),
+        ),
+        Expr::Pow(a, b) => Expr::pow(
+            subst_var(a, var, replacement),
+            subst_var(b, var, replacement),
+        ),
+        Expr::Neg(a) => Expr::neg(subst_var(a, var, replacement)),
+        Expr::Sin(a) => Expr::sin(subst_var(a, var, replacement)),
+        Expr::Cos(a) => Expr::cos(subst_var(a, var, replacement)),
+        Expr::Tan(a) => Expr::tan(subst_var(a, var, replacement)),
+        Expr::Exp(a) => Expr::exp(subst_var(a, var, replacement)),
+        Expr::Ln(a) => Expr::ln(subst_var(a, var, replacement)),
+        Expr::Sqrt(a) => Expr::sqrt(subst_var(a, var, replacement)),
+        _ => expr.clone(),
+    }
+}
+
+fn is_even_expr(expr: &Expr, var: &str) -> bool {
+    let neg_x = subst_var(expr, var, &Expr::neg(Expr::var(var)));
+    let diff = simplify_c(Expr::sub(neg_x, expr.clone()));
+    diff.is_zero()
+}
+
+/// Extract `(coeff, power)` if `e = x^n` (with `n >= 0` integer).
+fn match_x_pow(e: &Expr, var: &str) -> Option<u32> {
+    match e {
+        Expr::Var(v) if v == var => Some(1),
+        Expr::Pow(b, exp) if matches!(b.as_ref(), Expr::Var(v) if v == var) => {
+            let r = eval_const(exp)?;
+            if Rat::is_integer(&r) {
+                let n = r.numer().to_i64()?;
+                (0..=20).contains(&n).then_some(n as u32)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Match `exp(-a * x^2)` and return `a` when `a` is a positive rational constant.
+fn match_neg_a_x2(e: &Expr, var: &str) -> Option<BigRational> {
+    let arg = match e {
+        Expr::Exp(inner) => inner.as_ref(),
+        Expr::Pow(base, inner) if matches!(base.as_ref(), Expr::E) => inner.as_ref(),
+        _ => return None,
+    };
+    let (coef, pow) = match_neg_coeff_x_pow(arg, var)?;
+    if pow == 2 && coef.is_positive() {
+        Some(coef)
+    } else {
+        None
+    }
+}
+
+/// Match `exp(-a * x)` and return `a` when `a` is a positive rational constant.
+fn match_neg_a_x(e: &Expr, var: &str) -> Option<BigRational> {
+    let arg = match e {
+        Expr::Exp(inner) => inner.as_ref(),
+        Expr::Pow(base, inner) if matches!(base.as_ref(), Expr::E) => inner.as_ref(),
+        _ => return None,
+    };
+    let (coef, pow) = match_neg_coeff_x_pow(arg, var)?;
+    if pow == 1 && coef.is_positive() {
+        Some(coef)
+    } else {
+        None
+    }
+}
+
+/// Match `-a * x^p` (or `(-a) * x^p`) returning `(a, p)`.
+fn match_neg_coeff_x_pow(e: &Expr, var: &str) -> Option<(BigRational, u32)> {
+    match e {
+        Expr::Neg(inner) => {
+            if let Some(p) = match_x_pow(inner, var) {
+                return Some((BigRational::one(), p));
+            }
+            if let Expr::Mul(l, r) = inner.as_ref() {
+                if let Some(c) = eval_const(l)
+                    && let Some(p) = match_x_pow(r, var)
+                {
+                    return Some((c, p));
+                }
+                if let Some(c) = eval_const(r)
+                    && let Some(p) = match_x_pow(l, var)
+                {
+                    return Some((c, p));
+                }
+            }
+            None
+        }
+        Expr::Mul(l, r) => {
+            if let Some(c) = eval_const(l)
+                && let Some(p) = match_x_pow(r, var)
+            {
+                return Some((-c, p));
+            }
+            if let Some(c) = eval_const(r)
+                && let Some(p) = match_x_pow(l, var)
+            {
+                return Some((-c, p));
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn factorial_bigint(n: u32) -> BigInt {
+    let mut acc = BigInt::from(1);
+    for i in 2..=n {
+        acc *= BigInt::from(i);
+    }
+    acc
+}
+
+fn double_factorial_odd(k: u32) -> BigInt {
+    // (2k - 1)!! for k >= 0 (with (-1)!! = 1)
+    let mut acc = BigInt::from(1);
+    let mut i = 1u32;
+    while i < 2 * k {
+        acc *= BigInt::from(i);
+        i += 2;
+    }
+    acc
+}
+
+/// Gaussian integrals: `∫ x^m * exp(-a*x^2) dx` on `(-inf, inf)` or `[0, inf)`.
+fn try_gaussian_improper(expr: &Expr, var: &str, full_line: bool) -> Option<DefiniteResult> {
+    let (m, a) = if let Some(a) = match_neg_a_x2(expr, var) {
+        (0u32, a)
+    } else if let Expr::Mul(l, r) = expr {
+        if let Some(m) = match_x_pow(l, var)
+            && let Some(a) = match_neg_a_x2(r, var)
+        {
+            (m, a)
+        } else if let Some(m) = match_x_pow(r, var)
+            && let Some(a) = match_neg_a_x2(l, var)
+        {
+            (m, a)
+        } else {
+            return None;
+        }
+    } else {
+        return None;
+    };
+
+    if m % 2 == 1 {
+        if full_line {
+            return Some(DefiniteResult::Value(Expr::int(0)));
+        }
+        // ∫_0^inf x^(2k+1) * exp(-a*x^2) dx = k! / (2 * a^(k+1))
+        let k = m / 2;
+        let num = BigRational::from_integer(factorial_bigint(k));
+        let mut a_pow = BigRational::one();
+        for _ in 0..=k {
+            a_pow *= &a;
+        }
+        let den = BigRational::from_integer(BigInt::from(2)) * a_pow;
+        return Some(DefiniteResult::Value(Expr::constant(num / den)));
+    }
+
+    // Even m = 2*k
+    let k = m / 2;
+    let df = double_factorial_odd(k);
+    let mut denom_pow2 = BigInt::from(1);
+    let shift = if full_line { k } else { k + 1 };
+    for _ in 0..shift {
+        denom_pow2 *= BigInt::from(2);
+    }
+    let mut a_pow = BigRational::one();
+    for _ in 0..k {
+        a_pow *= &a;
+    }
+    let coeff = BigRational::from_integer(df) / (BigRational::from_integer(denom_pow2) * a_pow);
+    let sqrt_pi_over_a = Expr::sqrt(Expr::div(Expr::Pi, Expr::constant(a)));
+    let val = if coeff.is_one() {
+        sqrt_pi_over_a
+    } else {
+        Expr::mul(Expr::constant(coeff), sqrt_pi_over_a)
+    };
+    Some(DefiniteResult::Value(val))
+}
+
+/// Gamma-type improper integral: `∫_0^inf x^m * exp(-a*x) dx = m! / a^(m+1)` for `a > 0, m in Z>=0`.
+fn try_gamma_exp_improper(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let (m, a) = if let Some(a) = match_neg_a_x(expr, var) {
+        (0u32, a)
+    } else if let Expr::Mul(l, r) = expr {
+        if let Some(m) = match_x_pow(l, var)
+            && let Some(a) = match_neg_a_x(r, var)
+        {
+            (m, a)
+        } else if let Some(m) = match_x_pow(r, var)
+            && let Some(a) = match_neg_a_x(l, var)
+        {
+            (m, a)
+        } else {
+            return None;
+        }
+    } else {
+        return None;
+    };
+    let num = BigRational::from_integer(factorial_bigint(m));
+    let mut a_pow = BigRational::one();
+    for _ in 0..=m {
+        a_pow *= &a;
+    }
+    Some(DefiniteResult::Value(Expr::constant(num / a_pow)))
+}
+
+/// Match `a * x` for rational constant `a`.
+fn match_linear_homog(e: &Expr, var: &str) -> Option<BigRational> {
+    match e {
+        Expr::Var(v) if v == var => Some(BigRational::one()),
+        Expr::Neg(inner) => Some(-match_linear_homog(inner, var)?),
+        Expr::Mul(l, r) => {
+            if let Some(c) = eval_const(l)
+                && matches!(r.as_ref(), Expr::Var(v) if v == var)
+            {
+                return Some(c);
+            }
+            if let Some(c) = eval_const(r)
+                && matches!(l.as_ref(), Expr::Var(v) if v == var)
+            {
+                return Some(c);
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Fourier / Dirichlet improper integrals:
+/// - `∫_0^inf sin(a*x)/x dx = (π/2) * sgn(a)`
+/// - `∫_{-inf}^{inf} sin(a*x)/x dx = π * sgn(a)`
+/// - `∫_0^inf cos(a*x)/(x^2 + b^2) dx = (π / (2|b|)) * exp(-|a||b|)`
+/// - `∫_{-inf}^{inf} cos(a*x)/(x^2 + b^2) dx = (π / |b|) * exp(-|a||b|)`
+fn try_fourier_improper(expr: &Expr, var: &str, full_line: bool) -> Option<DefiniteResult> {
+    let Expr::Div(num, den) = expr else {
+        return None;
+    };
+    // sin(a*x) / x
+    if matches!(den.as_ref(), Expr::Var(v) if v == var)
+        && let Expr::Sin(arg) = num.as_ref()
+        && let Some(a) = match_linear_homog(arg, var)
+    {
+        if a.is_zero() {
+            return Some(DefiniteResult::Value(Expr::int(0)));
+        }
+        let sgn = if a.is_positive() {
+            BigRational::one()
+        } else {
+            -BigRational::one()
+        };
+        let scale = if full_line {
+            sgn
+        } else {
+            sgn / BigRational::from_integer(BigInt::from(2))
+        };
+        let val = if scale.is_one() {
+            Expr::Pi
+        } else {
+            Expr::mul(Expr::constant(scale), Expr::Pi)
+        };
+        return Some(DefiniteResult::Value(val));
+    }
+
+    // cos(a*x) / (x^2 + b^2)
+    if let Expr::Cos(arg) = num.as_ref()
+        && let Some(a) = match_linear_homog(arg, var)
+        && let Some(b_sq) = match_x2_plus_pos_const(den, var)
+    {
+        let abs_b = exact_sqrt_expr(&b_sq);
+        let abs_a = a.abs();
+        let exp_arg = if abs_a.is_zero() {
+            Expr::int(0)
+        } else {
+            simplify_c(Expr::neg(Expr::mul(Expr::constant(abs_a), abs_b.clone())))
+        };
+        let exp_factor = if exp_arg.is_zero() {
+            Expr::int(1)
+        } else {
+            Expr::exp(exp_arg)
+        };
+        let denom = if full_line {
+            abs_b
+        } else {
+            Expr::mul(Expr::int(2), abs_b)
+        };
+        return Some(DefiniteResult::Value(Expr::div(
+            Expr::mul(Expr::Pi, exp_factor),
+            denom,
+        )));
+    }
+    None
+}
+
+fn match_x2_plus_pos_const(e: &Expr, var: &str) -> Option<BigRational> {
+    let Expr::Add(l, r) = e else {
+        return None;
+    };
+    let c = if matches!(l.as_ref(), Expr::Pow(b, p) if matches!(b.as_ref(), Expr::Var(v) if v == var) && eval_const(p) == Some(Rat::from_int(2)))
+    {
+        eval_const(r)?
+    } else if matches!(r.as_ref(), Expr::Pow(b, p) if matches!(b.as_ref(), Expr::Var(v) if v == var) && eval_const(p) == Some(Rat::from_int(2)))
+    {
+        eval_const(l)?
+    } else {
+        return None;
+    };
+    c.is_positive().then_some(c)
+}
+
+fn exact_sqrt_expr(r: &BigRational) -> Expr {
+    if r.is_one() {
+        return Expr::int(1);
+    }
+    let ns = r.numer().sqrt();
+    let ds = r.denom().sqrt();
+    if &ns * &ns == *r.numer() && &ds * &ds == *r.denom() {
+        Expr::constant(BigRational::new(ns, ds))
+    } else {
+        Expr::sqrt(Expr::constant(r.clone()))
+    }
+}
+
+/// Exact residue theorem on the upper half-plane for proper rational functions
+/// `P(x) / Q(x)` with `deg(Q) >= deg(P) + 2` where every irreducible factor of
+/// `Q` is a distinct quadratic with negative discriminant (no real poles).
+///
+/// For each factor `a*x^2 + b*x + c` with `D = 4*a*c - b^2 > 0`, the unique pole
+/// in the upper half-plane is `z_+ = (-b + i*sqrt(D)) / (2*a)`.
+/// The sum of residues is evaluated symbolically in `Q(i, sqrt(D))`.
+fn try_rational_uhp_residue(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let mut names = expr.variables();
+    if names.iter().any(|v| v != var) || !names.iter().any(|v| v == var) {
+        return None;
+    }
+    names.sort();
+    let mut ctx = VarContext::new();
+    for n in &names {
+        ctx.add(n);
+    }
+    let frac = to_fraction(expr, &ctx).ok()?.reduce();
+    if frac.den.is_zero() {
+        return None;
+    }
+    if frac.num.is_zero() {
+        return Some(DefiniteResult::Value(Expr::int(0)));
+    }
+    if frac.den.degree() < frac.num.degree() + 2 {
+        return Some(DefiniteResult::Divergent);
+    }
+
+    let (_, factors) = factor_poly_list(&frac.den);
+    // Single irreducible quadratic: exact formula for ∫_{-inf}^{inf} (px + q)/(ax^2+bx+c) dx
+    if factors.len() == 1 && factors[0].1 == 1 && factors[0].0.degree() == 2 {
+        let mut a = BigRational::zero();
+        let mut b = BigRational::zero();
+        let mut c = BigRational::zero();
+        for t in factors[0].0.terms() {
+            match t.mono.total_degree() {
+                2 => a = t.coeff.clone(),
+                1 => b = t.coeff.clone(),
+                0 => c = t.coeff.clone(),
+                _ => return None,
+            }
+        }
+        // Check normalization: frac.den may be a constant multiple of factors[0].0
+        let den_lead = frac.den.leading_term()?.coeff.clone();
+        let fac_lead = factors[0].0.leading_term()?.coeff.clone();
+        let scale = &den_lead / &fac_lead;
+        a *= &scale;
+        b *= &scale;
+        c *= &scale;
+
+        let disc = &b * &b - Rat::from_int(4) * &a * &c;
+        if !disc.is_negative() {
+            return Some(DefiniteResult::Divergent);
+        }
+        // Num has degree 0 since deg(den) >= deg(num) + 2
+        let k = if frac.num.is_zero() {
+            BigRational::zero()
+        } else {
+            frac.num.leading_term()?.coeff.clone()
+        };
+        let d_pos = -disc; // 4*a*c - b^2 > 0
+        let coeff = &k * Rat::from_int(2) / a.signum();
+        let val = Expr::div(
+            Expr::mul(Expr::constant(coeff.abs()), Expr::Pi),
+            exact_sqrt_expr(&d_pos),
+        );
+        return Some(DefiniteResult::Value(if (k / a).is_negative() {
+            Expr::neg(val)
+        } else {
+            val
+        }));
+    }
+
+    // Multiple distinct irreducible quadratics with negative discriminant:
+    // Use exact residue formula 2*pi*i * sum_{z_k in UHP} P(z_k) / Q'(z_k).
+    if factors
+        .iter()
+        .all(|(f, mult)| *mult == 1 && f.degree() == 2)
+    {
+        let q_prime = poly_derivative(&frac.den);
+        let mut two_pi_i_res_real = BigRational::zero();
+        let mut rad_terms: Vec<(BigRational, BigRational)> = Vec::new();
+        // Actually compute exact complex residue for each quadratic factor `x^2 + p*x + q`
+        for (f, _) in &factors {
+            let mut a = BigRational::zero();
+            let mut b = BigRational::zero();
+            let mut c = BigRational::zero();
+            for t in f.terms() {
+                match t.mono.total_degree() {
+                    2 => a = t.coeff.clone(),
+                    1 => b = t.coeff.clone(),
+                    0 => c = t.coeff.clone(),
+                    _ => return None,
+                }
+            }
+            let disc = &b * &b - Rat::from_int(4) * &a * &c;
+            if !disc.is_negative() {
+                return Some(DefiniteResult::Divergent);
+            }
+            // Only handle pure imaginary roots cleanly (b = 0 => z = i * sqrt(c/a)) here
+            // to keep exact radical simplification compact.
+            if !b.is_zero() {
+                return None;
+            }
+            let r_sq = &c / &a;
+            let (p_re, p_im) = eval_poly_at_imag_sqrt(&frac.num, &r_sq)?;
+            let (qp_re, qp_im) = eval_poly_at_imag_sqrt(&q_prime, &r_sq)?;
+            // Complex division P(z) / Q'(z) in Q(sqrt(r_sq)) where (im_part) carries sqrt(r_sq)
+            let denom = &qp_re * &qp_re + &qp_im * &qp_im * &r_sq;
+            if denom.is_zero() {
+                return None;
+            }
+            // Im(P/Q') = (p_im * qp_re - p_re * qp_im) / denom  (multiplied by sqrt(r_sq))
+            let res_im_coeff = (&p_im * &qp_re - &p_re * &qp_im) / &denom;
+            let res_re = (&p_re * &qp_re + &p_im * &qp_im * &r_sq) / &denom;
+            // 2*pi*i * (res_re + i * res_im_coeff * sqrt(r_sq)) = -2*pi*res_im_coeff*sqrt(r_sq) + ...
+            // For real integrand, sum of real parts vanishes and result is -2*pi * sum res_im_coeff * sqrt(r_sq)
+            let _ = res_re;
+            two_pi_i_res_real += BigRational::zero();
+            rad_terms.push((-Rat::from_int(2) * res_im_coeff, r_sq));
+        }
+        let mut acc: Option<Expr> = if two_pi_i_res_real.is_zero() {
+            None
+        } else {
+            Some(Expr::mul(Expr::constant(two_pi_i_res_real), Expr::Pi))
+        };
+        for (coeff, r_sq) in rad_terms {
+            if coeff.is_zero() {
+                continue;
+            }
+            let term = Expr::mul(
+                Expr::mul(Expr::constant(coeff), exact_sqrt_expr(&r_sq)),
+                Expr::Pi,
+            );
+            acc = Some(match acc {
+                Some(prev) => Expr::add(prev, term),
+                None => term,
+            });
+        }
+        return Some(DefiniteResult::Value(acc.unwrap_or_else(|| Expr::int(0))));
+    }
+
+    None
+}
+
+/// Evaluate univariate polynomial `p(z)` at `z = i * sqrt(r_sq)`, returning `(re, im_coeff)`
+/// such that `p(z) = re + i * im_coeff * sqrt(r_sq)`.
+fn eval_poly_at_imag_sqrt(
+    p: &crate::poly::Poly,
+    r_sq: &BigRational,
+) -> Option<(BigRational, BigRational)> {
+    let mut re = BigRational::zero();
+    let mut im = BigRational::zero();
+    for t in p.terms() {
+        let deg = t.mono.total_degree();
+        let half = deg / 2;
+        let mut r_pow = BigRational::one();
+        for _ in 0..half {
+            r_pow *= r_sq;
+        }
+        let sign = if half % 2 == 0 {
+            BigRational::one()
+        } else {
+            -BigRational::one()
+        };
+        let contrib = &t.coeff * r_pow * sign;
+        if deg % 2 == 0 {
+            re += contrib;
+        } else {
+            im += contrib;
+        }
+    }
+    Some((re, im))
+}
+
+/// Unit-circle integrals on `[0, 2π]`:
+/// `∫_0^(2π) 1 / (a + b*cos(θ)) dθ = 2π / sqrt(a^2 - b^2)` (and likewise for `sin`)
+/// for rational `a > |b| >= 0`.
+fn try_unit_circle_trig(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let Expr::Div(num, den) = expr else {
+        return None;
+    };
+    if !is_constant_wrt(num, var) {
+        return None;
+    }
+    let Expr::Add(l, r) = den.as_ref() else {
+        return None;
+    };
+    let (a_expr, trig_part) = if is_constant_wrt(l, var) {
+        (l.as_ref(), r.as_ref())
+    } else if is_constant_wrt(r, var) {
+        (r.as_ref(), l.as_ref())
+    } else {
+        return None;
+    };
+    let a = eval_const(a_expr)?;
+    let b = match_coeff_cos_or_sin(trig_part, var)?;
+    if a <= b.abs() {
+        return Some(DefiniteResult::Divergent);
+    }
+    let diff = &a * &a - &b * &b;
+    let two_pi = Expr::mul(Expr::int(2), Expr::Pi);
+    let base = Expr::div(two_pi, exact_sqrt_expr(&diff));
+    let val = if num.is_one() {
+        base
+    } else {
+        Expr::mul(num.as_ref().clone(), base)
+    };
+    Some(DefiniteResult::Value(val))
+}
+
+fn match_coeff_cos_or_sin(e: &Expr, var: &str) -> Option<BigRational> {
+    match e {
+        Expr::Cos(arg) | Expr::Sin(arg) if matches!(arg.as_ref(), Expr::Var(v) if v == var) => {
+            Some(BigRational::one())
+        }
+        Expr::Neg(inner) => Some(-match_coeff_cos_or_sin(inner, var)?),
+        Expr::Mul(l, r) => {
+            if let Some(c) = eval_const(l) {
+                return Some(c * match_coeff_cos_or_sin(r, var)?);
+            }
+            if let Some(c) = eval_const(r) {
+                return Some(c * match_coeff_cos_or_sin(l, var)?);
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Detect branch-cut jumps of `atan(u(x)/v(x))` antiderivatives over `[a, b]`
+/// and return the corrected value `F(b) - F(a) + sum(jumps)`.
+///
+/// Specifically, for `∫ 1/(a + b*cos(x)) dx`, the Weierstrass antiderivative
+/// contains `atan(k * tan(x/2))` which jumps by `π` at every odd multiple of `π`.
+pub(crate) fn count_tan_half_jumps(f: &Expr, var: &str, lo: f64, hi: f64) -> i64 {
+    if !lo.is_finite() || !hi.is_finite() || lo >= hi {
+        return 0;
+    }
+    if !contains_atan_tan_half(f, var) {
+        return 0;
+    }
+    let pi = std::f64::consts::PI;
+    // tan(x/2) has poles at x = (2k + 1) * pi
+    let k_min = ((lo / pi - 1.0) / 2.0).floor() as i64 - 1;
+    let k_max = ((hi / pi - 1.0) / 2.0).ceil() as i64 + 1;
+    let mut count = 0i64;
+    for k in k_min..=k_max {
+        let pole = (2 * k + 1) as f64 * pi;
+        if pole > lo + 1e-12 && pole < hi - 1e-12 {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn contains_atan_tan_half(e: &Expr, var: &str) -> bool {
+    match e {
+        Expr::Atan(arg) => contains_tan_half(arg, var),
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) | Expr::Pow(a, b) => {
+            contains_atan_tan_half(a, var) || contains_atan_tan_half(b, var)
+        }
+        Expr::Neg(a) => contains_atan_tan_half(a, var),
+        _ => false,
+    }
+}
+
+fn contains_tan_half(e: &Expr, var: &str) -> bool {
+    match e {
+        Expr::Tan(arg) => match arg.as_ref() {
+            Expr::Div(n, d) => {
+                matches!(n.as_ref(), Expr::Var(v) if v == var)
+                    && matches!(d.as_ref(), Expr::Const(r) if *r == Rat::from_int(2))
+            }
+            _ => false,
+        },
+        Expr::Mul(a, b) | Expr::Div(a, b) => contains_tan_half(a, var) || contains_tan_half(b, var),
+        Expr::Neg(a) => contains_tan_half(a, var),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::integrate::defint::defint;
+
+    fn assert_defint_approx(expr: &Expr, var: &str, a: &Expr, b: &Expr, expected: f64) {
+        match defint(expr, var, a, b) {
+            DefiniteResult::Value(v) => {
+                let got = v
+                    .eval(&std::collections::HashMap::new())
+                    .expect("eval value");
+                assert!(
+                    (got - expected).abs() < 1e-9,
+                    "expected {expected}, got {got} (expr={v})"
+                );
+            }
+            other => panic!("expected Value({expected}), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn gaussian_full_and_half_line() {
+        let x = Expr::var("x");
+        let e = Expr::exp(Expr::neg(Expr::pow(x, Expr::int(2))));
+        let pi = std::f64::consts::PI;
+        assert_defint_approx(&e, "x", &Expr::var("minf"), &Expr::var("inf"), pi.sqrt());
+        assert_defint_approx(&e, "x", &Expr::int(0), &Expr::var("inf"), pi.sqrt() / 2.0);
+    }
+
+    #[test]
+    fn gaussian_even_power() {
+        let x = Expr::var("x");
+        let e = Expr::mul(
+            Expr::pow(x.clone(), Expr::int(2)),
+            Expr::exp(Expr::neg(Expr::pow(x, Expr::int(2)))),
+        );
+        let pi = std::f64::consts::PI;
+        assert_defint_approx(
+            &e,
+            "x",
+            &Expr::var("minf"),
+            &Expr::var("inf"),
+            pi.sqrt() / 2.0,
+        );
+    }
+
+    #[test]
+    fn gamma_factorial_improper() {
+        let x = Expr::var("x");
+        let e = Expr::mul(Expr::pow(x.clone(), Expr::int(3)), Expr::exp(Expr::neg(x)));
+        assert_defint_approx(&e, "x", &Expr::int(0), &Expr::var("inf"), 6.0);
+    }
+
+    #[test]
+    fn dirichlet_sin_over_x() {
+        let x = Expr::var("x");
+        let e = Expr::div(Expr::sin(x.clone()), x);
+        let pi = std::f64::consts::PI;
+        assert_defint_approx(&e, "x", &Expr::int(0), &Expr::var("inf"), pi / 2.0);
+        assert_defint_approx(&e, "x", &Expr::var("minf"), &Expr::var("inf"), pi);
+    }
+
+    #[test]
+    fn fourier_cos_over_x2_plus_1() {
+        let x = Expr::var("x");
+        let e = Expr::div(
+            Expr::cos(Expr::mul(Expr::int(2), x.clone())),
+            Expr::add(Expr::pow(x, Expr::int(2)), Expr::int(1)),
+        );
+        let pi = std::f64::consts::PI;
+        let expected = pi * (-2.0_f64).exp();
+        assert_defint_approx(&e, "x", &Expr::var("minf"), &Expr::var("inf"), expected);
+    }
+
+    #[test]
+    fn residue_product_of_quadratics() {
+        let x = Expr::var("x");
+        let e = Expr::div(
+            Expr::int(1),
+            Expr::mul(
+                Expr::add(Expr::pow(x.clone(), Expr::int(2)), Expr::int(1)),
+                Expr::add(Expr::pow(x, Expr::int(2)), Expr::int(4)),
+            ),
+        );
+        let pi = std::f64::consts::PI;
+        assert_defint_approx(&e, "x", &Expr::var("minf"), &Expr::var("inf"), pi / 6.0);
+    }
+
+    #[test]
+    fn unit_circle_integral() {
+        let t = Expr::var("t");
+        let e = Expr::div(
+            Expr::int(1),
+            Expr::add(Expr::int(5), Expr::mul(Expr::int(3), Expr::cos(t))),
+        );
+        let pi = std::f64::consts::PI;
+        assert_defint_approx(
+            &e,
+            "t",
+            &Expr::int(0),
+            &Expr::mul(Expr::int(2), Expr::Pi),
+            pi / 2.0,
+        );
+    }
+}

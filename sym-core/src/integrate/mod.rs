@@ -5,9 +5,11 @@
 //! guarded integration by parts. When no rule applies it returns the unevaluated
 //! `Expr::integral` noun form. Results are exact (no floats).
 
+pub mod contour;
 pub mod defint;
 pub mod hermite;
 pub mod ibp;
+pub mod irinte;
 pub mod lrt;
 pub mod risch;
 pub mod risch_de;
@@ -230,6 +232,11 @@ pub fn integrate(expr: &Expr, var: &str) -> Expr {
     {
         let result = integrate_core(expr, var, None);
         if matches!(&result, Expr::Integral(f, v) if **f == *expr && **v == Expr::var(var))
+            && let Some(r) = irinte::try_irinte(expr, var)
+        {
+            return r;
+        }
+        if matches!(&result, Expr::Integral(f, v) if **f == *expr && **v == Expr::var(var))
             && let Some(sub) = risch::try_risch(expr, var)
         {
             return sub;
@@ -246,6 +253,11 @@ pub fn integrate_with_assumptions(
     assumptions: Option<&Assumptions>,
 ) -> Expr {
     let result = integrate_core(expr, var, assumptions);
+    if matches!(&result, Expr::Integral(f, v) if **f == *expr && **v == Expr::var(var))
+        && let Some(r) = irinte::try_irinte(expr, var)
+    {
+        return r;
+    }
     if matches!(&result, Expr::Integral(f, v) if **f == *expr && **v == Expr::var(var))
         && let Some(sub) = risch::try_risch(expr, var)
     {

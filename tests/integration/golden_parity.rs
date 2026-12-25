@@ -2988,3 +2988,44 @@ fn phase_f05_parity_gates() {
     }
     assert!(failures.is_empty(), "G-F05 failed: {failures:#?}");
 }
+
+// ---- Phase F06 gate -----------------------------------------------------
+#[test]
+fn phase_f06_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References/maxima-5.50.0/tests");
+    assert!(
+        dir.exists(),
+        "G-F06 cannot pass without the upstream suites"
+    );
+
+    // (suite, minimum Total Pass Rate = passed / total_pairs)
+    let gates = [
+        ("rtest_integrate.mac", 70.0),
+        ("rtestint.mac", 65.0),
+        ("rtest_integrate_special.mac", 55.0),
+    ];
+    let only = std::env::var("SUITE").ok();
+    let mut failures = Vec::new();
+    for (name, min) in gates {
+        if only.as_deref().is_some_and(|s| s != name) {
+            continue;
+        }
+        let st = run_eval_suite(&dir.join(name));
+        assert!(st.total_pairs > 0, "{name}: no pairs loaded");
+        let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
+        println!(
+            "F06 {name}: {}/{} ({rate:.1}%), need {min}%",
+            st.passed, st.total_pairs
+        );
+        for (i, inp, exp, got) in &st.mismatch_samples {
+            println!("  #{i}: `{inp}` expected `{exp}` got `{got}`");
+        }
+        if rate < min {
+            failures.push(format!("{name} {rate:.1}% < {min}%"));
+        }
+    }
+    assert!(failures.is_empty(), "G-F06 failed: {failures:#?}");
+}
