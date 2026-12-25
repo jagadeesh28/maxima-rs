@@ -1615,6 +1615,21 @@ pub fn eval_neg(v: Value) -> EvalResult {
             Ok(Value::List(out))
         }
         Value::Symbol(s) => Ok(Value::Expr(Expr::neg(Expr::var(&s)))),
+        Value::Call(name, args) => {
+            let mut expr_args = Vec::with_capacity(args.len());
+            for a in &args {
+                match a.as_expr() {
+                    Some(e) => expr_args.push(e),
+                    None => {
+                        return Err(EvalError::Runtime(format!(
+                            "cannot negate {}",
+                            Value::Call(name, args)
+                        )));
+                    }
+                }
+            }
+            Ok(Value::Expr(Expr::neg(Expr::Call(name, expr_args))))
+        }
         other => Err(EvalError::Runtime(format!("cannot negate {other}"))),
     }
 }

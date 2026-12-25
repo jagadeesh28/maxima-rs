@@ -22,20 +22,55 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 const MAX_REDUCTION_DEG: u32 = 16;
 
 /// Try to integrate an irrational algebraic integrand `expr` with respect to `var`.
-pub(crate) fn try_irinte(expr: &Expr, var: &str) -> Option<Expr> {
+pub(crate) fn try_irinte(
+    expr: &Expr,
+    var: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<Expr> {
     if crate::cancel::is_cancelled() {
         return None;
     }
     if let Some(r) = try_chebyf(expr, var) {
         return Some(r);
     }
-    if let Some(r) = try_inv_x_sqrt_quad(expr, var) {
+    if let Some(r) = try_inv_x_sqrt_quad(
+        expr,
+        var,
+        #[cfg(feature = "assume")]
+        assumptions,
+    ) {
         return Some(r);
     }
-    if let Some(r) = try_poly_sqrt_quad(expr, var) {
+    if let Some(r) = try_inv_x_quad_3_2(
+        expr,
+        var,
+        #[cfg(feature = "assume")]
+        assumptions,
+    ) {
         return Some(r);
     }
-    if let Some(r) = try_poly_over_sqrt_quad(expr, var) {
+    if let Some(r) = try_sqrt_quad_over_x_pow(
+        expr,
+        var,
+        #[cfg(feature = "assume")]
+        assumptions,
+    ) {
+        return Some(r);
+    }
+    if let Some(r) = try_poly_sqrt_quad(
+        expr,
+        var,
+        #[cfg(feature = "assume")]
+        assumptions,
+    ) {
+        return Some(r);
+    }
+    if let Some(r) = try_poly_over_sqrt_quad(
+        expr,
+        var,
+        #[cfg(feature = "assume")]
+        assumptions,
+    ) {
         return Some(r);
     }
     if let Some(r) = try_over_quad_3_2(expr, var) {
@@ -214,6 +249,17 @@ fn match_3_2(e: &Expr) -> Option<&Expr> {
                 None
             }
         }
+        Expr::Sqrt(inner) => match inner.as_ref() {
+            Expr::Pow(q, p) => {
+                let r = eval_const(p)?;
+                if r == BigRational::from_integer(BigInt::from(3)) {
+                    Some(q.as_ref())
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -234,7 +280,11 @@ fn match_inv_3_2(e: &Expr) -> Option<&Expr> {
 }
 
 /// Base integral `∫ 1 / sqrt(a*x^2 + b*x + c) dx`.
-fn int_inv_sqrt_quad(q: &Quadratic, var: &str) -> Option<Expr> {
+fn int_inv_sqrt_quad(
+    q: &Quadratic,
+    var: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<Expr> {
     let sqrt_q = Expr::sqrt(q.expr.clone());
     if q.a.is_zero() {
         // ∫ 1/sqrt(b*x + c) dx = 2*sqrt(b*x + c) / b
@@ -323,6 +373,21 @@ fn int_inv_sqrt_quad(q: &Quadratic, var: &str) -> Option<Expr> {
                 Expr::div(asin_term, sqrt_neg_a)
             });
         }
+    }
+
+    // When assumptions prove a > 0 and 4*a*c - b^2 > 0, emit Maxima's canonical asinh form.
+    #[cfg(feature = "assume")]
+    if let Some(asm) = assumptions
+        && asm.csign(&q.a) == crate::assume::Sign::Pos
+        && asm.csign(&q.disc_neg()) == crate::assume::Sign::Pos
+    {
+        let sqrt_a = Expr::sqrt(q.a.clone());
+        let sqrt_d = Expr::sqrt(q.disc_neg());
+        let arg = Expr::div(two_ax_b, sqrt_d);
+        return Some(Expr::div(
+            Expr::Call("asinh".to_string(), vec![arg]),
+            sqrt_a,
+        ));
     }
 
     // Symbolic nonzero `a`: logarithmic form valid on the principal branch.
@@ -441,12 +506,22 @@ fn x_pow(var: &str, k: u32) -> Expr {
 }
 
 /// Compute `I_k = ∫ x^k / sqrt(a*x^2 + b*x + c) dx` for `k = 0..=max_k`.
-fn table_inv_sqrt_quad(q: &Quadratic, var: &str, max_k: u32) -> Option<Vec<Expr>> {
+fn table_inv_sqrt_quad(
+    q: &Quadratic,
+    var: &str,
+    max_k: u32,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<Vec<Expr>> {
     if q.a.is_zero() {
         return None;
     }
     let sqrt_q = Expr::sqrt(q.expr.clone());
-    let i0 = int_inv_sqrt_quad(q, var)?;
+    let i0 = int_inv_sqrt_quad(
+        q,
+        var,
+        #[cfg(feature = "assume")]
+        assumptions,
+    )?;
     let mut table = vec![i0];
     if max_k == 0 {
         return Some(table);
@@ -486,11 +561,22 @@ fn table_inv_sqrt_quad(q: &Quadratic, var: &str, max_k: u32) -> Option<Vec<Expr>
 }
 
 /// Compute `J_k = ∫ x^k * sqrt(a*x^2 + b*x + c) dx` for `k = 0..=max_k`.
-fn table_sqrt_quad(q: &Quadratic, var: &str, max_k: u32) -> Option<Vec<Expr>> {
+fn table_sqrt_quad(
+    q: &Quadratic,
+    var: &str,
+    max_k: u32,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<Vec<Expr>> {
     if q.a.is_zero() {
         return None;
     }
-    let inv_table = table_inv_sqrt_quad(q, var, max_k + 2)?;
+    let inv_table = table_inv_sqrt_quad(
+        q,
+        var,
+        max_k + 2,
+        #[cfg(feature = "assume")]
+        assumptions,
+    )?;
     let mut table = Vec::with_capacity((max_k + 1) as usize);
     for k in 0..=max_k {
         if crate::cancel::is_cancelled() {
@@ -532,7 +618,11 @@ fn combine_table(coeffs: &[Expr], table: &[Expr]) -> Expr {
 }
 
 /// Integrate `P(x) / sqrt(a*x^2 + b*x + c)`.
-fn try_poly_over_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
+fn try_poly_over_sqrt_quad(
+    expr: &Expr,
+    var: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<Expr> {
     let (poly_expr, q_expr) = match expr {
         Expr::Div(num, den) => (num.as_ref(), match_sqrt(den)?),
         Expr::Mul(a, b) => {
@@ -550,7 +640,12 @@ fn try_poly_over_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
     if q.a.is_zero() {
         // Linear radical: handled if poly is constant
         if is_constant_wrt(poly_expr, var) {
-            let base = int_inv_sqrt_quad(&q, var)?;
+            let base = int_inv_sqrt_quad(
+                &q,
+                var,
+                #[cfg(feature = "assume")]
+                assumptions,
+            )?;
             return Some(if poly_expr.is_one() {
                 base
             } else {
@@ -561,12 +656,22 @@ fn try_poly_over_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
     }
     let coeffs = poly_coeffs_in_var(poly_expr, var)?;
     let max_k = coeffs.len().checked_sub(1)? as u32;
-    let table = table_inv_sqrt_quad(&q, var, max_k)?;
+    let table = table_inv_sqrt_quad(
+        &q,
+        var,
+        max_k,
+        #[cfg(feature = "assume")]
+        assumptions,
+    )?;
     Some(combine_table(&coeffs, &table))
 }
 
 /// Integrate `P(x) * sqrt(a*x^2 + b*x + c)`.
-fn try_poly_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
+fn try_poly_sqrt_quad(
+    expr: &Expr,
+    var: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<Expr> {
     if let Some(q_expr) = match_sqrt(expr) {
         let q = extract_quadratic(q_expr, var)?;
         if q.a.is_zero() {
@@ -590,7 +695,12 @@ fn try_poly_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
         if d_neg.is_zero() {
             return Some(t1);
         }
-        let i0 = int_inv_sqrt_quad(&q, var)?;
+        let i0 = int_inv_sqrt_quad(
+            &q,
+            var,
+            #[cfg(feature = "assume")]
+            assumptions,
+        )?;
         let coef = simplify_c(Expr::div(
             d_neg,
             simplify_c(Expr::mul(Expr::int(8), q.a.clone())),
@@ -613,7 +723,13 @@ fn try_poly_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
     }
     let coeffs = poly_coeffs_in_var(poly_expr, var)?;
     let max_k = coeffs.len().checked_sub(1)? as u32;
-    let table = table_sqrt_quad(&q, var, max_k)?;
+    let table = table_sqrt_quad(
+        &q,
+        var,
+        max_k,
+        #[cfg(feature = "assume")]
+        assumptions,
+    )?;
     Some(combine_table(&coeffs, &table))
 }
 
@@ -751,8 +867,179 @@ fn try_over_quad_odd_half_pow(expr: &Expr, var: &str) -> Option<Expr> {
     })
 }
 
+/// Integrate `sqrt(R)/x`, `sqrt(R)/x^2`, `sqrt(R^3)/x`, `sqrt(R^3)/x^2`
+/// where `R = a*x^2 + b*x + c` (`a, c != 0`).
+fn try_sqrt_quad_over_x_pow(
+    expr: &Expr,
+    var: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<Expr> {
+    let Expr::Div(num, den) = expr else {
+        return None;
+    };
+    let x_pow = match den.as_ref() {
+        Expr::Var(v) if v == var => 1u32,
+        Expr::Pow(b, e) if matches!(b.as_ref(), Expr::Var(v) if v == var) => {
+            let r = eval_const(e)?;
+            if r == Rat::from_int(2) {
+                2u32
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    let (is_3_2, q_expr) = if let Some(q) = match_sqrt(num) {
+        (false, q)
+    } else if let Some(q) = match_3_2(num) {
+        (true, q)
+    } else {
+        return None;
+    };
+    let q = extract_quadratic(q_expr, var)?;
+    if q.a.is_zero() || q.c.is_zero() {
+        return None;
+    }
+    let sqrt_q = Expr::sqrt(q.expr.clone());
+    let i0 = int_inv_sqrt_quad(
+        &q,
+        var,
+        #[cfg(feature = "assume")]
+        assumptions,
+    )?;
+    let i_x_sqrt = try_inv_x_sqrt_quad(
+        &Expr::div(Expr::int(1), Expr::mul(Expr::var(var), sqrt_q.clone())),
+        var,
+        #[cfg(feature = "assume")]
+        assumptions,
+    )?;
+
+    // ∫ sqrt(R)/x dx = sqrt(R) + (b/2)*I_0 + c*∫ dx/(x*sqrt(R))
+    let int_sqrt_over_x = || -> Expr {
+        let mut res = sqrt_q.clone();
+        if !q.b.is_zero() {
+            res = Expr::add(
+                res,
+                Expr::mul(simplify_c(Expr::div(q.b.clone(), Expr::int(2))), i0.clone()),
+            );
+        }
+        Expr::add(res, Expr::mul(q.c.clone(), i_x_sqrt.clone()))
+    };
+    // ∫ sqrt(R)/x^2 dx = -sqrt(R)/x + a*I_0 + (b/2)*∫ dx/(x*sqrt(R))
+    let int_sqrt_over_x2 = || -> Expr {
+        let mut res = Expr::add(
+            Expr::neg(Expr::div(sqrt_q.clone(), Expr::var(var))),
+            Expr::mul(q.a.clone(), i0.clone()),
+        );
+        if !q.b.is_zero() {
+            res = Expr::add(
+                res,
+                Expr::mul(
+                    simplify_c(Expr::div(q.b.clone(), Expr::int(2))),
+                    i_x_sqrt.clone(),
+                ),
+            );
+        }
+        res
+    };
+
+    match (is_3_2, x_pow) {
+        (false, 1) => Some(int_sqrt_over_x()),
+        (false, 2) => Some(int_sqrt_over_x2()),
+        (true, 1) => {
+            // R^(3/2)/x = (a*x + b)*sqrt(R) + c*sqrt(R)/x
+            let poly_part = Expr::add(Expr::mul(q.a.clone(), Expr::var(var)), q.b.clone());
+            let j_part = try_poly_sqrt_quad(
+                &Expr::mul(poly_part, sqrt_q.clone()),
+                var,
+                #[cfg(feature = "assume")]
+                assumptions,
+            )?;
+            Some(Expr::add(j_part, Expr::mul(q.c.clone(), int_sqrt_over_x())))
+        }
+        (true, 2) => {
+            // R^(3/2)/x^2 = a*sqrt(R) + b*sqrt(R)/x + c*sqrt(R)/x^2
+            let j0 = try_poly_sqrt_quad(
+                &sqrt_q,
+                var,
+                #[cfg(feature = "assume")]
+                assumptions,
+            )?;
+            let mut res = Expr::add(
+                Expr::mul(q.a.clone(), j0),
+                Expr::mul(q.c.clone(), int_sqrt_over_x2()),
+            );
+            if !q.b.is_zero() {
+                res = Expr::add(res, Expr::mul(q.b.clone(), int_sqrt_over_x()));
+            }
+            Some(res)
+        }
+        _ => None,
+    }
+}
+
+/// Integrate `k / (x * R^(3/2))` where `R = a*x^2 + b*x + c`, `c != 0`:
+/// `∫ dx / (x * R^(3/2)) = 1/(c*sqrt(R)) - (b/(2c)) * ∫ dx/R^(3/2) + (1/c) * ∫ dx/(x*sqrt(R))`.
+fn try_inv_x_quad_3_2(
+    expr: &Expr,
+    var: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<Expr> {
+    let Expr::Div(num, den) = expr else {
+        return None;
+    };
+    if !is_constant_wrt(num, var) {
+        return None;
+    }
+    let Expr::Mul(da, db) = den.as_ref() else {
+        return None;
+    };
+    let q_expr = if matches!(da.as_ref(), Expr::Var(v) if v == var) {
+        match_3_2(db)?
+    } else if matches!(db.as_ref(), Expr::Var(v) if v == var) {
+        match_3_2(da)?
+    } else {
+        return None;
+    };
+    let q = extract_quadratic(q_expr, var)?;
+    if q.c.is_zero() {
+        return None;
+    }
+    let t1 = Expr::div(
+        Expr::int(1),
+        Expr::mul(q.c.clone(), Expr::sqrt(q.expr.clone())),
+    );
+    let i_x_sqrt = try_inv_x_sqrt_quad(
+        &Expr::div(
+            Expr::int(1),
+            Expr::mul(Expr::var(var), Expr::sqrt(q.expr.clone())),
+        ),
+        var,
+        #[cfg(feature = "assume")]
+        assumptions,
+    )?;
+    let mut base = Expr::add(t1, Expr::div(i_x_sqrt, q.c.clone()));
+    if !q.b.is_zero() {
+        let i_32 = try_over_quad_3_2(
+            &Expr::div(Expr::int(1), Expr::pow(q.expr.clone(), Expr::frac(3, 2))),
+            var,
+        )?;
+        let coef = simplify_c(Expr::div(q.b, Expr::mul(Expr::int(2), q.c)));
+        base = Expr::sub(base, Expr::mul(coef, i_32));
+    }
+    Some(if num.is_one() {
+        base
+    } else {
+        Expr::mul((**num).clone(), base)
+    })
+}
+
 /// Integrate `k / (x * sqrt(a*x^2 + b*x + c))` (full `den1den1`).
-fn try_inv_x_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
+fn try_inv_x_sqrt_quad(
+    expr: &Expr,
+    var: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<Expr> {
     let Expr::Div(num, den) = expr else {
         return None;
     };
@@ -791,7 +1078,12 @@ fn try_inv_x_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
             c: q.a.clone(),
             expr: q_u_expr,
         };
-        let int_u = int_inv_sqrt_quad(&q_u, u_name)?;
+        let int_u = int_inv_sqrt_quad(
+            &q_u,
+            u_name,
+            #[cfg(feature = "assume")]
+            assumptions,
+        )?;
         let inv_x = Expr::div(Expr::int(1), Expr::var(var));
         let base = Expr::neg(subst_var_local(&int_u, u_name, &inv_x));
         return Some(if num.is_one() {

@@ -817,6 +817,32 @@ pub(crate) fn try_u_sub(expr: &Expr, var: &str) -> Option<Expr> {
                     });
                 }
             }
+            let pow_pair = match den.as_ref() {
+                Expr::Pow(u, p) if is_constant_wrt(p, var) => {
+                    Some((u.as_ref(), Expr::neg((**p).clone())))
+                }
+                Expr::Sqrt(u) => Some((u.as_ref(), Expr::frac(-1, 2))),
+                _ => None,
+            };
+            if let Some((u, p)) = pow_pair {
+                let du = differentiate(u, var);
+                if !du.is_zero()
+                    && let Ok(ratio) = ratsimp(&Expr::div((**num).clone(), du))
+                    && is_constant_wrt(&ratio, var)
+                    && !ratio.is_zero()
+                {
+                    if p == Expr::int(-1) {
+                        return Some(Expr::mul(ratio, Expr::ln(u.clone())));
+                    }
+                    let p1 = simplify_param(Expr::add(p, Expr::int(1)));
+                    if !p1.is_zero() {
+                        return Some(Expr::div(
+                            Expr::mul(ratio, Expr::pow(u.clone(), p1.clone())),
+                            p1,
+                        ));
+                    }
+                }
+            }
             #[cfg(feature = "specfn")]
             if let Some((Expr::E, u_num, v_num)) = extract_exp_form(num, var)
                 && v_num.is_one()
@@ -884,6 +910,25 @@ pub(crate) fn try_u_sub(expr: &Expr, var: &str) -> Option<Expr> {
                 return Some(Expr::sub(term1, term2));
             }
             if is_constant_wrt(num, var) {
+                if let Expr::Sqrt(rad) = den.as_ref()
+                    && let Some((b, _exp, a, c)) = match_linear_exp_den(rad, var)
+                    && !a.is_zero()
+                    && !b.is_zero()
+                    && !c.is_zero()
+                {
+                    let sq_a = Expr::sqrt(a);
+                    let sq_rad = Expr::sqrt((**rad).clone());
+                    let inner = Expr::div(
+                        Expr::sub(sq_rad.clone(), sq_a.clone()),
+                        Expr::add(sq_rad, sq_a.clone()),
+                    );
+                    let base_result = Expr::div(Expr::ln(inner), Expr::mul(c, sq_a));
+                    return Some(if num.is_one() {
+                        base_result
+                    } else {
+                        Expr::mul((**num).clone(), base_result)
+                    });
+                }
                 let (linear, power) = match den.as_ref() {
                     Expr::Pow(base, exp) if matches!(exp.as_ref(), Expr::Const(r) if *r == crate::rational::Rat::from_int(2)) => {
                         (base.as_ref(), 2)
@@ -964,46 +1009,52 @@ pub(crate) fn try_integrate_product_special(expr: &Expr, var: &str) -> Option<Ex
     None
 }
 
-/// Flatten an `Expr::Mul` tree into factors.
+/// Flatten an `Expr::Mul` / `Expr::Div` tree into `(factor, is_denom)` pairs.
 #[cfg(feature = "specfn")]
-fn flatten_mul_factors<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
-    if let Expr::Mul(a, b) = e {
-        flatten_mul_factors(a, out);
-        flatten_mul_factors(b, out);
-    } else {
-        out.push(e);
+fn flatten_mul_div_factors<'a>(e: &'a Expr, is_denom: bool, out: &mut Vec<(&'a Expr, bool)>) {
+    match e {
+        Expr::Mul(a, b) => {
+            flatten_mul_div_factors(a, is_denom, out);
+            flatten_mul_div_factors(b, is_denom, out);
+        }
+        Expr::Div(a, b) => {
+            flatten_mul_div_factors(a, is_denom, out);
+            flatten_mul_div_factors(b, !is_denom, out);
+        }
+        _ => out.push((e, is_denom)),
     }
 }
 
-/// Universal product-of-exponentials combiner:
-/// Collapses `C * z^m * prod_i b_i^(v_i * u_i(z))` into
-/// `C * z^m * exp(sum_i v_i * ln(b_i) * u_i(z))` and dispatches to
+/// Universal product/quotient-of-exponentials combiner:
+/// Collapses `C * z^m * prod_i b_i^(s_i * v_i * u_i(z))` into
+/// `C * z^m * exp(sum_i s_i * v_i * ln(b_i) * u_i(z))` and dispatches to
 /// `integrate_z_pow_times_exp_form` (or quadratic `erfi` form when `m = 0`).
 #[cfg(feature = "specfn")]
 fn try_combine_exp_product(expr: &Expr, var: &str) -> Option<Expr> {
-    if !matches!(expr, Expr::Mul(_, _)) {
+    if !matches!(expr, Expr::Mul(_, _) | Expr::Div(_, _)) {
         return None;
     }
     let mut factors = Vec::new();
-    flatten_mul_factors(expr, &mut factors);
+    flatten_mul_div_factors(expr, false, &mut factors);
 
-    let mut const_factors: Vec<Expr> = Vec::new();
+    let mut const_factors: Vec<(Expr, bool)> = Vec::new();
     let mut m_acc: Option<Expr> = None;
     let mut exp_count = 0usize;
     let mut u_acc: Option<Expr> = None;
 
-    for fac in factors {
+    for (fac, is_denom) in factors {
         if crate::cancel::is_cancelled() {
             return None;
         }
         if is_constant_wrt(fac, var) {
-            const_factors.push(fac.clone());
+            const_factors.push((fac.clone(), is_denom));
             continue;
         }
         if let Some(p) = extract_var_power(fac, var) {
+            let signed_p = if is_denom { Expr::neg(p) } else { p };
             m_acc = Some(match m_acc {
-                Some(prev) => simplify_param(Expr::add(prev, p)),
-                None => p,
+                Some(prev) => simplify_param(Expr::add(prev, signed_p)),
+                None => signed_p,
             });
             continue;
         }
@@ -1019,9 +1070,10 @@ fn try_combine_exp_product(expr: &Expr, var: &str) -> Option<Expr> {
             } else {
                 Expr::mul(Expr::ln(base), vu)
             };
+            let signed_term = if is_denom { Expr::neg(term) } else { term };
             u_acc = Some(match u_acc {
-                Some(prev) => Expr::add(prev, term),
-                None => term,
+                Some(prev) => Expr::add(prev, signed_term),
+                None => signed_term,
             });
             continue;
         }
@@ -1047,9 +1099,13 @@ fn try_combine_exp_product(expr: &Expr, var: &str) -> Option<Expr> {
     .or_else(|| try_integrate_sqrt_linear_exp(&m, &u_combined, var))?;
 
     let mut out = core;
-    for c in const_factors {
+    for (c, is_denom) in const_factors {
         if !c.is_one() {
-            out = Expr::mul(c, out);
+            out = if is_denom {
+                Expr::div(out, c)
+            } else {
+                Expr::mul(c, out)
+            };
         }
     }
     Some(out)
@@ -1191,7 +1247,14 @@ fn try_integrate_pow_quadratic_exp(m: &Expr, u: &Expr, var: &str) -> Option<Expr
     {
         let mut binom_c = BigInt::from(1);
         let mut sum: Option<Expr> = None;
+        let b_is_zero = b.is_zero();
         for k in 0..=n {
+            if b_is_zero && k < n {
+                if k < n {
+                    binom_c = (&binom_c * BigInt::from(n - k)) / BigInt::from(k + 1);
+                }
+                continue;
+            }
             let neg_b_pow = if n - k == 0 {
                 Expr::int(1)
             } else {

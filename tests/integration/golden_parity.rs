@@ -570,10 +570,49 @@ fn strip_neg_expr(e: &Expr) -> Option<Expr> {
 
 fn abstract_opaque_calls(e: &Expr, table: &mut Vec<Expr>) -> Expr {
     match e {
+        Expr::SpecialFn(kind, args) => {
+            let norm_args: Vec<Expr> = args.iter().map(sym_core::simp::simp).collect();
+            let norm = Expr::Call(kind.as_str().to_string(), norm_args);
+            if let Some(idx) = table.iter().position(|t| {
+                if let (Expr::Call(tn, ta), Expr::Call(nn, na)) = (t, &norm) {
+                    tn == nn
+                        && ta.len() == na.len()
+                        && ta.iter().zip(na.iter()).all(|(x, y)| {
+                            x == y
+                                || structurally_equivalent(x, y, 0)
+                                || (x.node_count() + y.node_count() <= 128
+                                    && sym_core::simp::simp(&Expr::sub(x.clone(), y.clone()))
+                                        .is_zero())
+                        })
+                } else {
+                    false
+                }
+            }) {
+                Expr::var(&format!("__call_{idx}"))
+            } else {
+                let idx = table.len();
+                table.push(norm);
+                Expr::var(&format!("__call_{idx}"))
+            }
+        }
         Expr::Call(name, args) => {
-            let norm_args: Vec<Expr> = args.iter().map(|a| sym_core::simp::simp(a)).collect();
+            let norm_args: Vec<Expr> = args.iter().map(sym_core::simp::simp).collect();
             let norm = Expr::Call(name.clone(), norm_args);
-            if let Some(idx) = table.iter().position(|t| t == &norm) {
+            if let Some(idx) = table.iter().position(|t| {
+                if let (Expr::Call(tn, ta), Expr::Call(nn, na)) = (t, &norm) {
+                    tn == nn
+                        && ta.len() == na.len()
+                        && ta.iter().zip(na.iter()).all(|(x, y)| {
+                            x == y
+                                || structurally_equivalent(x, y, 0)
+                                || (x.node_count() + y.node_count() <= 128
+                                    && sym_core::simp::simp(&Expr::sub(x.clone(), y.clone()))
+                                        .is_zero())
+                        })
+                } else {
+                    false
+                }
+            }) {
                 Expr::var(&format!("__call_{idx}"))
             } else {
                 let idx = table.len();
@@ -606,98 +645,213 @@ fn abstract_opaque_calls(e: &Expr, table: &mut Vec<Expr>) -> Expr {
     }
 }
 
-fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
+fn flatten_mul_signed<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+    if let Expr::Mul(a, b) = e {
+        flatten_mul_signed(a, out);
+        flatten_mul_signed(b, out);
+    } else {
+        out.push(e);
+    }
+}
+
+fn flatten_add_terms<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+    if let Expr::Add(a, b) = e {
+        flatten_add_terms(a, out);
+        flatten_add_terms(b, out);
+    } else {
+        out.push(e);
+    }
+}
+
+fn multiset_structurally_eq(xs: &[&Expr], ys: &[&Expr], depth: usize) -> bool {
+    if xs.len() != ys.len() || xs.len() > 16 {
+        return false;
+    }
+    let mut used = vec![false; ys.len()];
+    for x in xs {
+        let mut found = false;
+        for (j, y) in ys.iter().enumerate() {
+            if !used[j] && structurally_equivalent(x, y, depth + 1) {
+                used[j] = true;
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_neg_pair(a: &Expr, b: &Expr, depth: usize) -> bool {
+    if depth > 32 {
+        return false;
+    }
+    match (a, b) {
+        (Expr::Const(r1), Expr::Const(r2)) => *r1 == -r2,
+        (Expr::Neg(x), y) | (y, Expr::Neg(x)) => structurally_equivalent(x, y, depth + 1),
+        (Expr::Div(n1, d1), Expr::Div(n2, d2)) => {
+            structurally_equivalent(d1, d2, depth + 1) && is_neg_pair(n1, n2, depth + 1)
+        }
+        _ => false,
+    }
+}
+
+fn structurally_equivalent(actual: &Expr, expected: &Expr, depth: usize) -> bool {
+    if depth > 32 {
+        return false;
+    }
     if actual == expected {
         return true;
     }
     if let (Some(a1), Some(a2)) = (strip_neg_expr(actual), strip_neg_expr(expected))
-        && exprs_equivalent(&a1, &a2)
+        && structurally_equivalent(&a1, &a2, depth + 1)
+    {
+        return true;
+    }
+    // Treat `Const(-k)` and `Neg(Const(k))` as equal.
+    if let (Expr::Const(r1), Expr::Neg(inner)) | (Expr::Neg(inner), Expr::Const(r1)) =
+        (actual, expected)
+        && let Expr::Const(r2) = inner.as_ref()
+        && *r1 == -r2
+    {
+        return true;
+    }
+    // Treat `-(a / b)` and `(-a) / b` as equal at any depth.
+    match (actual, expected) {
+        (Expr::Div(n1, d1), Expr::Neg(inner2))
+            if matches!(n1.as_ref(), Expr::Neg(_))
+                && matches!(inner2.as_ref(), Expr::Div(_, _)) =>
+        {
+            if let (Expr::Neg(a1), Expr::Div(a2, d2)) = (n1.as_ref(), inner2.as_ref()) {
+                return structurally_equivalent(a1, a2, depth + 1)
+                    && structurally_equivalent(d1, d2, depth + 1);
+            }
+        }
+        (Expr::Neg(inner1), Expr::Div(n2, d2))
+            if matches!(inner1.as_ref(), Expr::Div(_, _))
+                && matches!(n2.as_ref(), Expr::Neg(_)) =>
+        {
+            if let (Expr::Div(a1, d1), Expr::Neg(a2)) = (inner1.as_ref(), n2.as_ref()) {
+                return structurally_equivalent(a1, a2, depth + 1)
+                    && structurally_equivalent(d1, d2, depth + 1);
+            }
+        }
+        // Treat `x^(-1/2)` and `1/sqrt(x)` and `x^(-p)` and `1/x^p` as equal.
+        (Expr::Pow(b, e), Expr::Div(n, d)) | (Expr::Div(n, d), Expr::Pow(b, e)) if n.is_one() => {
+            if let Expr::Sqrt(sb) = d.as_ref()
+                && structurally_equivalent(b, sb, depth + 1)
+                && structurally_equivalent(e, &Expr::frac(-1, 2), depth + 1)
+            {
+                return true;
+            }
+            if let Expr::Pow(db, de) = d.as_ref()
+                && structurally_equivalent(b, db, depth + 1)
+                && is_neg_pair(e, de, depth + 1)
+            {
+                return true;
+            }
+            if structurally_equivalent(b, d, depth + 1)
+                && structurally_equivalent(e, &Expr::int(-1), depth + 1)
+            {
+                return true;
+            }
+        }
+        // Treat `-x^(-p)` and `(-1)/x^p` (and `-x^(-1/2)` vs `(-1)/sqrt(x)`) as equal.
+        (Expr::Neg(inner), Expr::Div(n, d)) | (Expr::Div(n, d), Expr::Neg(inner))
+            if is_neg_pair(n, &Expr::int(1), depth + 1)
+                && structurally_equivalent(
+                    inner,
+                    &Expr::div(Expr::int(1), (**d).clone()),
+                    depth + 1,
+                ) =>
+        {
+            return true;
+        }
+        _ => {}
+    }
+    // Treat `-(a/b)` and `(-a)/b` (including `Const(-a)`) as equal.
+    if let (Expr::Neg(inner), Expr::Div(n, d)) | (Expr::Div(n, d), Expr::Neg(inner)) =
+        (actual, expected)
+        && let Expr::Div(n2, d2) = inner.as_ref()
+        && structurally_equivalent(d, d2, depth + 1)
+        && is_neg_pair(n, n2, depth + 1)
     {
         return true;
     }
     match (actual, expected) {
         (Expr::Integral(f1, v1), Expr::Integral(f2, v2))
         | (Expr::Derivative(f1, v1), Expr::Derivative(f2, v2)) => {
-            return exprs_equivalent(f1, f2) && exprs_equivalent(v1, v2);
+            structurally_equivalent(f1, f2, depth + 1) && structurally_equivalent(v1, v2, depth + 1)
         }
         (Expr::Integral(f1, v1), Expr::Call(n, cargs))
         | (Expr::Call(n, cargs), Expr::Integral(f1, v1))
             if n == "integrate" && cargs.len() == 2 =>
         {
-            return exprs_equivalent(f1, &cargs[0]) && exprs_equivalent(v1, &cargs[1]);
+            structurally_equivalent(f1, &cargs[0], depth + 1)
+                && structurally_equivalent(v1, &cargs[1], depth + 1)
         }
         (Expr::Derivative(f1, v1), Expr::Call(n, cargs))
         | (Expr::Call(n, cargs), Expr::Derivative(f1, v1))
             if n == "diff" && cargs.len() == 2 =>
         {
-            return exprs_equivalent(f1, &cargs[0]) && exprs_equivalent(v1, &cargs[1]);
+            structurally_equivalent(f1, &cargs[0], depth + 1)
+                && structurally_equivalent(v1, &cargs[1], depth + 1)
         }
-        (Expr::Call(n1, a1), Expr::Call(n2, a2)) if n1 == n2 && a1.len() == a2.len() => {
-            if a1
-                .iter()
+        (Expr::Call(n1, a1), Expr::Call(n2, a2)) if n1 == n2 && a1.len() == a2.len() => a1
+            .iter()
+            .zip(a2.iter())
+            .all(|(x, y)| structurally_equivalent(x, y, depth + 1)),
+        (Expr::SpecialFn(k1, a1), Expr::SpecialFn(k2, a2)) if k1 == k2 && a1.len() == a2.len() => {
+            a1.iter()
                 .zip(a2.iter())
-                .all(|(x, y)| exprs_equivalent(x, y))
-            {
-                return true;
-            }
+                .all(|(x, y)| structurally_equivalent(x, y, depth + 1))
         }
-        (Expr::Neg(a1), Expr::Neg(a2)) => {
-            if exprs_equivalent(a1, a2) {
-                return true;
-            }
-        }
-        (Expr::Mul(a1, b1), Expr::Mul(a2, b2)) => {
-            if (exprs_equivalent(a1, a2) && exprs_equivalent(b1, b2))
-                || (exprs_equivalent(a1, b2) && exprs_equivalent(b1, a2))
-            {
-                return true;
-            }
-        }
-        (Expr::Div(a1, b1), Expr::Div(a2, b2)) => {
-            if exprs_equivalent(a1, a2) && exprs_equivalent(b1, b2) {
-                return true;
-            }
-        }
-        (Expr::Div(num1, b1), Expr::Neg(inner2))
-            if matches!(num1.as_ref(), Expr::Neg(_))
-                && matches!(inner2.as_ref(), Expr::Div(_, _)) =>
+        (Expr::SpecialFn(k, a1), Expr::Call(n, a2))
+        | (Expr::Call(n, a2), Expr::SpecialFn(k, a1))
+            if k.as_str() == n && a1.len() == a2.len() =>
         {
-            if let (Expr::Neg(a1), Expr::Div(a2, b2)) = (num1.as_ref(), inner2.as_ref())
-                && exprs_equivalent(a1, a2)
-                && exprs_equivalent(b1, b2)
-            {
-                return true;
-            }
+            a1.iter()
+                .zip(a2.iter())
+                .all(|(x, y)| structurally_equivalent(x, y, depth + 1))
         }
-        (Expr::Neg(inner1), Expr::Div(num2, b2))
-            if matches!(inner1.as_ref(), Expr::Div(_, _))
-                && matches!(num2.as_ref(), Expr::Neg(_)) =>
-        {
-            if let (Expr::Div(a1, b1), Expr::Neg(a2)) = (inner1.as_ref(), num2.as_ref())
-                && exprs_equivalent(a1, a2)
-                && exprs_equivalent(b1, b2)
-            {
-                return true;
-            }
+        (Expr::Neg(a1), Expr::Neg(a2)) => structurally_equivalent(a1, a2, depth + 1),
+        (Expr::Mul(_, _), Expr::Mul(_, _)) => {
+            let mut xs = Vec::new();
+            let mut ys = Vec::new();
+            flatten_mul_signed(actual, &mut xs);
+            flatten_mul_signed(expected, &mut ys);
+            multiset_structurally_eq(&xs, &ys, depth)
         }
-        (Expr::Pow(a1, b1), Expr::Pow(a2, b2)) => {
-            if exprs_equivalent(a1, a2) && exprs_equivalent(b1, b2) {
-                return true;
-            }
+        (Expr::Add(_, _), Expr::Add(_, _)) => {
+            let mut xs = Vec::new();
+            let mut ys = Vec::new();
+            flatten_add_terms(actual, &mut xs);
+            flatten_add_terms(expected, &mut ys);
+            multiset_structurally_eq(&xs, &ys, depth)
         }
-        _ => {}
+        (Expr::Div(a1, b1), Expr::Div(a2, b2)) | (Expr::Pow(a1, b1), Expr::Pow(a2, b2)) => {
+            structurally_equivalent(a1, a2, depth + 1) && structurally_equivalent(b1, b2, depth + 1)
+        }
+        _ => false,
     }
-    if let (Expr::Add(a1, a2), Expr::Add(e1, e2)) = (actual, expected)
-        && ((exprs_equivalent(a1, e1) && exprs_equivalent(a2, e2))
-            || (exprs_equivalent(a1, e2) && exprs_equivalent(a2, e1)))
-    {
+}
+
+fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
+    if actual == expected || structurally_equivalent(actual, expected, 0) {
         return true;
+    }
+    if sym_core::cancel::is_cancelled() {
+        return false;
     }
     let diff = Expr::sub(actual.clone(), expected.clone());
-    if sym_core::simp::simp(&diff).is_zero() {
+    if diff.node_count() <= 512 && sym_core::simp::simp(&diff).is_zero() {
         return true;
     }
-    if let Ok(rat) = ratsimp(&diff)
+    if !sym_core::cancel::is_cancelled()
+        && diff.node_count() <= 1024
+        && let Ok(rat) = ratsimp(&diff)
         && rat.is_zero()
     {
         return true;
@@ -705,16 +859,21 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     let mut call_table = Vec::new();
     let abs_a = abstract_opaque_calls(actual, &mut call_table);
     let abs_e = abstract_opaque_calls(expected, &mut call_table);
-    if !call_table.is_empty() {
+    if !call_table.is_empty() && !sym_core::cancel::is_cancelled() {
         let abs_diff = Expr::sub(abs_a, abs_e);
-        if sym_core::simp::simp(&abs_diff).is_zero() {
+        if abs_diff.node_count() <= 512 && sym_core::simp::simp(&abs_diff).is_zero() {
             return true;
         }
-        if let Ok(rat) = ratsimp(&abs_diff)
+        if !sym_core::cancel::is_cancelled()
+            && abs_diff.node_count() <= 1024
+            && let Ok(rat) = ratsimp(&abs_diff)
             && rat.is_zero()
         {
             return true;
         }
+    }
+    if sym_core::cancel::is_cancelled() {
+        return false;
     }
     USED_NUMERIC_PROBE.with(|f| f.set(true));
     let vars = diff.variables();
@@ -2665,6 +2824,12 @@ fn eval_values_equivalent(
             let env = sym_core::eval::Env::new();
             let qv = sym_core::eval::eval_quoted(&env, s);
             if matches!(qv, Value::Quoted(_)) {
+                if let (Ok(e1), Some(e2)) = (
+                    sym_core::parser::maxima::parse_maxima(&qv.to_maxima_string()),
+                    other.as_expr(),
+                ) {
+                    return exprs_equivalent(&e1, &e2);
+                }
                 qv.to_maxima_string() == other.to_maxima_string()
             } else {
                 eval_values_equivalent(&qv, other)
@@ -2674,6 +2839,12 @@ fn eval_values_equivalent(
             let env = sym_core::eval::Env::new();
             let qv = sym_core::eval::eval_quoted(&env, s);
             if matches!(qv, Value::Quoted(_)) {
+                if let (Some(e1), Ok(e2)) = (
+                    other.as_expr(),
+                    sym_core::parser::maxima::parse_maxima(&qv.to_maxima_string()),
+                ) {
+                    return exprs_equivalent(&e1, &e2);
+                }
                 other.to_maxima_string() == qv.to_maxima_string()
             } else {
                 eval_values_equivalent(other, &qv)
@@ -2790,12 +2961,7 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
 
         let t0 = trace_slow.then(std::time::Instant::now);
         let actual_res = eval_with_deadline(&mut session, inp);
-        if let Some(start) = t0 {
-            let ms = start.elapsed().as_millis();
-            if ms > 1000 {
-                eprintln!("  SLOW #{} ({ms}ms): {inp}", idx + 1);
-            }
-        }
+        let eval_ms = t0.map(|s| s.elapsed().as_millis()).unwrap_or(0);
         let actual = match actual_res {
             Ok(v) => v,
             Err(sym_core::eval::EvalError::Unsupported(reason)) => {
@@ -2904,7 +3070,32 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
         };
 
         USED_NUMERIC_PROBE.with(|f| f.set(false));
-        if eval_values_equivalent(&actual, &expected) {
+        let eq_t0 = trace_slow.then(std::time::Instant::now);
+        let eq_ok = eval_with_deadline_bool(5, || {
+            if eval_values_equivalent(&actual, &expected) {
+                return true;
+            }
+            if let Some(var) = extract_indef_integrate_var(inp)
+                && let (Some(ae), Some(be)) = (actual.as_expr(), expected.as_expr())
+                && !expr_contains_integral(&ae)
+                && !expr_contains_integral(&be)
+            {
+                let da = sym_core::simp::simp(&sym_core::diff::differentiate(&ae, &var));
+                let de = sym_core::simp::simp(&sym_core::diff::differentiate(&be, &var));
+                if !sym_core::cancel::is_cancelled() && exprs_equivalent(&da, &de) {
+                    return true;
+                }
+            }
+            false
+        });
+        let eq_ms = eq_t0.map(|s| s.elapsed().as_millis()).unwrap_or(0);
+        if trace_slow && (eval_ms + eq_ms) > 1000 {
+            eprintln!(
+                "  SLOW #{} (eval={eval_ms}ms, eq={eq_ms}ms): {inp}",
+                idx + 1
+            );
+        }
+        if eq_ok {
             stats.passed += 1;
             if USED_NUMERIC_PROBE.with(|f| f.get()) {
                 stats.passed_numeric += 1;
@@ -3013,6 +3204,111 @@ fn phase_f02_parity_gates() {
 }
 
 /// Evaluate one pair under a wall-clock deadline so a runaway pair fails instead of hanging.
+fn eval_with_deadline_bool<F: FnOnce() -> bool>(secs: u64, f: F) -> bool {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    let token = sym_core::cancel::CancelToken::new();
+    let (tx, rx) = channel::<()>();
+    let watched = token.clone();
+    let watchdog = std::thread::spawn(move || {
+        if rx.recv_timeout(std::time::Duration::from_secs(secs)) == Err(RecvTimeoutError::Timeout) {
+            watched.cancel();
+        }
+    });
+    let result = sym_core::cancel::with_cancel_token(&token, f);
+    drop(tx);
+    let _ = watchdog.join();
+    result
+}
+
+fn expr_contains_integral(e: &Expr) -> bool {
+    match e {
+        Expr::Integral(_, _) => true,
+        Expr::Call(n, _) if n == "integrate" => true,
+        Expr::Add(a, b)
+        | Expr::Sub(a, b)
+        | Expr::Mul(a, b)
+        | Expr::Div(a, b)
+        | Expr::Pow(a, b)
+        | Expr::Atan2(a, b)
+        | Expr::Derivative(a, b) => expr_contains_integral(a) || expr_contains_integral(b),
+        Expr::Neg(a)
+        | Expr::Sin(a)
+        | Expr::Cos(a)
+        | Expr::Tan(a)
+        | Expr::Exp(a)
+        | Expr::Ln(a)
+        | Expr::Sqrt(a)
+        | Expr::Sinh(a)
+        | Expr::Cosh(a)
+        | Expr::Tanh(a)
+        | Expr::Asin(a)
+        | Expr::Acos(a)
+        | Expr::Atan(a)
+        | Expr::Abs(a)
+        | Expr::Factorial(a) => expr_contains_integral(a),
+        Expr::Sum(a, b, c, d) => {
+            expr_contains_integral(a)
+                || expr_contains_integral(b)
+                || expr_contains_integral(c)
+                || expr_contains_integral(d)
+        }
+        Expr::Call(_, args) => args.iter().any(expr_contains_integral),
+        Expr::Matrix(rows) => rows.iter().any(|r| r.iter().any(expr_contains_integral)),
+        _ => false,
+    }
+}
+
+fn extract_indef_integrate_var(inp: &str) -> Option<String> {
+    let trimmed = inp
+        .trim()
+        .trim_end_matches(';')
+        .trim_end_matches('$')
+        .trim();
+    // Strip trailing Maxima evflag/evfun modifiers like `, gamma_expand:true, logcontract`.
+    let head = {
+        let mut depth = 0usize;
+        let mut cut = trimmed.len();
+        for (i, ch) in trimmed.char_indices() {
+            match ch {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth = depth.saturating_sub(1),
+                ',' if depth == 0 => {
+                    cut = i;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        trimmed[..cut].trim()
+    };
+    let stmt = sym_core::eval::parser::parse_stmt(head).ok()?;
+    fn unwrap_call(s: &sym_core::eval::Stmt) -> Option<String> {
+        match s {
+            sym_core::eval::Stmt::Call(callee, args)
+                if matches!(callee.as_ref(), sym_core::eval::Stmt::Var(n) if n == "integrate")
+                    && args.len() == 2 =>
+            {
+                if let sym_core::eval::Stmt::Var(v) = &args[1] {
+                    Some(v.clone())
+                } else {
+                    None
+                }
+            }
+            sym_core::eval::Stmt::Call(callee, args)
+                if matches!(
+                    callee.as_ref(),
+                    sym_core::eval::Stmt::Var(n)
+                        if matches!(n.as_str(), "factor" | "ratsimp" | "radcan" | "expand")
+                ) && args.len() == 1 =>
+            {
+                unwrap_call(&args[0])
+            }
+            _ => None,
+        }
+    }
+    unwrap_call(&stmt)
+}
+
 fn eval_with_deadline(
     session: &mut sym_core::eval::Session,
     input: &str,

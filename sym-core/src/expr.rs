@@ -732,7 +732,12 @@ impl Expr {
                 .eval_exact(args)
                 .and_then(|exact| exact.eval(env))
                 .or_else(|| kind.eval_f64(args, env)),
-            Expr::Call(_, _) => None,
+            Expr::Call(name, args) => match (name.as_str(), args.as_slice()) {
+                ("asinh", [a]) => Some(a.eval(env)?.asinh()),
+                ("acosh", [a]) => Some(a.eval(env)?.acosh()),
+                ("atanh", [a]) => Some(a.eval(env)?.atanh()),
+                _ => None,
+            },
         }
     }
 

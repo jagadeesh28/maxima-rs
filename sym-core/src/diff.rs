@@ -494,6 +494,30 @@ fn diff_special_call(name: &str, args: &[Expr], var: &str) -> Option<Expr> {
         }
     };
     match (name, args) {
+        ("asinh", [u]) => {
+            let du = differentiate(u, var);
+            let base = Expr::div(
+                Expr::int(1),
+                Expr::sqrt(Expr::add(Expr::pow(u.clone(), Expr::int(2)), Expr::int(1))),
+            );
+            Some(mul_du(base, du))
+        }
+        ("acosh", [u]) => {
+            let du = differentiate(u, var);
+            let base = Expr::div(
+                Expr::int(1),
+                Expr::sqrt(Expr::sub(Expr::pow(u.clone(), Expr::int(2)), Expr::int(1))),
+            );
+            Some(mul_du(base, du))
+        }
+        ("atanh", [u]) => {
+            let du = differentiate(u, var);
+            let base = Expr::div(
+                Expr::int(1),
+                Expr::sub(Expr::int(1), Expr::pow(u.clone(), Expr::int(2))),
+            );
+            Some(mul_du(base, du))
+        }
         ("gamma_incomplete", [a, u]) if differentiate(a, var).is_zero() => {
             let du = differentiate(u, var);
             let am1 = sub_one_simple(a);

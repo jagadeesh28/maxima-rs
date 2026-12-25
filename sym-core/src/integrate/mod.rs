@@ -269,7 +269,12 @@ pub fn integrate(expr: &Expr, var: &str) -> Expr {
         };
         let result = integrate_core(expr, var, None);
         if matches!(&result, Expr::Integral(f, v) if **f == *expr && **v == Expr::var(var))
-            && let Some(r) = irinte::try_irinte(expr, var)
+            && let Some(r) = irinte::try_irinte(
+                expr,
+                var,
+                #[cfg(feature = "assume")]
+                None,
+            )
         {
             return r;
         }
@@ -297,7 +302,7 @@ pub fn integrate_with_assumptions(
     };
     let result = integrate_core(expr, var, assumptions);
     if matches!(&result, Expr::Integral(f, v) if **f == *expr && **v == Expr::var(var))
-        && let Some(r) = irinte::try_irinte(expr, var)
+        && let Some(r) = irinte::try_irinte(expr, var, assumptions)
     {
         return r;
     }

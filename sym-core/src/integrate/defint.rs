@@ -273,8 +273,41 @@ fn defint_impl(
     if crate::cancel::is_cancelled() {
         return DefiniteResult::Unevaluated;
     }
+    // Interval reversal: if a > b (e.g., (inf, 0)), negate defint(f, x, b, a).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && af > bf
+    {
+        return match defint_impl(
+            expr,
+            var,
+            b,
+            a,
+            #[cfg(feature = "assume")]
+            assumptions,
+        ) {
+            DefiniteResult::Value(v) => DefiniteResult::Value(fold_const(Expr::neg(v))),
+            other => other,
+        };
+    }
     if has_interior_pole(expr, var, a, b) {
         return DefiniteResult::Divergent;
+    }
+    // Symmetric interval parity: when a + b == 0 (or (minf, inf)).
+    let is_symmetric = matches!(
+        (a, b),
+        (Expr::Var(va), Expr::Var(vb)) if va == "minf" && vb == "inf"
+    ) || crate::simp::simp(&Expr::add(a.clone(), b.clone())).is_zero();
+    if is_symmetric {
+        let f_neg = super::contour::subst_var(expr, var, &Expr::neg(Expr::var(var)));
+        if crate::simp::simp(&Expr::add(expr.clone(), f_neg.clone())).is_zero() {
+            return DefiniteResult::Value(Expr::int(0));
+        }
+        if crate::simp::simp(&Expr::sub(expr.clone(), f_neg)).is_zero()
+            && let Some(DefiniteResult::Value(v)) =
+                super::contour::try_contour_defint(expr, var, &Expr::int(0), b)
+        {
+            return DefiniteResult::Value(fold_const(Expr::mul(Expr::int(2), v)));
+        }
     }
     if let Some(contour_res) = super::contour::try_contour_defint(expr, var, a, b) {
         return contour_res;

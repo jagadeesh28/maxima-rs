@@ -28,6 +28,7 @@ enum Bound {
     Inf,
     Minf,
     TwoPi,
+    Pi,
     PiOver2,
     NegPiOver2,
     Other,
@@ -37,6 +38,7 @@ fn classify_bound(e: &Expr) -> Bound {
     match e {
         Expr::Const(r) if r.is_zero() => Bound::Zero,
         Expr::Const(r) if r.is_one() => Bound::One,
+        Expr::Pi => Bound::Pi,
         Expr::Var(v) if v == "inf" => Bound::Inf,
         Expr::Var(v) if v == "minf" => Bound::Minf,
         Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(v) if v == "inf") => Bound::Minf,
@@ -129,6 +131,12 @@ pub(crate) fn try_contour_defint(
             if let Some(r) = try_gamma_exp_improper(expr, var) {
                 return Some(r);
             }
+            if let Some(r) = try_laplace_exp_trig_improper(expr, var) {
+                return Some(r);
+            }
+            if let Some(r) = try_log_rational_zero_to_inf(expr, var) {
+                return Some(r);
+            }
             if let Some(r) = try_fourier_improper(expr, var, false) {
                 return Some(r);
             }
@@ -149,6 +157,9 @@ pub(crate) fn try_contour_defint(
             if let Some(r) = try_log_zero_to_one(expr, var) {
                 return Some(r);
             }
+            if let Some(r) = try_log_over_linear_zero_to_one(expr, var) {
+                return Some(r);
+            }
         }
         (Bound::One, Bound::Inf) => {
             if let Some(r) = try_log_one_to_inf(expr, var) {
@@ -156,7 +167,15 @@ pub(crate) fn try_contour_defint(
             }
         }
         (Bound::Zero, Bound::PiOver2) => {
+            if let Some(r) = try_log_sin_cos_pi_over_2(expr, var) {
+                return Some(r);
+            }
             if let Some(r) = try_beta_trig_integral(expr, var, false) {
+                return Some(r);
+            }
+        }
+        (Bound::Zero, Bound::Pi) => {
+            if let Some(r) = try_pi_trig_integral(expr, var) {
                 return Some(r);
             }
         }
@@ -175,7 +194,7 @@ pub(crate) fn try_contour_defint(
     None
 }
 
-fn subst_var(expr: &Expr, var: &str, replacement: &Expr) -> Expr {
+pub(super) fn subst_var(expr: &Expr, var: &str, replacement: &Expr) -> Expr {
     match expr {
         Expr::Var(v) if v == var => replacement.clone(),
         Expr::Add(a, b) => Expr::add(
@@ -1026,6 +1045,272 @@ fn contains_tan_half(e: &Expr, var: &str) -> bool {
         Expr::Neg(a) => contains_tan_half(a, var),
         _ => false,
     }
+}
+
+/// Classic Laplace-type integrals: `∫_0^∞ x^n * exp(-a*x) * sin/cos(b*x) dx` (n = 0, 1).
+fn try_laplace_exp_trig_improper(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let mut factors = Vec::new();
+    fn flatten_mul<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+        if let Expr::Mul(a, b) = e {
+            flatten_mul(a, out);
+            flatten_mul(b, out);
+        } else {
+            out.push(e);
+        }
+    }
+    flatten_mul(expr, &mut factors);
+
+    let mut a_opt: Option<Expr> = None;
+    let mut trig_opt: Option<(bool, Expr)> = None; // (is_sin, b)
+    let mut n_pow: u32 = 0;
+    let mut c_scale: Option<Expr> = None;
+
+    for f in factors {
+        if is_constant_wrt(f, var) {
+            c_scale = Some(match c_scale {
+                Some(prev) => Expr::mul(prev, f.clone()),
+                None => f.clone(),
+            });
+            continue;
+        }
+        if let Expr::Exp(arg) = f {
+            if let Expr::Neg(inner) = arg.as_ref()
+                && let Some((a, d)) = super::linear_in_symbolic(inner, var)
+                && d.is_zero()
+            {
+                a_opt = Some(a);
+                continue;
+            }
+            if let Some((coeff, d)) = super::linear_in_symbolic(arg, var)
+                && d.is_zero()
+                && let Some(r) = eval_const(&coeff)
+                && r.is_negative()
+            {
+                a_opt = Some(Expr::constant(-r));
+                continue;
+            }
+            return None;
+        }
+        match f {
+            Expr::Sin(u) => {
+                let (b, d) = super::linear_in_symbolic(u, var)?;
+                if !d.is_zero() || trig_opt.is_some() {
+                    return None;
+                }
+                trig_opt = Some((true, b));
+            }
+            Expr::Cos(u) => {
+                let (b, d) = super::linear_in_symbolic(u, var)?;
+                if !d.is_zero() || trig_opt.is_some() {
+                    return None;
+                }
+                trig_opt = Some((false, b));
+            }
+            Expr::Var(v) if v == var => {
+                n_pow += 1;
+            }
+            Expr::Pow(base, exp) if matches!(base.as_ref(), Expr::Var(v) if v == var) => {
+                let er = eval_const(exp)?;
+                if !Rat::is_integer(&er) || er.is_negative() {
+                    return None;
+                }
+                n_pow += er.numer().to_u32()?;
+            }
+            _ => return None,
+        }
+    }
+
+    let a = a_opt?;
+    let (is_sin, b) = trig_opt?;
+    // Require a > 0 when constant.
+    if let Some(ar) = eval_const(&a)
+        && !ar.is_positive()
+    {
+        return None;
+    }
+    let a2_b2 = simplify_c(Expr::add(
+        Expr::pow(a.clone(), Expr::int(2)),
+        Expr::pow(b.clone(), Expr::int(2)),
+    ));
+    let val = match (n_pow, is_sin) {
+        (0, true) => Expr::div(b, a2_b2),
+        (0, false) => Expr::div(a, a2_b2),
+        (1, true) => Expr::div(
+            Expr::mul(Expr::int(2), Expr::mul(a, b)),
+            Expr::pow(a2_b2, Expr::int(2)),
+        ),
+        (1, false) => Expr::div(
+            Expr::sub(Expr::pow(a, Expr::int(2)), Expr::pow(b, Expr::int(2))),
+            Expr::pow(a2_b2, Expr::int(2)),
+        ),
+        _ => return None,
+    };
+    let scaled = match c_scale {
+        Some(c) => Expr::mul(c, val),
+        None => val,
+    };
+    Some(DefiniteResult::Value(simplify_c(scaled)))
+}
+
+/// `∫_0^∞ ln(x) / (x^2 + a^2) dx = π * ln(a) / (2*a)` and `∫_0^∞ ln(x) / (x + a)^2 dx = ln(a) / a`.
+fn try_log_rational_zero_to_inf(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let Expr::Div(num, den) = expr else {
+        return None;
+    };
+    if !matches!(num.as_ref(), Expr::Ln(u) if matches!(u.as_ref(), Expr::Var(v) if v == var)) {
+        return None;
+    }
+    if let Expr::Add(p, q) = den.as_ref() {
+        let a2 = if matches!(p.as_ref(), Expr::Pow(b, e) if matches!(b.as_ref(), Expr::Var(v) if v == var) && matches!(e.as_ref(), Expr::Const(r) if *r == Rat::from_int(2)))
+        {
+            q.as_ref()
+        } else if matches!(q.as_ref(), Expr::Pow(b, e) if matches!(b.as_ref(), Expr::Var(v) if v == var) && matches!(e.as_ref(), Expr::Const(r) if *r == Rat::from_int(2)))
+        {
+            p.as_ref()
+        } else {
+            return None;
+        };
+        if is_constant_wrt(a2, var)
+            && let Some(ar2) = eval_const(a2)
+            && ar2.is_positive()
+        {
+            let a = simplify_c(Expr::sqrt(a2.clone()));
+            let val = if a.is_one() {
+                Expr::int(0)
+            } else {
+                Expr::div(
+                    Expr::mul(Expr::Pi, Expr::ln(a.clone())),
+                    Expr::mul(Expr::int(2), a),
+                )
+            };
+            return Some(DefiniteResult::Value(simplify_c(val)));
+        }
+    }
+    if let Expr::Pow(base, exp) = den.as_ref()
+        && matches!(exp.as_ref(), Expr::Const(r) if *r == Rat::from_int(2))
+        && let Expr::Add(p, q) = base.as_ref()
+    {
+        let a = if matches!(p.as_ref(), Expr::Var(v) if v == var) {
+            q.as_ref()
+        } else if matches!(q.as_ref(), Expr::Var(v) if v == var) {
+            p.as_ref()
+        } else {
+            return None;
+        };
+        if is_constant_wrt(a, var)
+            && let Some(ar) = eval_const(a)
+            && ar.is_positive()
+        {
+            return Some(DefiniteResult::Value(simplify_c(Expr::div(
+                Expr::ln(a.clone()),
+                a.clone(),
+            ))));
+        }
+    }
+    None
+}
+
+/// `∫_0^1 ln(x) / (1 - x) dx = -π^2 / 6` and `∫_0^1 ln(x) / (1 + x) dx = -π^2 / 12`.
+fn try_log_over_linear_zero_to_one(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let Expr::Div(num, den) = expr else {
+        return None;
+    };
+    if !matches!(num.as_ref(), Expr::Ln(u) if matches!(u.as_ref(), Expr::Var(v) if v == var)) {
+        return None;
+    }
+    let pi2 = Expr::pow(Expr::Pi, Expr::int(2));
+    if matches!(den.as_ref(), Expr::Sub(a, b) if a.is_one() && matches!(b.as_ref(), Expr::Var(v) if v == var))
+    {
+        return Some(DefiniteResult::Value(Expr::neg(Expr::div(
+            pi2,
+            Expr::int(6),
+        ))));
+    }
+    if matches!(den.as_ref(), Expr::Add(a, b) if (a.is_one() && matches!(b.as_ref(), Expr::Var(v) if v == var)) || (b.is_one() && matches!(a.as_ref(), Expr::Var(v) if v == var)))
+    {
+        return Some(DefiniteResult::Value(Expr::neg(Expr::div(
+            pi2,
+            Expr::int(12),
+        ))));
+    }
+    None
+}
+
+/// `∫_0^(π/2) ln(sin(x)) dx = ∫_0^(π/2) ln(cos(x)) dx = -(π/2) * ln(2)`.
+fn try_log_sin_cos_pi_over_2(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    match expr {
+        Expr::Ln(inner) => match inner.as_ref() {
+            Expr::Sin(u) | Expr::Cos(u) if matches!(u.as_ref(), Expr::Var(v) if v == var) => {
+                Some(DefiniteResult::Value(Expr::neg(Expr::div(
+                    Expr::mul(Expr::Pi, Expr::ln(Expr::int(2))),
+                    Expr::int(2),
+                ))))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Classic `[0, π]` trig definite integrals:
+/// - `∫_0^π ln(sin(x)) dx = -π * ln(2)`
+/// - `∫_0^π 1 / (a + b cos(x)) dx = π / sqrt(a^2 - b^2)`
+/// - `∫_0^π sin(m*x)*sin(n*x) dx`, `∫_0^π cos(m*x)*cos(n*x) dx = (π/2) δ_{mn}`
+fn try_pi_trig_integral(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    if matches!(expr, Expr::Ln(inner) if matches!(inner.as_ref(), Expr::Sin(u) if matches!(u.as_ref(), Expr::Var(v) if v == var)))
+    {
+        return Some(DefiniteResult::Value(Expr::neg(Expr::mul(
+            Expr::Pi,
+            Expr::ln(Expr::int(2)),
+        ))));
+    }
+    if let Some(DefiniteResult::Value(v)) = try_unit_circle_trig(expr, var) {
+        return Some(DefiniteResult::Value(simplify_c(Expr::div(
+            v,
+            Expr::int(2),
+        ))));
+    }
+    if let Expr::Mul(a, b) = expr {
+        let extract = |e: &Expr| -> Option<(bool, i64)> {
+            match e {
+                Expr::Sin(u) => {
+                    let (c, d) = super::linear_in_symbolic(u, var)?;
+                    if !d.is_zero() {
+                        return None;
+                    }
+                    let r = eval_const(&c)?;
+                    if Rat::is_integer(&r) && r.is_positive() {
+                        Some((true, r.numer().to_i64()?))
+                    } else {
+                        None
+                    }
+                }
+                Expr::Cos(u) => {
+                    let (c, d) = super::linear_in_symbolic(u, var)?;
+                    if !d.is_zero() {
+                        return None;
+                    }
+                    let r = eval_const(&c)?;
+                    if Rat::is_integer(&r) && r.is_positive() {
+                        Some((false, r.numer().to_i64()?))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            }
+        };
+        if let (Some((is_sin_a, m)), Some((is_sin_b, n))) = (extract(a), extract(b))
+            && is_sin_a == is_sin_b
+        {
+            return Some(DefiniteResult::Value(if m == n {
+                Expr::div(Expr::Pi, Expr::int(2))
+            } else {
+                Expr::int(0)
+            }));
+        }
+    }
+    None
 }
 
 #[cfg(test)]
