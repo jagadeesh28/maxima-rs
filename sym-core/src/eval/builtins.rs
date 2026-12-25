@@ -1338,18 +1338,42 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             }
             _ => Err(EvalError::Runtime("expand expects >= 1 arg".into())),
         },
-        "ratsimp" | "radcan" | "rat" => {
+        "ratsimp" | "radcan" | "rat" | "fullratsimp" => {
             fn apply_rat(env: &Env, name: &str, v: &Value) -> Value {
                 if env.listarith
                     && let Value::List(items) = v
                 {
                     return Value::List(items.iter().map(|it| apply_rat(env, name, it)).collect());
                 }
+                if let Value::Matrix(rows) = v {
+                    return Value::Matrix(
+                        rows.iter()
+                            .map(|row| row.iter().map(|it| apply_rat(env, name, it)).collect())
+                            .collect(),
+                    );
+                }
                 if let Some(e) = v.as_expr() {
                     let r = env.resolve_expr(&e);
                     let r = crate::simp::simp_with_ctx(&r, &env.simp_ctx());
                     if name == "radcan" {
                         Value::Expr(crate::maxima_ops::radcan(&r))
+                    } else if name == "fullratsimp" {
+                        let base = crate::poly::fullratsimp(&r);
+                        if env.algebraic || !env.tellrat.is_empty() {
+                            Value::Expr(crate::poly::algebraic_ratsimp(
+                                &base,
+                                &env.tellrat,
+                                env.algebraic,
+                            ))
+                        } else {
+                            Value::Expr(base)
+                        }
+                    } else if env.algebraic || !env.tellrat.is_empty() {
+                        Value::Expr(crate::poly::algebraic_ratsimp(
+                            &r,
+                            &env.tellrat,
+                            env.algebraic,
+                        ))
                     } else {
                         Value::Expr(crate::poly::ratsimp(&r).unwrap_or(r))
                     }
@@ -1362,6 +1386,287 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 [v, ..] if name == "rat" => Ok(apply_rat(env, name, v)),
                 _ => Err(EvalError::Runtime(format!("{name} expects 1 arg"))),
             }
+        }
+        "gcd" => match args.as_slice() {
+            [a, b] => {
+                let Some(ea) = a.as_expr() else {
+                    return Ok(Value::Call("gcd".to_string(), args));
+                };
+                let Some(eb) = b.as_expr() else {
+                    return Ok(Value::Call("gcd".to_string(), args));
+                };
+                let ea = crate::simp::simp_with_ctx(&env.resolve_expr(&ea), &env.simp_ctx());
+                let eb = crate::simp::simp_with_ctx(&env.resolve_expr(&eb), &env.simp_ctx());
+                // Check constant rationals directly
+                if let (Expr::Const(ra), Expr::Const(rb)) = (&ea, &eb) {
+                    return Ok(Value::Expr(Expr::Const(crate::poly::rational_gcd(ra, rb))));
+                }
+                if let (Ok(pa), Ok(pb)) =
+                    (crate::poly::Poly::from_expr(&ea), crate::poly::Poly::from_expr(&eb))
+                {
+                    let g = crate::poly::maxima_poly_gcd(&pa, &pb, env.gcd_alg);
+                    return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                        &g.to_expr(),
+                        &env.simp_ctx(),
+                    )));
+                }
+                Ok(Value::Call("gcd".to_string(), args))
+            }
+            _ => Err(EvalError::Runtime("gcd expects 2 args".into())),
+        },
+        "resultant" => match args.as_slice() {
+            [a, b, v] => {
+                let (Some(ea), Some(eb), Some(var)) =
+                    (a.as_expr(), b.as_expr(), v.as_symbol_name())
+                else {
+                    return Ok(Value::Call("resultant".to_string(), args));
+                };
+                let ea = crate::simp::simp_with_ctx(&env.resolve_expr(&ea), &env.simp_ctx());
+                let eb = crate::simp::simp_with_ctx(&env.resolve_expr(&eb), &env.simp_ctx());
+                if let (Ok(pa), Ok(pb)) =
+                    (crate::poly::Poly::from_expr(&ea), crate::poly::Poly::from_expr(&eb))
+                {
+                    let r = crate::poly::resultant(&pa, &pb, var);
+                    return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                        &r.to_expr(),
+                        &env.simp_ctx(),
+                    )));
+                }
+                Ok(Value::Call("resultant".to_string(), args))
+            }
+            _ => Err(EvalError::Runtime("resultant expects 3 args".into())),
+        },
+        "bezout" => match args.as_slice() {
+            [a, b, v] => {
+                let (Some(ea), Some(eb), Some(var)) =
+                    (a.as_expr(), b.as_expr(), v.as_symbol_name())
+                else {
+                    return Ok(Value::Call("bezout".to_string(), args));
+                };
+                if let (Ok(pa), Ok(pb)) =
+                    (crate::poly::Poly::from_expr(&ea), crate::poly::Poly::from_expr(&eb))
+                {
+                    let m = crate::poly::bezout_matrix(&pa, &pb, var);
+                    let rows = m
+                        .into_iter()
+                        .map(|r| r.into_iter().map(|c| Value::Expr(c.to_expr())).collect())
+                        .collect();
+                    return Ok(Value::Matrix(rows));
+                }
+                Ok(Value::Call("bezout".to_string(), args))
+            }
+            _ => Err(EvalError::Runtime("bezout expects 3 args".into())),
+        },
+        "discriminant" | "poly_discriminant" => match args.as_slice() {
+            [a, v] => {
+                let (Some(ea), Some(var)) = (a.as_expr(), v.as_symbol_name()) else {
+                    return Ok(Value::Call(name.to_string(), args));
+                };
+                if let Ok(pa) = crate::poly::Poly::from_expr(&ea) {
+                    let d = crate::poly::poly_discriminant(&pa, var);
+                    return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                        &d.to_expr(),
+                        &env.simp_ctx(),
+                    )));
+                }
+                Ok(Value::Call(name.to_string(), args))
+            }
+            _ => Err(EvalError::Runtime(format!("{name} expects 2 args"))),
+        },
+        "ratnumer" => match args.as_slice() {
+            [v] => {
+                if let Some(e) = v.as_expr() {
+                    let e = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    let (n, _) = crate::poly::rat_numer_denom(&e);
+                    Ok(Value::Expr(n))
+                } else {
+                    Ok(v.clone())
+                }
+            }
+            _ => Err(EvalError::Runtime("ratnumer expects 1 arg".into())),
+        },
+        "ratdenom" => match args.as_slice() {
+            [v] => {
+                if let Some(e) = v.as_expr() {
+                    let e = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    let (_, d) = crate::poly::rat_numer_denom(&e);
+                    Ok(Value::Expr(d))
+                } else {
+                    Ok(Value::Expr(Expr::int(1)))
+                }
+            }
+            _ => Err(EvalError::Runtime("ratdenom expects 1 arg".into())),
+        },
+        "ratcoef" => match args.as_slice() {
+            [e_v, var_v] => {
+                if let (Some(e), Some(var)) = (e_v.as_expr(), var_v.as_symbol_name()) {
+                    let e = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    Ok(Value::Expr(crate::poly::ratcoef(&e, var, 1)))
+                } else {
+                    Ok(Value::Expr(Expr::int(0)))
+                }
+            }
+            [e_v, var_v, exp_v] => {
+                if let (Some(e), Some(var), Some(k)) =
+                    (e_v.as_expr(), var_v.as_symbol_name(), exp_v.as_i64())
+                {
+                    let e = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    Ok(Value::Expr(crate::poly::ratcoef(&e, var, k)))
+                } else {
+                    Ok(Value::Expr(Expr::int(0)))
+                }
+            }
+            _ => Err(EvalError::Runtime("ratcoef expects 2 or 3 args".into())),
+        },
+        "bothcoef" => match args.as_slice() {
+            [e_v, var_v] => {
+                if let (Some(e), Some(var)) = (e_v.as_expr(), var_v.as_symbol_name()) {
+                    let e = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    let (c, r) = crate::poly::bothcoef(&e, var);
+                    Ok(Value::List(vec![Value::Expr(c), Value::Expr(r)]))
+                } else {
+                    Ok(Value::List(vec![Value::Expr(Expr::int(0)), e_v.clone()]))
+                }
+            }
+            _ => Err(EvalError::Runtime("bothcoef expects 2 args".into())),
+        },
+        "hipow" => match args.as_slice() {
+            [e_v, var_v] => {
+                if let (Some(e), Some(var)) = (e_v.as_expr(), var_v.as_symbol_name()) {
+                    let e = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    Ok(Value::Expr(Expr::int(crate::poly::hipow(&e, var))))
+                } else {
+                    Ok(Value::Expr(Expr::int(0)))
+                }
+            }
+            _ => Err(EvalError::Runtime("hipow expects 2 args".into())),
+        },
+        "lopow" => match args.as_slice() {
+            [e_v, var_v] => {
+                if let (Some(e), Some(var)) = (e_v.as_expr(), var_v.as_symbol_name()) {
+                    let e = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    Ok(Value::Expr(Expr::int(crate::poly::lopow(&e, var))))
+                } else {
+                    Ok(Value::Expr(Expr::int(0)))
+                }
+            }
+            _ => Err(EvalError::Runtime("lopow expects 2 args".into())),
+        },
+        "content" => match args.as_slice() {
+            [e_v, var_v] => {
+                if let (Some(e), Some(var)) = (e_v.as_expr(), var_v.as_symbol_name()) {
+                    let e = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    let (c, pp) = crate::poly::poly_content(&e, var);
+                    Ok(Value::List(vec![Value::Expr(c), Value::Expr(pp)]))
+                } else {
+                    Ok(Value::List(vec![Value::Expr(Expr::int(1)), e_v.clone()]))
+                }
+            }
+            _ => Err(EvalError::Runtime("content expects 2 args".into())),
+        },
+        "polynomialp" => {
+            let (expr_v, vars_v, coeff_pred_opt, exp_pred_opt) = match args.as_slice() {
+                [e, vs] => (e, vs, None, None),
+                [e, vs, cp] => (e, vs, Some(cp), None),
+                [e, vs, cp, ep] => (e, vs, Some(cp), Some(ep)),
+                _ => return Err(EvalError::Runtime("polynomialp expects 2..=4 args".into())),
+            };
+            let Some(expr) = expr_v.as_expr() else {
+                return Ok(Value::Bool(false));
+            };
+            let vars: Vec<Expr> = match vars_v {
+                Value::List(items) => items.iter().filter_map(|v| v.as_expr()).collect(),
+                _ => return Ok(Value::Bool(false)),
+            };
+            let eval_pred = |env: &mut Env, pred: &Value, arg: &Expr| -> bool {
+                let arg_v = Value::Expr(arg.clone());
+                match pred {
+                    Value::Symbol(s) => match s.as_str() {
+                        "constantp" => crate::poly::is_constant_expr(arg),
+                        "numberp" => matches!(arg, Expr::Const(_)),
+                        "integerp" => {
+                            matches!(arg, Expr::Const(r) if num_traits::One::is_one(r.denom()))
+                        }
+                        "nonnegintegerp" => crate::poly::is_nonneg_int_expr(arg),
+                        _ => apply_value(env, pred, &[arg_v])
+                            .map(|v| matches!(v, Value::Bool(true)))
+                            .unwrap_or(false),
+                    },
+                    _ => apply_value(env, pred, &[arg_v])
+                        .map(|v| matches!(v, Value::Bool(true)))
+                        .unwrap_or(false),
+                }
+            };
+            // Separate borrow-safe check: default fast path vs custom predicates.
+            if coeff_pred_opt.is_none() && exp_pred_opt.is_none() {
+                let ok = crate::poly::polynomialp_with(
+                    &expr,
+                    &vars,
+                    crate::poly::is_constant_expr,
+                    crate::poly::is_nonneg_int_expr,
+                );
+                return Ok(Value::Bool(ok));
+            }
+            let env_cell = std::cell::RefCell::new(env);
+            let ok = crate::poly::polynomialp_with(
+                &expr,
+                &vars,
+                |e| match coeff_pred_opt {
+                    Some(cp) => eval_pred(*env_cell.borrow_mut(), cp, e),
+                    None => crate::poly::is_constant_expr(e),
+                },
+                |e| match exp_pred_opt {
+                    Some(ep) => eval_pred(*env_cell.borrow_mut(), ep, e),
+                    None => crate::poly::is_nonneg_int_expr(e),
+                },
+            );
+            Ok(Value::Bool(ok))
+        }
+        "tellrat" => {
+            if args.is_empty() {
+                let items = env
+                    .tellrat
+                    .rules
+                    .values()
+                    .map(|p| Value::Expr(p.to_expr()))
+                    .collect();
+                return Ok(Value::List(items));
+            }
+            for a in &args {
+                if let Some(e) = a.as_expr() {
+                    let e = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    if let Ok(p) = crate::poly::Poly::from_expr(&e)
+                        && let Some(var) = p.vars().first()
+                    {
+                        let _ = env.tellrat.add_poly(var, p.clone());
+                    }
+                }
+            }
+            let items = env
+                .tellrat
+                .rules
+                .values()
+                .map(|p| Value::Expr(p.to_expr()))
+                .collect();
+            Ok(Value::List(items))
+        }
+        "untellrat" => {
+            if args.is_empty() {
+                env.tellrat.clear();
+            } else {
+                for a in &args {
+                    if let Some(s) = a.as_symbol_name() {
+                        env.tellrat.remove(s);
+                    }
+                }
+            }
+            let items = env
+                .tellrat
+                .rules
+                .values()
+                .map(|p| Value::Expr(p.to_expr()))
+                .collect();
+            Ok(Value::List(items))
         }
         "ratsubst" => match args.as_slice() {
             [new_v, old_v, target] => {

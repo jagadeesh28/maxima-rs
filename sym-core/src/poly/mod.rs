@@ -8,21 +8,35 @@
 //! Polynomial manipulation is **procedural** and deliberately bypasses the e-graph:
 //! `expand` must not be undone by cost-based extraction (ADR-0006, Guardrail 1).
 
+pub mod algebraic;
+pub mod cre;
 pub mod expand;
+pub mod ezgcd;
 pub mod factor;
 pub mod gcd;
 pub mod heap;
 pub mod monomial;
 pub mod partfrac;
 pub mod rat;
+pub mod resultant;
 
+pub use algebraic::{TellratDb, alg_inv_mod, algebraic_ratsimp, poly_ext_gcd, reduce_poly_mod_var};
+pub use cre::{
+    Cre, bothcoef, fullratsimp, hipow, lopow, poly_content, rat_numer_denom, ratcoef, ratsubst,
+};
 pub use expand::expand;
+pub use ezgcd::{GcdAlgorithm, maxima_poly_gcd, modular_univariate_gcd, poly_gcd_with_algorithm, rational_gcd};
 pub use factor::factor;
 pub use gcd::{poly_derivative, poly_derivative_var, poly_div_exact, poly_gcd};
 pub use heap::{heap_mul, pseudo_divmod};
 pub use monomial::{Monomial, PACKED_MAX_VARS, VarContext};
 pub use partfrac::partfrac;
 pub use rat::{Fraction, ratsimp};
+pub use resultant::{
+    bezout_matrix, degree_in_var, is_constant_expr, is_free_of_exprs, is_nonneg_int_expr,
+    leading_coeff_in_var, poly_discriminant, polynomialp_with, pseudo_rem_var, resultant,
+    split_by_var, sylvester_matrix,
+};
 
 use crate::expr::Expr;
 use crate::rational::Rat;

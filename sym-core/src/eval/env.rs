@@ -331,6 +331,12 @@ pub struct Env {
     pub logexpand: crate::simp::LogExpandMode,
     /// Flag: `triginverses` (default `True`).
     pub triginverses: crate::simp::TrigInversesMode,
+    /// Flag: `algebraic` (default `false`) — rationalize radicals/`%i` in denominators.
+    pub algebraic: bool,
+    /// Flag: `gcd` algorithm (`ez`, `subres`, `red`, `spmod`).
+    pub gcd_alg: crate::poly::GcdAlgorithm,
+    /// Per-session `tellrat` minimal polynomial database (zero global mutable state).
+    pub tellrat: crate::poly::TellratDb,
     /// User pattern matching engine (`matcom.lisp` / `matrun.lisp`).
     pub pattern: crate::pattern::PatternEngine,
     /// Original RHS `Stmt`s for `defrule` so replacements can evaluate (`[aa]`, `concat`, `if`).
@@ -386,6 +392,9 @@ impl Env {
             radexpand: crate::simp::RadExpandMode::True,
             logexpand: crate::simp::LogExpandMode::True,
             triginverses: crate::simp::TrigInversesMode::True,
+            algebraic: false,
+            gcd_alg: crate::poly::GcdAlgorithm::Ez,
+            tellrat: crate::poly::TellratDb::new(),
             pattern: crate::pattern::PatternEngine::new(),
             rule_rhs_stmts: BTreeMap::new(),
             depth: 0,
@@ -431,6 +440,8 @@ impl Env {
                 ));
             }
             "context" => return Some(Value::Symbol(self.context_store.current().to_string())),
+            "algebraic" => return Some(Value::Bool(self.algebraic)),
+            "gcd" => return Some(Value::Symbol(self.gcd_alg.as_name().to_string())),
             "functions" => {
                 let fns = self
                     .funcs
@@ -583,6 +594,20 @@ impl Env {
             "simp" => {
                 if let Value::Bool(b) = val {
                     self.simp = b;
+                    return;
+                }
+            }
+            "algebraic" => {
+                if let Value::Bool(b) = val {
+                    self.algebraic = b;
+                    return;
+                }
+            }
+            "gcd" => {
+                if let Value::Symbol(ref s) = val
+                    && let Some(alg) = crate::poly::GcdAlgorithm::from_name(s)
+                {
+                    self.gcd_alg = alg;
                     return;
                 }
             }
@@ -758,6 +783,9 @@ impl Env {
         self.radexpand = crate::simp::RadExpandMode::True;
         self.logexpand = crate::simp::LogExpandMode::True;
         self.triginverses = crate::simp::TrigInversesMode::True;
+        self.algebraic = false;
+        self.gcd_alg = crate::poly::GcdAlgorithm::Ez;
+        self.tellrat.clear();
     }
 
     /// Build a [`crate::simp::SimpContext`] reflecting the current evaluator flags and assumptions.
