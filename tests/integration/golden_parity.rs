@@ -897,6 +897,13 @@ fn sign_to_maxima_str(sign: Sign, is_csign: bool) -> &'static str {
         Sign::NonNeg => "pz",
         Sign::NonPos => "nz",
         Sign::NonZero => "pn",
+        Sign::Imaginary => {
+            if is_csign {
+                "imaginary"
+            } else {
+                "pnz"
+            }
+        }
         Sign::Complex => {
             if is_csign {
                 "complex"
@@ -2342,6 +2349,12 @@ fn golden_upstream_mac_parity_scoreboard() {
         "rtest_great.mac",
         "rtest_round.mac",
         "rtest_diff_invtrig.mac",
+        // Phase F04 suites:
+        "rtest_equal.mac",
+        "rtestconjugate.mac",
+        "rtest_scalarp.mac",
+        "rtestifactor.mac",
+        "rtest_numth.mac",
     ];
 
     let mut total_all = 0usize;
@@ -2376,6 +2389,13 @@ fn golden_upstream_mac_parity_scoreboard() {
                 | "rtest_great.mac"
                 | "rtest_round.mac"
                 | "rtest_diff_invtrig.mac"
+                | "rtest_carg.mac"
+                | "rtest_sign.mac"
+                | "rtest_equal.mac"
+                | "rtestconjugate.mac"
+                | "rtest_scalarp.mac"
+                | "rtestifactor.mac"
+                | "rtest_numth.mac"
         ) {
             run_eval_suite(&p)
         } else {

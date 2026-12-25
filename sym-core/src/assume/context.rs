@@ -212,15 +212,9 @@ impl ContextStore {
         combined
     }
 
-    /// Access mutable assumptions for the current context directly.
-    pub fn current_assumptions(&self) -> &Assumptions {
-        self.entries
-            .get(&self.current)
-            .map(|e| &e.assumptions)
-            .unwrap_or_else(|| {
-                static EMPTY: std::sync::OnceLock<Assumptions> = std::sync::OnceLock::new();
-                EMPTY.get_or_init(Assumptions::new)
-            })
+    /// Access assumptions for the current context directly, if present.
+    pub fn current_assumptions(&self) -> Option<&Assumptions> {
+        self.entries.get(&self.current).map(|e| &e.assumptions)
     }
 
     /// Replace the current context's assumptions snapshot.

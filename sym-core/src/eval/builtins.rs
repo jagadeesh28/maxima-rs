@@ -230,6 +230,7 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
     let mut do_noeval = false;
     let mut do_eval = false;
     let mut do_nouns = false;
+    let mut do_pred = false;
 
     for m in mods {
         match m {
@@ -257,7 +258,7 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
                 "noeval" => do_noeval = true,
                 "eval" => do_eval = true,
                 "nouns" => do_nouns = true,
-                "pred" => {}
+                "pred" => do_pred = true,
                 _ => {}
             },
             _ => {}
@@ -269,6 +270,9 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
     } else {
         eval_stmt(env, expr_stmt)?
     };
+    if do_pred && let Some(b) = eval_predicate(env, &val) {
+        val = Value::Bool(b);
+    }
     if do_eval || do_nouns {
         if let Value::Quoted(inner) = val {
             val = eval_stmt(env, &inner)?;
@@ -572,53 +576,120 @@ fn eval_genmatrix(env: &mut Env, args: &[Stmt]) -> EvalResult {
     Ok(Value::Matrix(mat))
 }
 
+fn assume_one_value(env: &mut Env, val: Value, accepted: &mut Vec<Value>) {
+    match val {
+        Value::BoolExpr(BoolOp::And, items) => {
+            for it in items {
+                assume_one_value(env, it, accepted);
+            }
+        }
+        Value::Rel(op, l, r) => {
+            if let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) {
+                let cmp = match op {
+                    RelOp::Lt => Comparison::LessThan,
+                    RelOp::Le => Comparison::LessThanOrEqual,
+                    RelOp::Gt => Comparison::GreaterThan,
+                    RelOp::Ge => Comparison::GreaterThanOrEqual,
+                    RelOp::Eq | RelOp::Equal => Comparison::Equal,
+                    RelOp::Ne | RelOp::NotEq => Comparison::NotEqual,
+                };
+                let fact = Fact::Rel(le, cmp, re);
+                if env.context_store.assume_fact(fact).is_ok() {
+                    env.sync_assumptions();
+                    accepted.push(Value::Rel(op, l, r));
+                } else {
+                    accepted.push(Value::Symbol("inconsistent".to_string()));
+                }
+            }
+        }
+        Value::Call(name, args) if (name == "equal" || name == "notequal") && args.len() == 2 => {
+            let op = if name == "equal" {
+                RelOp::Equal
+            } else {
+                RelOp::NotEq
+            };
+            assume_one_value(
+                env,
+                Value::Rel(op, Box::new(args[0].clone()), Box::new(args[1].clone())),
+                accepted,
+            );
+        }
+        _ => {}
+    }
+}
+
 fn eval_assume(env: &mut Env, args: &[Stmt]) -> EvalResult {
     let mut accepted = Vec::new();
     for a in args {
-        let val = eval_stmt(env, a)?;
-        if let Value::Rel(op, l, r) = val
-            && let (Some(le), Some(re)) = (l.as_expr(), r.as_expr())
-        {
-            let cmp = match op {
-                RelOp::Lt => Comparison::LessThan,
-                RelOp::Le => Comparison::LessThanOrEqual,
-                RelOp::Gt => Comparison::GreaterThan,
-                RelOp::Ge => Comparison::GreaterThanOrEqual,
-                RelOp::Eq | RelOp::Equal => Comparison::Equal,
-                RelOp::Ne | RelOp::NotEq => Comparison::NotEqual,
-            };
-            let fact = Fact::Rel(le, cmp, re);
-            if let Ok(next) = env.assumptions.assume(fact) {
-                env.assumptions = next;
-                accepted.push(Value::Rel(op, l, r));
-            } else {
-                accepted.push(Value::Symbol("inconsistent".to_string()));
+        if let Stmt::BoolOp(BoolOp::And, sub_stmts) = a {
+            for sub in sub_stmts {
+                let val = eval_stmt(env, sub)?;
+                assume_one_value(env, val, &mut accepted);
             }
+        } else {
+            let val = eval_stmt(env, a)?;
+            assume_one_value(env, val, &mut accepted);
         }
     }
     Ok(Value::List(accepted))
+}
+
+fn forget_one_value(env: &mut Env, val: Value, removed: &mut Vec<Value>) {
+    match val {
+        Value::List(items) => {
+            for it in items {
+                forget_one_value(env, it, removed);
+            }
+        }
+        Value::Rel(op, l, r) => {
+            if let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) {
+                let cmp = match op {
+                    RelOp::Lt => Comparison::LessThan,
+                    RelOp::Le => Comparison::LessThanOrEqual,
+                    RelOp::Gt => Comparison::GreaterThan,
+                    RelOp::Ge => Comparison::GreaterThanOrEqual,
+                    RelOp::Eq | RelOp::Equal => Comparison::Equal,
+                    RelOp::Ne | RelOp::NotEq => Comparison::NotEqual,
+                };
+                let fact = Fact::Rel(le, cmp, re);
+                env.context_store.forget_fact(&fact);
+                env.sync_assumptions();
+                removed.push(Value::Rel(op, l, r));
+            }
+        }
+        Value::Call(name, args) if name == "kind" && args.len() == 2 => {
+            if let (Some(var_name), Some(prop_name)) =
+                (args[0].as_symbol_name(), args[1].as_symbol_name())
+                && let Some(prop) = PropertyKind::from_name(prop_name)
+                && let Some(cur) = env.context_store.current_assumptions()
+            {
+                let next = cur.remove_prop(&Expr::var(var_name), prop);
+                env.context_store.set_current_assumptions(next);
+                env.sync_assumptions();
+                removed.push(Value::Call(name, args));
+            }
+        }
+        Value::Call(name, args) if (name == "equal" || name == "notequal") && args.len() == 2 => {
+            let op = if name == "equal" {
+                RelOp::Equal
+            } else {
+                RelOp::NotEq
+            };
+            forget_one_value(
+                env,
+                Value::Rel(op, Box::new(args[0].clone()), Box::new(args[1].clone())),
+                removed,
+            );
+        }
+        _ => {}
+    }
 }
 
 fn eval_forget(env: &mut Env, args: &[Stmt]) -> EvalResult {
     let mut removed = Vec::new();
     for a in args {
         let val = eval_stmt(env, a)?;
-        if let Value::Rel(op, l, r) = val
-            && let (Some(le), Some(re)) = (l.as_expr(), r.as_expr())
-        {
-            let cmp = match op {
-                RelOp::Lt => Comparison::LessThan,
-                RelOp::Le => Comparison::LessThanOrEqual,
-                RelOp::Gt => Comparison::GreaterThan,
-                RelOp::Ge => Comparison::GreaterThanOrEqual,
-                RelOp::Eq | RelOp::Equal => Comparison::Equal,
-                RelOp::Ne | RelOp::NotEq => Comparison::NotEqual,
-            };
-            let fact = Fact::Rel(le, cmp, re);
-            let next = env.assumptions.forget(&fact);
-            env.assumptions = next;
-            removed.push(Value::Rel(op, l, r));
-        }
+        forget_one_value(env, val, &mut removed);
     }
     Ok(Value::List(removed))
 }
@@ -648,9 +719,12 @@ fn eval_declare(env: &mut Env, args: &[Stmt]) -> EvalResult {
             if let Some(p) = PropertyKind::from_name(prop_name) {
                 for v in &vars {
                     if let Some(name) = v.as_symbol_name()
-                        && let Ok(next) = env.assumptions.assume(Fact::Prop(Expr::var(name), p))
+                        && env
+                            .context_store
+                            .assume_fact(Fact::Prop(Expr::var(name), p))
+                            .is_ok()
                     {
-                        env.assumptions = next;
+                        env.sync_assumptions();
                     }
                 }
             }
@@ -667,9 +741,9 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
         return res;
     }
 
-    // 2. Check `numth` / `ifactor` functions
+    // 2. Check `numth` / `ifactor` / `gf` functions
     #[cfg(feature = "numth")]
-    if let Some(res) = try_call_numth(name, &args) {
+    if let Some(res) = try_call_numth(env, name, &args) {
         return res;
     }
 
@@ -987,7 +1061,10 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 if let Some(e) = expr_v.as_expr() {
                     Ok(Value::Bool(crate::assume::scalarp(&env.assumptions, &e)))
                 } else {
-                    Ok(Value::Bool(!matches!(expr_v, Value::List(_) | Value::Matrix(_))))
+                    Ok(Value::Bool(!matches!(
+                        expr_v,
+                        Value::List(_) | Value::Matrix(_)
+                    )))
                 }
             }
             _ => Err(EvalError::Runtime("scalarp expects 1 arg".into())),
@@ -997,7 +1074,10 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 if let Some(e) = expr_v.as_expr() {
                     Ok(Value::Bool(crate::assume::nonscalarp(&env.assumptions, &e)))
                 } else {
-                    Ok(Value::Bool(matches!(expr_v, Value::List(_) | Value::Matrix(_))))
+                    Ok(Value::Bool(matches!(
+                        expr_v,
+                        Value::List(_) | Value::Matrix(_)
+                    )))
                 }
             }
             _ => Err(EvalError::Runtime("nonscalarp expects 1 arg".into())),
@@ -1012,8 +1092,12 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     && let Some(prop) = PropertyKind::from_name(prop_name)
                 {
                     for v in vars {
-                        if let Some(name) = v.as_symbol_name() {
-                            env.assumptions = env.assumptions.remove_prop(&Expr::var(name), prop);
+                        if let Some(name) = v.as_symbol_name()
+                            && let Some(cur) = env.context_store.current_assumptions()
+                        {
+                            let next = cur.remove_prop(&Expr::var(name), prop);
+                            env.context_store.set_current_assumptions(next);
+                            env.sync_assumptions();
                         }
                     }
                 }
@@ -1132,56 +1216,104 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
 
         // ── Context / facts ──
         "facts" => {
-            let items: Vec<Value> = env
-                .assumptions
-                .facts()
-                .iter()
-                .map(|f| match f {
-                    Fact::Rel(lhs, op, rhs) => {
-                        let rel = match op {
-                            Comparison::GreaterThan => RelOp::Gt,
-                            Comparison::GreaterThanOrEqual => RelOp::Ge,
-                            Comparison::LessThan => RelOp::Lt,
-                            Comparison::LessThanOrEqual => RelOp::Le,
-                            Comparison::Equal => RelOp::Eq,
-                            Comparison::NotEqual => RelOp::Ne,
-                        };
-                        Value::Rel(
-                            rel,
-                            Box::new(Value::Expr(lhs.clone())),
-                            Box::new(Value::Expr(rhs.clone())),
-                        )
-                    }
-                    Fact::Prop(expr, prop) => Value::Call(
-                        "kind".to_string(),
-                        vec![
-                            Value::Expr(expr.clone()),
-                            Value::Symbol(prop.to_string()),
-                        ],
-                    ),
-                })
-                .collect();
+            let fact_to_val = |f: &Fact| match f {
+                Fact::Rel(lhs, op, rhs) => {
+                    let rel = match op {
+                        Comparison::GreaterThan => RelOp::Gt,
+                        Comparison::GreaterThanOrEqual => RelOp::Ge,
+                        Comparison::LessThan => RelOp::Lt,
+                        Comparison::LessThanOrEqual => RelOp::Le,
+                        Comparison::Equal => RelOp::Eq,
+                        Comparison::NotEqual => RelOp::Ne,
+                    };
+                    Value::Rel(
+                        rel,
+                        Box::new(Value::Expr(lhs.clone())),
+                        Box::new(Value::Expr(rhs.clone())),
+                    )
+                }
+                Fact::Prop(expr, prop) => Value::Call(
+                    "kind".to_string(),
+                    vec![Value::Expr(expr.clone()), Value::Symbol(prop.to_string())],
+                ),
+            };
+            let items: Vec<Value> = if let Some(sym) = args.first().and_then(Value::as_symbol_name)
+            {
+                if env.context_store.contexts().iter().any(|c| c == sym) {
+                    env.context_store
+                        .facts(Some(sym))
+                        .iter()
+                        .map(fact_to_val)
+                        .collect()
+                } else {
+                    env.assumptions
+                        .facts()
+                        .iter()
+                        .filter(|f| match f {
+                            Fact::Rel(lhs, _, rhs) => {
+                                lhs.variables().iter().any(|v| v == sym)
+                                    || rhs.variables().iter().any(|v| v == sym)
+                            }
+                            Fact::Prop(expr, _) => expr == &Expr::var(sym),
+                        })
+                        .map(fact_to_val)
+                        .collect()
+                }
+            } else {
+                env.context_store
+                    .facts(None)
+                    .iter()
+                    .map(fact_to_val)
+                    .collect()
+            };
             Ok(Value::List(items))
         }
-        "newcontext" | "supcontext" => {
-            let name = args
+        "newcontext" => {
+            let opt_name = args
                 .first()
                 .and_then(Value::as_symbol_name)
-                .unwrap_or("ctx")
-                .to_string();
-            if !env.contexts.contains(&name) {
-                env.contexts.push(name.clone());
-            }
-            env.current_context = name.clone();
+                .map(ToString::to_string);
+            let name = env.context_store.newcontext(opt_name);
+            env.sync_assumptions();
             Ok(Value::Symbol(name))
         }
-        "activate" | "deactivate" => Ok(Value::Done),
-        "killcontext" => {
+        "supcontext" => {
+            let opt_name = args
+                .first()
+                .and_then(Value::as_symbol_name)
+                .map(ToString::to_string);
+            let parent = args.get(1).and_then(Value::as_symbol_name);
+            let name = env.context_store.supcontext(opt_name, parent);
+            env.sync_assumptions();
+            Ok(Value::Symbol(name))
+        }
+        "activate" => {
             for a in &args {
                 if let Some(n) = a.as_symbol_name() {
-                    env.contexts.retain(|c| c != n);
+                    let _ = env.context_store.activate(n);
                 }
             }
+            env.sync_assumptions();
+            Ok(Value::Done)
+        }
+        "deactivate" => {
+            for a in &args {
+                if let Some(n) = a.as_symbol_name() {
+                    let _ = env.context_store.deactivate(n);
+                }
+            }
+            env.sync_assumptions();
+            Ok(Value::Done)
+        }
+        "killcontext" => {
+            for a in &args {
+                if let Some(n) = a.as_symbol_name()
+                    && n != "learndata"
+                {
+                    let _ = env.context_store.killcontext(n);
+                }
+            }
+            env.sync_assumptions();
             Ok(Value::Done)
         }
 
@@ -1554,7 +1686,40 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
         "sign" | "csign" | "asksign" => match args.as_slice() {
             [v] => {
                 if let Some(e) = v.as_expr() {
-                    let s = crate::assume::csign(&env.resolve_expr(&e), Some(&env.assumptions));
+                    let resolved = e;
+                    if matches!(&resolved, Expr::Var(s) if s == "und" || s == "ind") {
+                        return Err(EvalError::Runtime(format!(
+                            "{name}: argument cannot be und or ind"
+                        )));
+                    }
+                    if name == "asksign" && matches!(&resolved, Expr::Var(s) if s == "infinity") {
+                        return Err(EvalError::Runtime(
+                            "asksign: sign of infinity is undefined".into(),
+                        ));
+                    }
+                    if let Expr::Pow(b, exp) = &resolved
+                        && env.assumptions.csign(b) == Sign::Zero
+                        && matches!(
+                            env.assumptions.csign(exp),
+                            Sign::Zero | Sign::Neg | Sign::NonPos
+                        )
+                    {
+                        return Err(EvalError::Runtime(
+                            "expt: undefined 0^0 or 0^negative".into(),
+                        ));
+                    }
+                    let s = if name == "csign" {
+                        env.assumptions.csign_mode(&resolved)
+                    } else {
+                        crate::assume::csign(&resolved, Some(&env.assumptions))
+                    };
+                    if (name == "sign" || name == "asksign")
+                        && matches!(s, Sign::Complex | Sign::Imaginary)
+                    {
+                        return Err(EvalError::Runtime(format!(
+                            "{name}: argument cannot be imaginary; found {resolved}"
+                        )));
+                    }
                     let label = match s {
                         Sign::Pos => "pos",
                         Sign::Neg => "neg",
@@ -1562,6 +1727,7 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                         Sign::NonNeg => "pz",
                         Sign::NonPos => "nz",
                         Sign::NonZero => "pn",
+                        Sign::Imaginary => "imaginary",
                         Sign::Complex => "complex",
                         Sign::Unknown => "pnz",
                     };
@@ -1674,7 +1840,28 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             }
             _ => Err(EvalError::Runtime("parse_string expects a string".into())),
         },
-        "gf_set_data" => Err(EvalError::Runtime("gf_set_data error".into())),
+        "diagmatrix" if args.len() == 2 => {
+            if let Some(n) = args[0].as_i64()
+                && (0..=200).contains(&n)
+            {
+                let n = n as usize;
+                let mut rows = Vec::with_capacity(n);
+                for i in 0..n {
+                    let mut row = Vec::with_capacity(n);
+                    for j in 0..n {
+                        row.push(if i == j {
+                            args[1].clone()
+                        } else {
+                            Value::Expr(Expr::int(0))
+                        });
+                    }
+                    rows.push(row);
+                }
+                Ok(Value::Matrix(rows))
+            } else {
+                Ok(Value::Call("diagmatrix".to_string(), args))
+            }
+        }
         "determinant" if args.len() == 1 => match &args[0] {
             Value::Matrix(rows) => {
                 let expr_rows: Option<Vec<Vec<Expr>>> = rows
@@ -1713,12 +1900,36 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 };
                 let e = env.resolve_expr(&e);
                 Value::Expr(match name {
-                    "realpart" => crate::complex::realpart(&e),
-                    "imagpart" => crate::complex::imagpart(&e),
-                    "rectform" => crate::complex::rectform_expr(&e),
-                    "conjugate" => {
-                        crate::complex::conjugate_with_assumptions(&e, &env.assumptions)
+                    "realpart" => {
+                        if matches!(&e, Expr::Var(_))
+                            && crate::assume::featurep(&env.assumptions, &e, PropertyKind::Complex)
+                            && !crate::assume::featurep(&env.assumptions, &e, PropertyKind::Real)
+                        {
+                            if crate::assume::featurep(
+                                &env.assumptions,
+                                &e,
+                                PropertyKind::Imaginary,
+                            ) {
+                                Expr::int(0)
+                            } else {
+                                Expr::Call("realpart".to_string(), vec![e])
+                            }
+                        } else {
+                            crate::complex::realpart(&e)
+                        }
                     }
+                    "imagpart" => {
+                        if matches!(&e, Expr::Var(_))
+                            && crate::assume::featurep(&env.assumptions, &e, PropertyKind::Complex)
+                            && !crate::assume::featurep(&env.assumptions, &e, PropertyKind::Real)
+                        {
+                            Expr::Call("imagpart".to_string(), vec![e])
+                        } else {
+                            crate::complex::imagpart(&e)
+                        }
+                    }
+                    "rectform" => crate::complex::rectform_expr(&e),
+                    "conjugate" => crate::complex::conjugate_with_assumptions(&e, &env.assumptions),
                     "cabs" => crate::complex::cabs(&e),
                     "carg" => crate::complex::carg_with_assumptions(&e, &env.assumptions),
                     "trigreduce" => crate::maxima_ops::trigreduce(&e),
@@ -1825,21 +2036,39 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 "asin" => Expr::asin(arg),
                 "acos" => Expr::acos(arg),
                 "atan" => Expr::atan(arg),
-                "asinh" => Expr::ln(Expr::add(
-                    arg.clone(),
-                    Expr::sqrt(Expr::add(Expr::pow(arg, Expr::int(2)), Expr::int(1))),
-                )),
-                "acosh" => Expr::ln(Expr::add(
-                    arg.clone(),
-                    Expr::sqrt(Expr::sub(Expr::pow(arg, Expr::int(2)), Expr::int(1))),
-                )),
-                "atanh" => Expr::mul(
-                    Expr::frac(1, 2),
-                    Expr::ln(Expr::div(
-                        Expr::add(Expr::int(1), arg.clone()),
-                        Expr::sub(Expr::int(1), arg),
-                    )),
-                ),
+                "asinh" => {
+                    if env.logarc {
+                        Expr::ln(Expr::add(
+                            arg.clone(),
+                            Expr::sqrt(Expr::add(Expr::pow(arg, Expr::int(2)), Expr::int(1))),
+                        ))
+                    } else {
+                        Expr::Call("asinh".to_string(), vec![arg])
+                    }
+                }
+                "acosh" => {
+                    if env.logarc {
+                        Expr::ln(Expr::add(
+                            arg.clone(),
+                            Expr::sqrt(Expr::sub(Expr::pow(arg, Expr::int(2)), Expr::int(1))),
+                        ))
+                    } else {
+                        Expr::Call("acosh".to_string(), vec![arg])
+                    }
+                }
+                "atanh" => {
+                    if env.logarc {
+                        Expr::mul(
+                            Expr::frac(1, 2),
+                            Expr::ln(Expr::div(
+                                Expr::add(Expr::int(1), arg.clone()),
+                                Expr::sub(Expr::int(1), arg),
+                            )),
+                        )
+                    } else {
+                        Expr::Call("atanh".to_string(), vec![arg])
+                    }
+                }
                 "abs" => Expr::abs(arg),
                 _ => unreachable!(),
             };
@@ -2727,7 +2956,9 @@ fn value_to_bigint(v: &Value) -> Option<num_bigint::BigInt> {
 
 #[cfg(feature = "numth")]
 fn bigint_to_value(n: num_bigint::BigInt) -> Value {
-    Value::Expr(Expr::constant(crate::rational::BigRational::from_integer(n)))
+    Value::Expr(Expr::constant(crate::rational::BigRational::from_integer(
+        n,
+    )))
 }
 
 #[cfg(feature = "numth")]
@@ -2752,8 +2983,8 @@ fn value_to_factors(v: &Value) -> Option<Vec<(num_bigint::BigInt, u64)>> {
 }
 
 #[cfg(feature = "numth")]
-fn try_call_numth(name: &str, args: &[Value]) -> Option<EvalResult> {
-    use crate::numth;
+fn try_call_numth(env: &mut Env, name: &str, args: &[Value]) -> Option<EvalResult> {
+    use crate::numth::{self, gf};
     use num_traits::ToPrimitive;
 
     match name {
@@ -2792,8 +3023,10 @@ fn try_call_numth(name: &str, args: &[Value]) -> Option<EvalResult> {
         "divisors" => {
             let [a] = args else { return None };
             let n = value_to_bigint(a)?;
-            let items: std::collections::BTreeSet<Value> =
-                numth::divisors(&n).into_iter().map(bigint_to_value).collect();
+            let items: std::collections::BTreeSet<Value> = numth::divisors(&n)
+                .into_iter()
+                .map(bigint_to_value)
+                .collect();
             Some(Ok(Value::Set(items)))
         }
         "divsum" => match args {
@@ -2816,17 +3049,17 @@ fn try_call_numth(name: &str, args: &[Value]) -> Option<EvalResult> {
         "moebius" => {
             let [a] = args else { return None };
             let n = value_to_bigint(a)?;
-            Some(Ok(bigint_to_value(num_bigint::BigInt::from(numth::moebius(
-                &n,
-            )))))
+            Some(Ok(bigint_to_value(num_bigint::BigInt::from(
+                numth::moebius(&n),
+            ))))
         }
         "jacobi" => {
             let [a, b] = args else { return None };
             let x = value_to_bigint(a)?;
             let y = value_to_bigint(b)?;
-            Some(Ok(bigint_to_value(num_bigint::BigInt::from(numth::jacobi(
-                &x, &y,
-            )))))
+            Some(Ok(bigint_to_value(num_bigint::BigInt::from(
+                numth::jacobi(&x, &y),
+            ))))
         }
         "power_mod" => {
             let [a, b, c] = args else { return None };
@@ -2913,13 +3146,17 @@ fn try_call_numth(name: &str, args: &[Value]) -> Option<EvalResult> {
                 let n = value_to_bigint(n_v)?;
                 let phi = numth::totient(&n);
                 let fs = numth::ifactors(&phi);
-                Some(Ok(Value::Bool(numth::zn_primroot_p_with_factors(&g, &n, &fs))))
+                Some(Ok(Value::Bool(numth::zn_primroot_p_with_factors(
+                    &g, &n, &fs,
+                ))))
             }
             [g_v, n_v, fs_v] => {
                 let g = value_to_bigint(g_v)?;
                 let n = value_to_bigint(n_v)?;
                 let fs = value_to_factors(fs_v)?;
-                Some(Ok(Value::Bool(numth::zn_primroot_p_with_factors(&g, &n, &fs))))
+                Some(Ok(Value::Bool(numth::zn_primroot_p_with_factors(
+                    &g, &n, &fs,
+                ))))
             }
             _ => None,
         },
@@ -3018,6 +3255,707 @@ fn try_call_numth(name: &str, args: &[Value]) -> Option<EvalResult> {
             let n = value_to_bigint(n_v)?.to_u32()?;
             Some(Ok(Value::Expr(numth::eulerpoly(&x, n))))
         }
+        "solve_congruences" => match args {
+            [Value::List(rems), Value::List(mods)] => {
+                let rs: Option<Vec<_>> = rems.iter().map(value_to_bigint).collect();
+                let ms: Option<Vec<_>> = mods.iter().map(value_to_bigint).collect();
+                let (rs, ms) = (rs?, ms?);
+                match numth::chinese(&rs, &ms) {
+                    Some(r) => Some(Ok(bigint_to_value(r))),
+                    None => Some(Ok(Value::Bool(false))),
+                }
+            }
+            [Value::List(rems), Value::List(mods), ret_lcm] => {
+                let rs: Option<Vec<_>> = rems.iter().map(value_to_bigint).collect();
+                let ms: Option<Vec<_>> = mods.iter().map(value_to_bigint).collect();
+                let (rs, ms) = (rs?, ms?);
+                match numth::chinese(&rs, &ms) {
+                    Some(r) => {
+                        if matches!(ret_lcm, Value::Bool(true)) {
+                            let mut lcm = num_bigint::BigInt::from(1u8);
+                            for m in &ms {
+                                let g = numth::gcd_bigint(&lcm, m);
+                                lcm = (lcm / g) * m;
+                            }
+                            Some(Ok(Value::List(vec![
+                                bigint_to_value(r),
+                                bigint_to_value(lcm),
+                            ])))
+                        } else {
+                            Some(Ok(bigint_to_value(r)))
+                        }
+                    }
+                    None => Some(Ok(Value::Bool(false))),
+                }
+            }
+            _ => None,
+        },
+        "zn_determinant" => {
+            let [Value::Matrix(rows), p_v] = args else {
+                return None;
+            };
+            let p = value_to_bigint(p_v)?;
+            let mat: Option<Vec<Vec<_>>> = rows
+                .iter()
+                .map(|r| r.iter().map(value_to_bigint).collect())
+                .collect();
+            Some(Ok(bigint_to_value(numth::zn_determinant(&mat?, &p))))
+        }
+        "zn_invert_by_lu" => {
+            let [Value::Matrix(rows), p_v] = args else {
+                return None;
+            };
+            let p = value_to_bigint(p_v)?;
+            let mat: Option<Vec<Vec<_>>> = rows
+                .iter()
+                .map(|r| r.iter().map(value_to_bigint).collect())
+                .collect();
+            match numth::zn_invert_by_lu(&mat?, &p) {
+                Some(inv) => Some(Ok(Value::Matrix(
+                    inv.into_iter()
+                        .map(|r| r.into_iter().map(bigint_to_value).collect())
+                        .collect(),
+                ))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "gcfactor" => {
+            let [a] = args else { return None };
+            let e = a.as_expr()?;
+            let resolved = env.resolve_expr(&e);
+            if let Some((re, im)) = numth::extract_gaussian_int(&resolved) {
+                Some(Ok(Value::Expr(numth::gcfactor_expr(&re, &im))))
+            } else {
+                Some(Ok(a.clone()))
+            }
+        }
+        _ if name.starts_with("gf_") => try_call_gf(env, name, args),
+        "ef_add" => {
+            let st = env.gf_state.as_ref()?;
+            let pu = st.p.to_biguint()?;
+            let mut acc = Vec::new();
+            for a in args {
+                let p = gf::n2p_base(value_to_bigint(a)?.to_biguint()?, &pu);
+                acc = st.add(&acc, &p);
+            }
+            Some(Ok(bigint_to_value(num_bigint::BigInt::from(gf::p2n_base(
+                &acc, &pu,
+            )))))
+        }
+        "ef_mult" => {
+            let st = env.gf_state.as_ref()?;
+            let pu = st.p.to_biguint()?;
+            let mut acc = gf::fp_one();
+            for a in args {
+                let p = gf::n2p_base(value_to_bigint(a)?.to_biguint()?, &pu);
+                acc = st.mult(&acc, &p);
+            }
+            Some(Ok(bigint_to_value(num_bigint::BigInt::from(gf::p2n_base(
+                &acc, &pu,
+            )))))
+        }
+        "ef_inv" => {
+            let [a] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pu = st.p.to_biguint()?;
+            let pa = gf::n2p_base(value_to_bigint(a)?.to_biguint()?, &pu);
+            match st.inv(&pa) {
+                Some(inv) => Some(Ok(bigint_to_value(num_bigint::BigInt::from(gf::p2n_base(
+                    &inv, &pu,
+                ))))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "ef_unset" => Some(Ok(Value::Bool(true))),
+        "ef_set_data" | "ef_infolist" => {
+            let st = env.gf_state.as_ref()?;
+            let pu = st.p.to_biguint()?;
+            let prim_code = st
+                .primitive
+                .as_ref()
+                .map(|g| num_bigint::BigInt::from(gf::p2n_base(g, &pu)))
+                .unwrap_or_else(|| num_bigint::BigInt::from(0u8));
+            Some(Ok(Value::List(vec![
+                Value::Expr(Expr::var("x")),
+                bigint_to_value(prim_code),
+                bigint_to_value(num_bigint::BigInt::from(st.card.clone())),
+                bigint_to_value(num_bigint::BigInt::from(st.ord.clone())),
+            ])))
+        }
+        "ef_invert_by_lu" => {
+            let [Value::Matrix(rows)] = args else {
+                return None;
+            };
+            let st = env.gf_state.as_ref()?;
+            let pu = st.p.to_biguint()?;
+            let mat: Option<Vec<Vec<_>>> = rows
+                .iter()
+                .map(|r| {
+                    r.iter()
+                        .map(|v| {
+                            value_to_bigint(v)
+                                .and_then(|b| b.to_biguint())
+                                .map(|u| gf::n2p_base(u, &pu))
+                        })
+                        .collect()
+                })
+                .collect();
+            match st.invert_matrix(&mat?) {
+                Some(inv) => Some(Ok(Value::Matrix(
+                    inv.into_iter()
+                        .map(|r| {
+                            r.into_iter()
+                                .map(|p| {
+                                    bigint_to_value(num_bigint::BigInt::from(gf::p2n_base(&p, &pu)))
+                                })
+                                .collect()
+                        })
+                        .collect(),
+                ))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
         _ => None,
     }
+}
+
+#[cfg(feature = "numth")]
+fn try_call_gf(env: &mut Env, name: &str, args: &[Value]) -> Option<EvalResult> {
+    use crate::numth::gf;
+    use num_traits::ToPrimitive;
+
+    let parse_poly = |v: &Value, p: &num_bigint::BigInt| -> Option<gf::FpPoly> {
+        let e = v.as_expr()?;
+        let var = e
+            .variables()
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "x".to_string());
+        gf::expr_to_fp_poly(&e, &var, p)
+    };
+    let poly_to_val =
+        |poly: &gf::FpPoly, var: &str| -> Value { Value::Expr(gf::fp_poly_to_expr(poly, var)) };
+
+    match name {
+        "gf_unset" => {
+            env.gf_state = None;
+            Some(Ok(Value::Done))
+        }
+        "gf_set_data" | "gf_minimal_set" => {
+            let p = value_to_bigint(args.first()?)?;
+            let red_opt = if let Some(rv) = args.get(1) {
+                if let Some(n) = value_to_bigint(rv) {
+                    if args.len() == 2 {
+                        let exp = n.to_usize()?;
+                        if exp == 1 {
+                            Some(gf::fp_x())
+                        } else {
+                            gf::GfState::find_irreducible(&p, exp, env.gf_coeff_limit)
+                        }
+                    } else {
+                        Some(parse_poly(rv, &p)?)
+                    }
+                } else {
+                    Some(parse_poly(rv, &p)?)
+                }
+            } else {
+                None
+            };
+            match gf::GfState::set_data(p, red_opt, env.gf_coeff_limit) {
+                Ok(state) => {
+                    let info = gf_infolist_value(&state);
+                    env.gf_state = Some(state);
+                    Some(Ok(info))
+                }
+                Err(e) => Some(Err(EvalError::Runtime(e))),
+            }
+        }
+        "gf_infolist" => {
+            let st = env.gf_state.as_ref()?;
+            Some(Ok(gf_infolist_value(st)))
+        }
+        "gf_characteristic" => {
+            let st = env.gf_state.as_ref()?;
+            Some(Ok(bigint_to_value(st.p.clone())))
+        }
+        "gf_reduction" => {
+            let st = env.gf_state.as_ref()?;
+            Some(Ok(poly_to_val(&st.red, "x")))
+        }
+        "gf_exponent" => {
+            let st = env.gf_state.as_ref()?;
+            Some(Ok(bigint_to_value(num_bigint::BigInt::from(st.exp))))
+        }
+        "gf_cardinality" => {
+            let st = env.gf_state.as_ref()?;
+            Some(Ok(bigint_to_value(num_bigint::BigInt::from(
+                st.card.clone(),
+            ))))
+        }
+        "gf_order" => match args {
+            [] => {
+                let st = env.gf_state.as_ref()?;
+                Some(Ok(bigint_to_value(num_bigint::BigInt::from(
+                    st.ord.clone(),
+                ))))
+            }
+            [a] => {
+                let st = env.gf_state.as_ref()?;
+                let pa = gf::fp_rem(&parse_poly(a, &st.p)?, &st.red, &st.p);
+                if pa.is_empty() {
+                    return Some(Ok(Value::Bool(false)));
+                }
+                if gf::fp_is_one(&pa) {
+                    return Some(Ok(bigint_to_value(num_bigint::BigInt::from(1u8))));
+                }
+                let mut ord = num_bigint::BigInt::from(st.ord.clone());
+                for (q, _) in &st.ord_factors {
+                    while (&ord % q) == num_bigint::BigInt::from(0u8) {
+                        let cand = &ord / q;
+                        if let Some(cu) = cand.to_biguint()
+                            && gf::fp_is_one(&gf::fp_powmod(&pa, &cu, &st.red, &st.p))
+                        {
+                            ord = cand;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                Some(Ok(bigint_to_value(ord)))
+            }
+            _ => None,
+        },
+        "gf_primitive" => {
+            let st = env.gf_state.as_ref()?;
+            Some(Ok(match &st.primitive {
+                Some(g) => poly_to_val(g, "x"),
+                None => Value::Symbol("unknown".to_string()),
+            }))
+        }
+        "gf_primitive_p" => {
+            let [a] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let g = parse_poly(a, &st.p)?;
+            Some(Ok(Value::Bool(st.is_primitive(&g))))
+        }
+        "gf_irreducible" => {
+            let [p_v, n_v] = args else { return None };
+            let p = value_to_bigint(p_v)?;
+            let n = value_to_bigint(n_v)?.to_usize()?;
+            match gf::GfState::find_irreducible(&p, n, env.gf_coeff_limit) {
+                Some(f) => Some(Ok(poly_to_val(&f, "x"))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "gf_irreducible_p" => match args {
+            [f_v] => {
+                let st = env.gf_state.as_ref()?;
+                let f = parse_poly(f_v, &st.p)?;
+                Some(Ok(Value::Bool(gf::fp_is_irreducible(&f, &st.p))))
+            }
+            [f_v, p_v] => {
+                let p = value_to_bigint(p_v)?;
+                let f = parse_poly(f_v, &p)?;
+                Some(Ok(Value::Bool(gf::fp_is_irreducible(&f, &p))))
+            }
+            _ => None,
+        },
+        "gf_add" => {
+            let st = env.gf_state.as_ref()?;
+            let mut acc = Vec::new();
+            for a in args {
+                let p = parse_poly(a, &st.p)?;
+                acc = st.add(&acc, &p);
+            }
+            Some(Ok(poly_to_val(&acc, "x")))
+        }
+        "gf_sub" => {
+            let [a, b] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            let pb = parse_poly(b, &st.p)?;
+            Some(Ok(poly_to_val(&st.sub(&pa, &pb), "x")))
+        }
+        "gf_neg" => {
+            let [a] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            Some(Ok(poly_to_val(&st.neg(&pa), "x")))
+        }
+        "gf_mult" => {
+            let st = env.gf_state.as_ref()?;
+            let mut acc = gf::fp_one();
+            for a in args {
+                let p = parse_poly(a, &st.p)?;
+                acc = st.mult(&acc, &p);
+            }
+            Some(Ok(poly_to_val(&acc, "x")))
+        }
+        "gf_inv" => {
+            let [a] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            match st.inv(&pa) {
+                Some(inv) => Some(Ok(poly_to_val(&inv, "x"))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "gf_div" => {
+            let [a, b] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            let pb = parse_poly(b, &st.p)?;
+            match st.inv(&pb) {
+                Some(inv) => Some(Ok(poly_to_val(&st.mult(&pa, &inv), "x"))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "gf_exp" => {
+            let [a, e_v] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            let e = value_to_bigint(e_v)?;
+            match st.exp_elem(&pa, &e) {
+                Some(r) => Some(Ok(poly_to_val(&r, "x"))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "gf_index" => {
+            let [a] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let g = st.primitive.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            match st.index(&pa, g) {
+                Some(idx) => Some(Ok(bigint_to_value(idx))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "gf_minimal_poly" => {
+            let [a] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            Some(Ok(poly_to_val(&st.minimal_poly(&pa), "z")))
+        }
+        "gf_n2p" => match args {
+            [n_v] => {
+                let st = env.gf_state.as_ref()?;
+                let n = value_to_bigint(n_v)?.to_biguint()?;
+                let pu = st.p.to_biguint()?;
+                Some(Ok(poly_to_val(&gf::n2p_base(n, &pu), "x")))
+            }
+            [n_v, p_v] => {
+                let n = value_to_bigint(n_v)?.to_biguint()?;
+                let p = value_to_bigint(p_v)?.to_biguint()?;
+                Some(Ok(poly_to_val(&gf::n2p_base(n, &p), "x")))
+            }
+            _ => None,
+        },
+        "gf_l2p" => {
+            let [Value::List(items)] = args else {
+                return None;
+            };
+            let mut coeffs: Vec<num_bigint::BigInt> = items
+                .iter()
+                .map(value_to_bigint)
+                .collect::<Option<Vec<_>>>()?;
+            coeffs.reverse();
+            gf::fp_trim(&mut coeffs);
+            Some(Ok(poly_to_val(&coeffs, "x")))
+        }
+        "gf_p2l" => {
+            let (a, len_opt) = match args {
+                [a] => (a, None),
+                [a, len_v] => (a, Some(value_to_bigint(len_v)?.to_usize()?)),
+                _ => return None,
+            };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            let len = len_opt.unwrap_or(st.exp).max(pa.len());
+            let mut out = Vec::with_capacity(len);
+            for deg in (0..len).rev() {
+                let c = pa
+                    .get(deg)
+                    .cloned()
+                    .unwrap_or_else(|| num_bigint::BigInt::from(0u8));
+                out.push(bigint_to_value(c));
+            }
+            Some(Ok(Value::List(out)))
+        }
+        "gf_p2n" => {
+            let [a] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            let pu = st.p.to_biguint()?;
+            Some(Ok(bigint_to_value(num_bigint::BigInt::from(gf::p2n_base(
+                &pa, &pu,
+            )))))
+        }
+        "gf_determinant" => {
+            let [Value::Matrix(rows)] = args else {
+                return None;
+            };
+            let st = env.gf_state.as_ref()?;
+            let mat: Option<Vec<Vec<_>>> = rows
+                .iter()
+                .map(|r| r.iter().map(|v| parse_poly(v, &st.p)).collect())
+                .collect();
+            Some(Ok(poly_to_val(&st.determinant(&mat?), "x")))
+        }
+        "gf_invert_by_lu" => {
+            let [Value::Matrix(rows)] = args else {
+                return None;
+            };
+            let st = env.gf_state.as_ref()?;
+            let mat: Option<Vec<Vec<_>>> = rows
+                .iter()
+                .map(|r| r.iter().map(|v| parse_poly(v, &st.p)).collect())
+                .collect();
+            match st.invert_matrix(&mat?) {
+                Some(inv) => Some(Ok(Value::Matrix(
+                    inv.into_iter()
+                        .map(|r| r.into_iter().map(|p| poly_to_val(&p, "x")).collect())
+                        .collect(),
+                ))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "gf_matmult" => {
+            let [Value::Matrix(a_rows), Value::Matrix(b_rows)] = args else {
+                return None;
+            };
+            let st = env.gf_state.as_ref()?;
+            let m = a_rows.len();
+            let k = a_rows.first()?.len();
+            let n = b_rows.first()?.len();
+            if b_rows.len() != k {
+                return None;
+            }
+            let a_mat: Option<Vec<Vec<_>>> = a_rows
+                .iter()
+                .map(|r| r.iter().map(|v| parse_poly(v, &st.p)).collect())
+                .collect();
+            let b_mat: Option<Vec<Vec<_>>> = b_rows
+                .iter()
+                .map(|r| r.iter().map(|v| parse_poly(v, &st.p)).collect())
+                .collect();
+            let (a_mat, b_mat) = (a_mat?, b_mat?);
+            let mut out = Vec::with_capacity(m);
+            #[allow(clippy::needless_range_loop)]
+            for a_row in &a_mat {
+                let mut row = Vec::with_capacity(n);
+                for j in 0..n {
+                    let mut acc = Vec::new();
+                    for (t, a_val) in a_row.iter().enumerate() {
+                        let prod = st.mult(a_val, &b_mat[t][j]);
+                        acc = st.add(&acc, &prod);
+                    }
+                    row.push(poly_to_val(&acc, "x"));
+                }
+                out.push(row);
+            }
+            Some(Ok(Value::Matrix(out)))
+        }
+        "gf_log" => match args {
+            [a, g] => {
+                let st = env.gf_state.as_ref()?;
+                let pa = parse_poly(a, &st.p)?;
+                let pg = parse_poly(g, &st.p)?;
+                match st.index(&pa, &pg) {
+                    Some(idx) => Some(Ok(bigint_to_value(idx))),
+                    None => Some(Ok(Value::Bool(false))),
+                }
+            }
+            [a] => {
+                let st = env.gf_state.as_ref()?;
+                let g = st.primitive.as_ref()?;
+                let pa = parse_poly(a, &st.p)?;
+                match st.index(&pa, g) {
+                    Some(idx) => Some(Ok(bigint_to_value(idx))),
+                    None => Some(Ok(Value::Bool(false))),
+                }
+            }
+            _ => None,
+        },
+        "gf_gcd" => {
+            let [a, b] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            let pb = parse_poly(b, &st.p)?;
+            Some(Ok(poly_to_val(&gf::fp_gcd(&pa, &pb, &st.p), "x")))
+        }
+        "gf_gcdex" => {
+            let [a, b] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            let pb = parse_poly(b, &st.p)?;
+            let (u, v, g) = gf::fp_gcdex(&pa, &pb, &st.p);
+            Some(Ok(Value::List(vec![
+                poly_to_val(&u, "x"),
+                poly_to_val(&v, "x"),
+                poly_to_val(&g, "x"),
+            ])))
+        }
+        "gf_eval" => match args {
+            [f_v] => {
+                let st = env.gf_state.as_ref()?;
+                let f = parse_poly(f_v, &st.p)?;
+                let rem = gf::fp_rem(&f, &st.red, &st.p);
+                Some(Ok(poly_to_val(&rem, "x")))
+            }
+            [f_v, x_v] => {
+                let st = env.gf_state.as_ref()?;
+                let f = parse_poly(f_v, &st.p)?;
+                let x = value_to_bigint(x_v)?;
+                Some(Ok(bigint_to_value(gf::fp_eval(&f, &x, &st.p))))
+            }
+            _ => None,
+        },
+        "gf_factor" => {
+            let (f_v, p) = match args {
+                [f_v] => {
+                    let st = env.gf_state.as_ref()?;
+                    (f_v, st.p.clone())
+                }
+                [f_v, p_v] => (f_v, value_to_bigint(p_v)?),
+                _ => return None,
+            };
+            let f_expr = f_v.as_expr()?;
+            let var = f_expr
+                .variables()
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| "x".to_string());
+            let f = gf::expr_to_fp_poly(&f_expr, &var, &p)?;
+            let Some(ld) = gf::fp_deg(&f) else {
+                return Some(Ok(Value::Expr(Expr::int(0))));
+            };
+            let lc = f[ld].clone();
+            let mut factors = gf::fp_factor(&f, &p);
+            factors.sort_by(|a, b| a.0.len().cmp(&b.0.len()).then_with(|| a.0.cmp(&b.0)));
+            let mut terms: Vec<Expr> = Vec::new();
+            if lc != num_bigint::BigInt::from(1u8) {
+                terms.push(Expr::constant(crate::rational::BigRational::from_integer(
+                    lc,
+                )));
+            }
+            for (fi, e) in factors {
+                let fe = gf::fp_poly_to_expr(&fi, &var);
+                terms.push(if e == 1 {
+                    fe
+                } else {
+                    Expr::pow(fe, Expr::int(e as i64))
+                });
+            }
+            if terms.is_empty() {
+                return Some(Ok(Value::Expr(Expr::int(1))));
+            }
+            let mut prod = terms.remove(0);
+            for t in terms {
+                prod = Expr::mul(prod, t);
+            }
+            Some(Ok(Value::Expr(prod)))
+        }
+        "gf_make_logs" => {
+            let st = env.gf_state.clone()?;
+            let g = st.primitive.as_ref()?;
+            let pu = st.p.to_biguint()?;
+            let ord_u = st.ord.to_usize()?;
+            if ord_u > 65_536 {
+                return Some(Ok(Value::Bool(false)));
+            }
+            let mut cur = gf::fp_one();
+            for k in 0..ord_u {
+                if crate::cancel::is_cancelled() {
+                    return Some(Err(EvalError::Cancelled));
+                }
+                let code = num_bigint::BigInt::from(gf::p2n_base(&cur, &pu));
+                env.arrays.insert(
+                    (
+                        "gf_powers".to_string(),
+                        vec![bigint_to_value(num_bigint::BigInt::from(k))],
+                    ),
+                    poly_to_val(&cur, "x"),
+                );
+                env.arrays.insert(
+                    ("gf_logs".to_string(), vec![bigint_to_value(code)]),
+                    bigint_to_value(num_bigint::BigInt::from(k)),
+                );
+                cur = st.mult(&cur, g);
+            }
+            Some(Ok(Value::Done))
+        }
+        "gf_normal" => {
+            let st = env.gf_state.as_ref()?;
+            match st.find_normal() {
+                Some(e) => Some(Ok(poly_to_val(&e, "x"))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "gf_normal_p" => {
+            let [a] = args else { return None };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            Some(Ok(Value::Bool(st.is_normal(&pa))))
+        }
+        "gf_normal_basis" => {
+            let st = env.gf_state.as_ref()?;
+            let elem = if let Some(a) = args.first() {
+                parse_poly(a, &st.p)?
+            } else {
+                st.find_normal()?
+            };
+            let mat = st.normal_basis_matrix(&elem);
+            let rows = mat
+                .into_iter()
+                .map(|r| r.into_iter().map(|p| poly_to_val(&p, "x")).collect())
+                .collect();
+            Some(Ok(Value::Matrix(rows)))
+        }
+        "gf_normal_basis_rep" => {
+            let [a, Value::Matrix(rows)] = args else {
+                return None;
+            };
+            let st = env.gf_state.as_ref()?;
+            let pa = parse_poly(a, &st.p)?;
+            let mi: Option<Vec<Vec<_>>> = rows
+                .iter()
+                .map(|r| r.iter().map(|v| parse_poly(v, &st.p)).collect())
+                .collect();
+            let rep = st.normal_basis_rep(&pa, &mi?)?;
+            Some(Ok(Value::List(
+                rep.into_iter().map(bigint_to_value).collect(),
+            )))
+        }
+        "gf_primitive_poly" => {
+            let [p_v, n_v] = args else { return None };
+            let p = value_to_bigint(p_v)?;
+            let n = value_to_bigint(n_v)?.to_usize()?;
+            match gf::GfState::find_primitive_poly(&p, n, env.gf_coeff_limit) {
+                Some(f) => Some(Ok(poly_to_val(&f, "x"))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "gf_primitive_poly_p" => {
+            let [f_v, p_v] = args else { return None };
+            let p = value_to_bigint(p_v)?;
+            let f = parse_poly(f_v, &p)?;
+            Some(Ok(Value::Bool(gf::GfState::is_primitive_poly(&f, &p))))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(feature = "numth")]
+fn gf_infolist_value(st: &crate::numth::gf::GfState) -> Value {
+    let prim_val = match &st.primitive {
+        Some(g) => Value::Expr(crate::numth::gf::fp_poly_to_expr(g, "x")),
+        None => Value::Symbol("unknown".to_string()),
+    };
+    Value::List(vec![
+        bigint_to_value(st.p.clone()),
+        Value::Expr(crate::numth::gf::fp_poly_to_expr(&st.red, "x")),
+        prim_val,
+        bigint_to_value(num_bigint::BigInt::from(st.card.clone())),
+        bigint_to_value(num_bigint::BigInt::from(st.ord.clone())),
+    ])
 }

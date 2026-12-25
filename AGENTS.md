@@ -6,7 +6,7 @@ Read this file first before modifying any code. Completed P0–F02 module tables
 
 ## 1. Prime Directive & Mandatory Reading Order
 
-1. **Active Workstream (G-F03 Remediation):** Follow [docs/instructions/f03_remediation_instructions.md](docs/instructions/f03_remediation_instructions.md) strictly in batch order (`Batch 0` -> `Batch 10`) until **all 9 suites** in `phase_f03_parity_gates` pass.
+1. **Active Workstream (Phase F05):** `G-F03` (9/9) and `G-F04` (7/7) are **closed**. Proceed with [docs/instructions/old/further_plan-05.md](docs/instructions/old/further_plan-05.md) (Canonical Rational Expressions, Algebraic Number Fields & Multivariate Factoring).
 2. **Master Plan & Phase Cards:** Consult [docs/instructions/complete_1to1_parity_plan.md](docs/instructions/complete_1to1_parity_plan.md) and the active phase card (`docs/instructions/old/further_plan-03.md` through `further_plan-10.md`). Execute phases strictly in order.
 3. **Completed Reference:** See [docs/code_completed/code_completed.md](docs/code_completed/code_completed.md) for the P0–F02 completed module map and historical phase gates.
 4. **Live Parity & ADRs:** Check `docs/audits/PARITY_SCOREBOARD.md` and governing ADRs (`docs/adr/0001-*.md` through `docs/adr/0016-*.md`).
@@ -16,9 +16,9 @@ Read this file first before modifying any code. Completed P0–F02 module tables
 
 - **Toolchain:** Rust `edition = "2024"`, workspace version `0.2.0` (verify `rust-version` matches CI).
 - **Workspace Members (`Cargo.toml`):**
-  - `sym-core/` — Foundational symbolic engine (`full` enables 21 features: `diff`, `egraph`, `cse`, `codegen`, `parser`, `pipeline`, `tensor`, `poly`, `integrate`, `series`, `limit`, `solve`, `cas`, `bfloat`, `matrix`, `complex`, `specfn`, `transform`, `assume`, `pattern`, `eval`).
+  - `sym-core/` — Foundational symbolic engine (`full` enables 22 features: `diff`, `egraph`, `cse`, `codegen`, `parser`, `pipeline`, `tensor`, `poly`, `integrate`, `series`, `limit`, `solve`, `cas`, `bfloat`, `matrix`, `complex`, `specfn`, `transform`, `assume`, `pattern`, `numth`, `eval`).
   - `sym-macros/` — Compile-time proc macros (`sym_fn!`, `sym_eval!`).
-  - `maxima-rs/` — User-facing facade crate re-exporting `sym-core` + `sym-macros` via `maxima_rs::prelude::*` (must mirror all 21 features in `Cargo.toml`).
+  - `maxima-rs/` — User-facing facade crate re-exporting `sym-core` + `sym-macros` via `maxima_rs::prelude::*` (must mirror all 22 features in `Cargo.toml`).
   - `maxima-web/` — Offline-first Axum 0.8 web server & notebook UI (`rust-embed` assets in `maxima-web/static/`). Configured strictly via CLI flags (`clap`) + optional TOML (`maxima-web/src/config.rs`); **zero environment variables**.
   - `tests/` (package `maxima-tests`) — Integration tests, proptests, and the upstream `.mac` golden parity harness (`tests/integration/golden_parity.rs`).
 

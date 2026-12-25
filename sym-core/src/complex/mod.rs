@@ -982,7 +982,10 @@ pub fn conjugate_with_assumptions(expr: &Expr, ctx: &crate::assume::Assumptions)
         Expr::Const(_) | Expr::Pi | Expr::E => expr.clone(),
         Expr::I => smart_neg(Expr::i()),
         Expr::Var(v) => {
-            if matches!(v.as_str(), "inf" | "minf" | "zeroa" | "zerob" | "%phi" | "%gamma") {
+            if matches!(
+                v.as_str(),
+                "inf" | "minf" | "zeroa" | "zerob" | "%phi" | "%gamma"
+            ) {
                 return expr.clone();
             }
             if featurep(ctx, expr, PropertyKind::Imaginary) {
@@ -1041,10 +1044,16 @@ pub fn conjugate_with_assumptions(expr: &Expr, ctx: &crate::assume::Assumptions)
         Expr::Asin(z) => {
             let (re, im) = rectform(z);
             let on_real_inside = im.is_zero()
-                && ctx.is(&re, crate::assume::Comparison::GreaterThanOrEqual, &Expr::int(-1))
-                    == crate::assume::PredicateResult::True
-                && ctx.is(&re, crate::assume::Comparison::LessThanOrEqual, &Expr::int(1))
-                    == crate::assume::PredicateResult::True;
+                && ctx.is(
+                    &re,
+                    crate::assume::Comparison::GreaterThanOrEqual,
+                    &Expr::int(-1),
+                ) == crate::assume::PredicateResult::True
+                && ctx.is(
+                    &re,
+                    crate::assume::Comparison::LessThanOrEqual,
+                    &Expr::int(1),
+                ) == crate::assume::PredicateResult::True;
             if !im.is_zero() || on_real_inside {
                 Expr::asin(conjugate_with_assumptions(z, ctx))
             } else {
@@ -1054,10 +1063,16 @@ pub fn conjugate_with_assumptions(expr: &Expr, ctx: &crate::assume::Assumptions)
         Expr::Acos(z) => {
             let (re, im) = rectform(z);
             let on_real_inside = im.is_zero()
-                && ctx.is(&re, crate::assume::Comparison::GreaterThanOrEqual, &Expr::int(-1))
-                    == crate::assume::PredicateResult::True
-                && ctx.is(&re, crate::assume::Comparison::LessThanOrEqual, &Expr::int(1))
-                    == crate::assume::PredicateResult::True;
+                && ctx.is(
+                    &re,
+                    crate::assume::Comparison::GreaterThanOrEqual,
+                    &Expr::int(-1),
+                ) == crate::assume::PredicateResult::True
+                && ctx.is(
+                    &re,
+                    crate::assume::Comparison::LessThanOrEqual,
+                    &Expr::int(1),
+                ) == crate::assume::PredicateResult::True;
             if !im.is_zero() || on_real_inside {
                 Expr::acos(conjugate_with_assumptions(z, ctx))
             } else {
@@ -1178,15 +1193,9 @@ pub fn carg_with_assumptions(expr: &Expr, ctx: &crate::assume::Assumptions) -> E
             carg_with_assumptions(&args[0], ctx)
         }
         Expr::Pow(base, exp) => {
-            let exp_is_complex = crate::assume::featurep(
-                ctx,
-                exp,
-                crate::assume::PropertyKind::Complex,
-            ) && !crate::assume::featurep(
-                ctx,
-                exp,
-                crate::assume::PropertyKind::Real,
-            );
+            let exp_is_complex =
+                crate::assume::featurep(ctx, exp, crate::assume::PropertyKind::Complex)
+                    && !crate::assume::featurep(ctx, exp, crate::assume::PropertyKind::Real);
             let (re_e, im_e) = if exp_is_complex {
                 (
                     Expr::Call("realpart".to_string(), vec![exp.as_ref().clone()]),
@@ -1195,15 +1204,9 @@ pub fn carg_with_assumptions(expr: &Expr, ctx: &crate::assume::Assumptions) -> E
             } else {
                 rectform(exp)
             };
-            let base_is_complex = crate::assume::featurep(
-                ctx,
-                base,
-                crate::assume::PropertyKind::Complex,
-            ) && !crate::assume::featurep(
-                ctx,
-                base,
-                crate::assume::PropertyKind::Real,
-            );
+            let base_is_complex =
+                crate::assume::featurep(ctx, base, crate::assume::PropertyKind::Complex)
+                    && !crate::assume::featurep(ctx, base, crate::assume::PropertyKind::Real);
             let r_b = if !base_is_complex && ctx.csign(base) == Sign::Pos {
                 base.as_ref().clone()
             } else {

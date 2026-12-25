@@ -308,3 +308,119 @@ pub fn zn_log_with_factors(
     }
     chinese(&rems, &mods)
 }
+
+/// Exact determinant of a square matrix modulo `p` via Gaussian elimination.
+///
+/// Maxima `src/numth.lisp` (`$zn_determinant`).
+pub fn zn_determinant(mat: &[Vec<BigInt>], p: &BigInt) -> BigInt {
+    let n = mat.len();
+    if n == 0 || *p <= BigInt::one() {
+        return BigInt::zero();
+    }
+    let mut a: Vec<Vec<BigInt>> = mat
+        .iter()
+        .map(|row| row.iter().map(|v| ((v % p) + p) % p).collect())
+        .collect();
+    if a.iter().any(|row| row.len() != n) {
+        return BigInt::zero();
+    }
+    let mut det = BigInt::one();
+    for k in 0..n {
+        if crate::cancel::is_cancelled() {
+            return BigInt::zero();
+        }
+        let mut pivot_row = None;
+        for (i, row) in a.iter().enumerate().skip(k) {
+            if !row[k].is_zero() && gcd_bigint(&row[k], p).is_one() {
+                pivot_row = Some(i);
+                break;
+            }
+        }
+        let Some(pr) = pivot_row else {
+            return BigInt::zero();
+        };
+        if pr != k {
+            a.swap(k, pr);
+            det = (p - &det) % p;
+        }
+        let pivot = a[k][k].clone();
+        det = (&det * &pivot) % p;
+        let Some(inv) = inv_mod(&pivot, p) else {
+            return BigInt::zero();
+        };
+        #[allow(clippy::needless_range_loop)]
+        for i in (k + 1)..n {
+            if a[i][k].is_zero() {
+                continue;
+            }
+            let factor = (&a[i][k] * &inv) % p;
+            for j in k..n {
+                let sub = (&factor * &a[k][j]) % p;
+                a[i][j] = ((&a[i][j] - sub) % p + p) % p;
+            }
+        }
+    }
+    ((det % p) + p) % p
+}
+
+/// Invert a square matrix modulo `p` via Gauss-Jordan elimination.
+///
+/// Returns `None` if the matrix is singular modulo `p`.
+/// Maxima `src/numth.lisp` (`$zn_invert_by_lu`).
+pub fn zn_invert_by_lu(mat: &[Vec<BigInt>], p: &BigInt) -> Option<Vec<Vec<BigInt>>> {
+    let n = mat.len();
+    if n == 0 || *p <= BigInt::one() {
+        return None;
+    }
+    if mat.iter().any(|row| row.len() != n) {
+        return None;
+    }
+    let mut aug: Vec<Vec<BigInt>> = Vec::with_capacity(n);
+    for (i, row) in mat.iter().enumerate() {
+        let mut full = Vec::with_capacity(2 * n);
+        for v in row {
+            full.push(((v % p) + p) % p);
+        }
+        for j in 0..n {
+            full.push(if i == j {
+                BigInt::one()
+            } else {
+                BigInt::zero()
+            });
+        }
+        aug.push(full);
+    }
+    for k in 0..n {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
+        let mut pivot_row = None;
+        for (i, row) in aug.iter().enumerate().skip(k) {
+            if !row[k].is_zero() && gcd_bigint(&row[k], p).is_one() {
+                pivot_row = Some(i);
+                break;
+            }
+        }
+        let pr = pivot_row?;
+        if pr != k {
+            aug.swap(k, pr);
+        }
+        let inv = inv_mod(&aug[k][k], p)?;
+        #[allow(clippy::needless_range_loop)]
+        for j in k..(2 * n) {
+            aug[k][j] = (&aug[k][j] * &inv) % p;
+        }
+        #[allow(clippy::needless_range_loop)]
+        for i in 0..n {
+            if i == k || aug[i][k].is_zero() {
+                continue;
+            }
+            let factor = aug[i][k].clone();
+            for j in k..(2 * n) {
+                let sub = (&factor * &aug[k][j]) % p;
+                aug[i][j] = ((&aug[i][j] - sub) % p + p) % p;
+            }
+        }
+    }
+    Some(aug.into_iter().map(|row| row[n..].to_vec()).collect())
+}

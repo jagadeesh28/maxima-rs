@@ -196,13 +196,38 @@ impl Assumptions {
             };
         }
 
+        // Congruence and monotonicity for unary/n-ary calls.
+        if let (Expr::Call(f1, a1), Expr::Call(f2, a2)) = (lhs, rhs)
+            && f1 == f2
+            && a1.len() == a2.len()
+        {
+            if a1.len() == 1
+                && let Some(props) = self.declared_props(f1)
+            {
+                if props.contains(&PropertyKind::Increasing) {
+                    let res = self.is(&a1[0], op, &a2[0]);
+                    if res != PredicateResult::Unknown {
+                        return res;
+                    }
+                } else if props.contains(&PropertyKind::Decreasing) {
+                    let res = self.is(&a2[0], op, &a1[0]);
+                    if res != PredicateResult::Unknown {
+                        return res;
+                    }
+                }
+            }
+            if op == Comparison::Equal
+                && a1
+                    .iter()
+                    .zip(a2.iter())
+                    .all(|(x, y)| self.is(x, Comparison::Equal, y) == PredicateResult::True)
+            {
+                return PredicateResult::True;
+            }
+        }
         // Congruence for equal(a, b) under assumed equalities (e.g. equal(f(i), f(j)) given assume(equal(i, j))).
         if op == Comparison::Equal {
             let congruent = match (lhs, rhs) {
-                (Expr::Call(f1, a1), Expr::Call(f2, a2)) if f1 == f2 && a1.len() == a2.len() => a1
-                    .iter()
-                    .zip(a2.iter())
-                    .all(|(x, y)| self.is(x, Comparison::Equal, y) == PredicateResult::True),
                 (Expr::Add(a1, b1), Expr::Add(a2, b2))
                 | (Expr::Sub(a1, b1), Expr::Sub(a2, b2))
                 | (Expr::Mul(a1, b1), Expr::Mul(a2, b2))
@@ -401,9 +426,10 @@ impl Assumptions {
     pub fn has_property(&self, expr: &Expr, prop: PropertyKind) -> PredicateResult {
         match expr {
             Expr::Const(r) => match prop {
-                PropertyKind::Real | PropertyKind::Rational | PropertyKind::Constant | PropertyKind::Scalar => {
-                    PredicateResult::True
-                }
+                PropertyKind::Real
+                | PropertyKind::Rational
+                | PropertyKind::Constant
+                | PropertyKind::Scalar => PredicateResult::True,
                 PropertyKind::Imaginary | PropertyKind::NonScalar => PredicateResult::False,
                 PropertyKind::Integer => {
                     if Rat::is_integer(r) {
@@ -571,6 +597,26 @@ impl Assumptions {
                 self.not_equals.insert((rhs.clone(), lhs.clone()));
             }
         }
+        // Unwrap `abs(x) < c` / `abs(x) <= c` (and mirrored `c > abs(x)` / `c >= abs(x)`) into
+        // two-sided bounds `-c < x < c` / `-c <= x <= c` (Maxima `compar.lisp`).
+        let abs_bound = match (lhs, op, rhs) {
+            (Expr::Abs(inner), Comparison::LessThan, c) => Some((inner, true, c)),
+            (Expr::Abs(inner), Comparison::LessThanOrEqual, c) => Some((inner, false, c)),
+            (c, Comparison::GreaterThan, Expr::Abs(inner)) => Some((inner, true, c)),
+            (c, Comparison::GreaterThanOrEqual, Expr::Abs(inner)) => Some((inner, false, c)),
+            _ => None,
+        };
+        if let Some((inner, strict, c)) = abs_bound {
+            let neg_c = crate::simp::simp(&Expr::neg(c.clone()));
+            self.edges.push((c.clone(), strict, inner.as_ref().clone()));
+            self.edges
+                .push((inner.as_ref().clone(), strict, neg_c.clone()));
+            if let (Expr::Var(v), Expr::Const(r)) = (inner.as_ref(), c) {
+                let b = self.var_bounds.entry(v.clone()).or_default();
+                let _ = b.update_upper(r.clone(), strict);
+                let _ = b.update_lower(-r.clone(), strict);
+            }
+        }
         Ok(())
     }
 
@@ -592,6 +638,10 @@ impl Assumptions {
 
     pub(crate) fn has_not_equal(&self, a: &Expr, b: &Expr) -> bool {
         self.not_equals.contains(&(a.clone(), b.clone()))
+    }
+
+    pub(crate) fn edges_slice(&self) -> &[(Expr, bool, Expr)] {
+        &self.edges
     }
 
     /// Returns `Some(true)` if `start > target` is derivable (path with >=1 strict edge),

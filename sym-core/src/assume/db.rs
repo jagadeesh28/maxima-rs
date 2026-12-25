@@ -26,6 +26,8 @@ pub enum Sign {
     NonPos,
     /// Non-zero ($\ne 0$, Maxima `pn`).
     NonZero,
+    /// Purely imaginary number ($i\mathbb{R}$).
+    Imaginary,
     /// Non-real complex number.
     Complex,
     /// Indeterminate or unknown sign.
@@ -41,6 +43,7 @@ impl fmt::Display for Sign {
             Sign::NonNeg => write!(f, "nonneg"),
             Sign::NonPos => write!(f, "nonpos"),
             Sign::NonZero => write!(f, "pn"),
+            Sign::Imaginary => write!(f, "imaginary"),
             Sign::Complex => write!(f, "complex"),
             Sign::Unknown => write!(f, "unknown"),
         }

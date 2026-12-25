@@ -167,7 +167,10 @@ pub fn eulerpoly(x: &Expr, n: u32) -> Expr {
     let bn1_half = bernpoly(&half_x, n + 1);
     let two_pow = BigInt::from(2u8).pow(n + 1);
     let scale = BigRational::new(BigInt::from(2u8), BigInt::from((n + 1) as u64));
-    let inner = Expr::sub(bn1_x, Expr::mul(Expr::constant(BigRational::from_integer(two_pow)), bn1_half));
+    let inner = Expr::sub(
+        bn1_x,
+        Expr::mul(Expr::constant(BigRational::from_integer(two_pow)), bn1_half),
+    );
     let raw = Expr::mul(Expr::constant(scale), inner);
     #[cfg(feature = "poly")]
     {

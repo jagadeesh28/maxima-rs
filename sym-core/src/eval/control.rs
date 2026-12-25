@@ -598,6 +598,19 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
         }
         Stmt::EvMod(expr_stmt, mods) => builtins::eval_ev(env, expr_stmt, mods),
         Stmt::Call(callee, raw_args) => {
+            // Internal Lisp comparator `?great(a, b)` used by upstream `.mac` tests (e.g. `rtest_great.mac`).
+            if let Stmt::LispVar(name) = callee.as_ref()
+                && (name == "?great" || name == "great")
+                && raw_args.len() == 2
+            {
+                let lhs = eval_stmt(env, &raw_args[0])?;
+                let rhs = eval_stmt(env, &raw_args[1])?;
+                if let (Some(le), Some(re)) = (lhs.as_expr(), rhs.as_expr()) {
+                    return Ok(Value::Bool(
+                        crate::simp::great::cmp_great(&le, &re) == std::cmp::Ordering::Greater,
+                    ));
+                }
+            }
             // Special forms that control argument evaluation!
             if let Stmt::Var(name) = callee.as_ref() {
                 if let Some(res) = builtins::try_eval_special_form(env, name, raw_args)? {
@@ -1330,10 +1343,8 @@ fn eval_equal_values(env: &Env, l: &Value, r: &Value) -> Option<bool> {
             }
             // Sets containing symbolic elements could collapse if elements are equal (e.g. {a,b,c} vs {a,b}).
             let has_symbolic = |s: &std::collections::BTreeSet<Value>| {
-                s.iter().any(|v| {
-                    v.as_expr()
-                        .is_some_and(|e| !e.variables().is_empty())
-                })
+                s.iter()
+                    .any(|v| v.as_expr().is_some_and(|e| !e.variables().is_empty()))
             };
             if a.len() != b.len() && !has_symbolic(a) && !has_symbolic(b) {
                 return Some(false);
@@ -1391,9 +1402,17 @@ fn eval_equal_values(env: &Env, l: &Value, r: &Value) -> Option<bool> {
         let (l_re, l_im) = crate::complex::rectform(&lr);
         let (r_re, r_im) = crate::complex::rectform(&rr);
         let l_is_real = l_im.is_zero()
-            && !crate::assume::featurep(&env.assumptions, &lr, crate::assume::PropertyKind::Complex);
+            && !crate::assume::featurep(
+                &env.assumptions,
+                &lr,
+                crate::assume::PropertyKind::Complex,
+            );
         let r_is_real = r_im.is_zero()
-            && !crate::assume::featurep(&env.assumptions, &rr, crate::assume::PropertyKind::Complex);
+            && !crate::assume::featurep(
+                &env.assumptions,
+                &rr,
+                crate::assume::PropertyKind::Complex,
+            );
         let l_nonreal = !l_im.is_zero()
             && matches!(
                 crate::assume::csign(&l_im, Some(&env.assumptions)),
@@ -1408,7 +1427,10 @@ fn eval_equal_values(env: &Env, l: &Value, r: &Value) -> Option<bool> {
             return Some(false);
         }
         let _ = (l_re, r_re);
-        match env.assumptions.is(&lr, crate::assume::Comparison::Equal, &rr) {
+        match env
+            .assumptions
+            .is(&lr, crate::assume::Comparison::Equal, &rr)
+        {
             crate::assume::PredicateResult::True => return Some(true),
             crate::assume::PredicateResult::False => return Some(false),
             crate::assume::PredicateResult::Unknown => {}

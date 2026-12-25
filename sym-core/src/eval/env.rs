@@ -274,12 +274,20 @@ pub struct Env {
     pub array_func_specs: HashMap<(String, Vec<Value>), FuncDef>,
     /// General subscripted array values `a[k] : v`.
     pub arrays: HashMap<(String, Vec<Value>), Value>,
-    /// Active assumption database (immutable-style replaced on `assume`/`forget`).
+    /// Active merged assumption database (kept in sync with `context_store.merged()`).
     pub assumptions: Assumptions,
+    /// Layered named assumption context store (`initial`, `global`, user contexts).
+    pub context_store: crate::assume::ContextStore,
     /// Named assumption contexts (`initial`, `global`, ...).
     pub contexts: Vec<String>,
     /// Current active context name.
     pub current_context: String,
+    /// Active Galois Field state (ADR-0011, zero global mutable state).
+    #[cfg(feature = "numth")]
+    pub gf_state: Option<crate::numth::gf::GfState>,
+    /// Coefficient limit for Galois Field searches (Maxima `gf_coeff_limit`, default 256).
+    #[cfg(feature = "numth")]
+    pub gf_coeff_limit: u64,
     /// Previous top-level output (`%`).
     pub last_result: Option<Value>,
     /// Previous compound-expression result (`%%`).
@@ -349,8 +357,13 @@ impl Env {
             array_func_specs: HashMap::new(),
             arrays: HashMap::new(),
             assumptions: Assumptions::new(),
+            context_store: crate::assume::ContextStore::new(),
             contexts: vec!["initial".to_string(), "global".to_string()],
             current_context: "initial".to_string(),
+            #[cfg(feature = "numth")]
+            gf_state: None,
+            #[cfg(feature = "numth")]
+            gf_coeff_limit: 256,
             last_result: None,
             last_compound: None,
             maperror: true,
@@ -409,10 +422,15 @@ impl Env {
             "done" => return Some(Value::Done),
             "contexts" => {
                 return Some(Value::List(
-                    self.contexts.iter().cloned().map(Value::Symbol).collect(),
+                    self.context_store
+                        .contexts()
+                        .iter()
+                        .cloned()
+                        .map(Value::Symbol)
+                        .collect(),
                 ));
             }
-            "context" => return Some(Value::Symbol(self.current_context.clone())),
+            "context" => return Some(Value::Symbol(self.context_store.current().to_string())),
             "functions" => {
                 let fns = self
                     .funcs
@@ -670,11 +688,23 @@ impl Env {
         self.pattern = crate::pattern::PatternEngine::new();
         self.rule_rhs_stmts.clear();
         self.assumptions = Assumptions::new();
+        self.context_store = crate::assume::ContextStore::new();
         self.contexts = vec!["initial".to_string(), "global".to_string()];
         self.current_context = "initial".to_string();
+        #[cfg(feature = "numth")]
+        {
+            self.gf_state = None;
+            self.gf_coeff_limit = 256;
+        }
         self.last_result = None;
         self.last_compound = None;
         self.reset_flags();
+    }
+
+    pub fn sync_assumptions(&mut self) {
+        self.assumptions = self.context_store.merged();
+        self.contexts = self.context_store.contexts().to_vec();
+        self.current_context = self.context_store.current().to_string();
     }
 
     pub fn kill_name(&mut self, name: &str) {

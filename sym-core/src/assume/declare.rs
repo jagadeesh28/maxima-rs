@@ -303,7 +303,9 @@ pub fn featurep(assumptions: &Assumptions, expr: &Expr, prop: PropertyKind) -> b
             | PropertyKind::Imaginary
             | PropertyKind::Complex
             | PropertyKind::Constant
-            | PropertyKind::Scalar => featurep(assumptions, a, prop) && featurep(assumptions, b, prop),
+            | PropertyKind::Scalar => {
+                featurep(assumptions, a, prop) && featurep(assumptions, b, prop)
+            }
             _ => false,
         },
         Expr::Mul(a, b) => match prop {
@@ -322,7 +324,9 @@ pub fn featurep(assumptions: &Assumptions, expr: &Expr, prop: PropertyKind) -> b
             | PropertyKind::Real
             | PropertyKind::Complex
             | PropertyKind::Constant
-            | PropertyKind::Scalar => featurep(assumptions, a, prop) && featurep(assumptions, b, prop),
+            | PropertyKind::Scalar => {
+                featurep(assumptions, a, prop) && featurep(assumptions, b, prop)
+            }
             PropertyKind::Imaginary => {
                 (featurep(assumptions, a, PropertyKind::Real)
                     && featurep(assumptions, b, PropertyKind::Imaginary))
@@ -346,7 +350,9 @@ pub fn featurep(assumptions: &Assumptions, expr: &Expr, prop: PropertyKind) -> b
                         || (featurep(assumptions, exp, PropertyKind::Real)
                             && matches!(
                                 assumptions.csign(base),
-                                crate::assume::Sign::Pos | crate::assume::Sign::Zero | crate::assume::Sign::NonNeg
+                                crate::assume::Sign::Pos
+                                    | crate::assume::Sign::Zero
+                                    | crate::assume::Sign::NonNeg
                             )))
             }
             PropertyKind::Complex => {
@@ -375,13 +381,22 @@ pub fn scalarp(assumptions: &Assumptions, expr: &Expr) -> bool {
             }),
         },
         Expr::Neg(a) => scalarp(assumptions, a),
-        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b)
-        | Expr::Pow(a, b) => scalarp(assumptions, a) && scalarp(assumptions, b),
-        Expr::Abs(a) | Expr::Sqrt(a) | Expr::Exp(a) | Expr::Ln(a)
-        | Expr::Sin(a) | Expr::Cos(a) | Expr::Tan(a) | Expr::Asin(a) | Expr::Acos(a)
-        | Expr::Atan(a) | Expr::Sinh(a) | Expr::Cosh(a) | Expr::Tanh(a) => {
-            scalarp(assumptions, a)
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) | Expr::Pow(a, b) => {
+            scalarp(assumptions, a) && scalarp(assumptions, b)
         }
+        Expr::Abs(a)
+        | Expr::Sqrt(a)
+        | Expr::Exp(a)
+        | Expr::Ln(a)
+        | Expr::Sin(a)
+        | Expr::Cos(a)
+        | Expr::Tan(a)
+        | Expr::Asin(a)
+        | Expr::Acos(a)
+        | Expr::Atan(a)
+        | Expr::Sinh(a)
+        | Expr::Cosh(a)
+        | Expr::Tanh(a) => scalarp(assumptions, a),
         Expr::Call(name, args) => {
             if name == "matrix" || name == "[" || name == "list" {
                 return false;

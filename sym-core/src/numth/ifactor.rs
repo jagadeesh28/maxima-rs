@@ -306,8 +306,9 @@ fn pollard_rho_brent(n: &BigInt) -> BigInt {
         return two;
     }
     let mut c = BigInt::one();
+    let max_c = BigInt::from(256u32);
     loop {
-        if crate::cancel::is_cancelled() {
+        if crate::cancel::is_cancelled() || c > max_c {
             return n.clone();
         }
         let mut y = BigInt::from(2u8);
@@ -516,7 +517,11 @@ pub fn moebius(n: &BigInt) -> i8 {
             return 0;
         }
     }
-    if factors.len().is_multiple_of(2) { 1 } else { -1 }
+    if factors.len().is_multiple_of(2) {
+        1
+    } else {
+        -1
+    }
 }
 
 /// All primes in the inclusive range `[lo, hi]` in ascending order.
