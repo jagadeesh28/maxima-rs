@@ -181,13 +181,13 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
         // 6. Small non-trivial affine powers: expand `(a*t + b)^k` (2 <= k <= 4, b != 0).
         Expr::Pow(base, exp)
             if !matches!(base.as_ref(), Expr::Var(n) if n == t)
-                && !matches!(base.as_ref(), Expr::E)
-                && let Expr::Const(r) = exp.as_ref()
+                && !matches!(base.as_ref(), Expr::E) =>
+        {
+            if let Expr::Const(r) = exp.as_ref()
                 && Rat::is_integer(r)
                 && let Ok(k) = u32::try_from(&r.to_integer())
-                && (2..=4).contains(&k) =>
-        {
-            if let Some((a, b)) = extract_linear_affine(base, t)
+                && (2..=4).contains(&k)
+                && let Some((a, b)) = extract_linear_affine(base, t)
                 && !b.is_zero()
             {
                 let affine = Expr::add(Expr::mul(a, Expr::var(t)), b);
@@ -794,6 +794,10 @@ pub fn subst(expr: &Expr, var: &str, val: &Expr) -> Expr {
         Expr::SpecialFn(kind, args) => {
             Expr::SpecialFn(*kind, args.iter().map(|a| subst(a, var, val)).collect())
         }
+        Expr::Call(name, args) => Expr::Call(
+            name.clone(),
+            args.iter().map(|a| subst(a, var, val)).collect(),
+        ),
     }
 }
 

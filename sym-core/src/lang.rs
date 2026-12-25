@@ -311,6 +311,11 @@ impl Expr {
                 }
                 recexpr.add(MathLang::SpecialFn(ids.into_boxed_slice()))
             }
+            Expr::Call(name, args) => {
+                let args_s: Vec<String> = args.iter().map(ToString::to_string).collect();
+                let encoded = format!("call:{name}({})", args_s.join(","));
+                recexpr.add(MathLang::NamedConst(Symbol::from(encoded.as_str())))
+            }
         }
     }
 

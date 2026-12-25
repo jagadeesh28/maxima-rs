@@ -189,6 +189,11 @@ fn count_subexprs(
                 count_subexprs(arg, bound, counts);
             }
         }
+        Expr::Call(_, args) => {
+            for arg in args {
+                count_subexprs(arg, bound, counts);
+            }
+        }
     }
 }
 
@@ -273,6 +278,12 @@ fn substitute_bindings(expr: &Expr, binding_map: &HashMap<Expr, String>) -> Expr
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(kind, args) => Expr::SpecialFn(
             *kind,
+            args.iter()
+                .map(|a| substitute_bindings(a, binding_map))
+                .collect(),
+        ),
+        Expr::Call(name, args) => Expr::Call(
+            name.clone(),
             args.iter()
                 .map(|a| substitute_bindings(a, binding_map))
                 .collect(),

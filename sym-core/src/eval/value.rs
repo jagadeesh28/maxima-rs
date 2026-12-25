@@ -122,6 +122,19 @@ impl Value {
             Value::Bool(true) => Some(Expr::var("true")),
             Value::Bool(false) => Some(Expr::var("false")),
             Value::Eq(l, r) => Some(Expr::sub(l.as_expr()?, r.as_expr()?)),
+            Value::Call(name, args) => {
+                let expr_args: Option<Vec<Expr>> = args.iter().map(Value::as_expr).collect();
+                let ea = expr_args?;
+                match (name.as_str(), ea.as_slice()) {
+                    ("+", [a, b]) => Some(Expr::add(a.clone(), b.clone())),
+                    ("-", [a, b]) => Some(Expr::sub(a.clone(), b.clone())),
+                    ("-", [a]) => Some(Expr::neg(a.clone())),
+                    ("*", [a, b]) => Some(Expr::mul(a.clone(), b.clone())),
+                    ("/", [a, b]) => Some(Expr::div(a.clone(), b.clone())),
+                    ("^", [a, b]) => Some(Expr::pow(a.clone(), b.clone())),
+                    _ => Some(Expr::Call(name.clone(), ea)),
+                }
+            }
             _ => None,
         }
     }
@@ -434,18 +447,20 @@ impl fmt::Display for Value {
     }
 }
 
+/// Compare two runtime `Value`s using Maxima's canonical `great` ordering.
+pub fn cmp_great_value(a: &Value, b: &Value) -> Ordering {
+    if let (Some(ea), Some(eb)) = (a.as_expr(), b.as_expr()) {
+        return crate::simp::great::cmp_great(&ea, &eb);
+    }
+    a.cmp(b)
+}
+
 /// Maxima `orderlessp(a, b)` comparison.
 pub fn orderlessp(a: &Value, b: &Value) -> bool {
-    if let (Some(ea), Some(eb)) = (a.as_expr(), b.as_expr()) {
-        return crate::simp::great::orderlessp(&ea, &eb);
-    }
-    a.cmp(b) == Ordering::Less
+    cmp_great_value(a, b) == Ordering::Less
 }
 
 /// Maxima `ordergreatp(a, b)` comparison.
 pub fn ordergreatp(a: &Value, b: &Value) -> bool {
-    if let (Some(ea), Some(eb)) = (a.as_expr(), b.as_expr()) {
-        return crate::simp::great::ordergreatp(&ea, &eb);
-    }
-    a.cmp(b) == Ordering::Greater
+    cmp_great_value(a, b) == Ordering::Greater
 }

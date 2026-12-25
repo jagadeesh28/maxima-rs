@@ -311,6 +311,11 @@ pub fn emit_expr(expr: &Expr, config: &CodegenConfig) -> TokenStream {
             let emitted_args: Vec<_> = args.iter().map(|a| emit_expr(a, config)).collect();
             quote!(#fn_name(#(#emitted_args),*))
         }
+        Expr::Call(name, args) => {
+            let fn_name = format_ident!("{}", name);
+            let emitted_args: Vec<_> = args.iter().map(|a| emit_expr(a, config)).collect();
+            quote!(#fn_name(#(#emitted_args),*))
+        }
     }
 }
 

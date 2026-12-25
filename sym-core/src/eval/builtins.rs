@@ -19,6 +19,25 @@ use crate::eval::value::{BoolOp, RelOp, Value, ordergreatp, orderlessp};
 use crate::expr::Expr;
 use crate::rational::Rat;
 
+fn stmt_to_pattern_expr(env: &mut Env, stmt: &Stmt) -> Result<Expr, EvalError> {
+    let val = eval_stmt(env, stmt)?;
+    Ok(value_to_pattern_expr(&val).unwrap_or_else(|| Expr::var(&stmt.to_maxima_string())))
+}
+
+fn value_to_pattern_expr(v: &Value) -> Option<Expr> {
+    if let Some(e) = v.as_expr() {
+        return Some(e);
+    }
+    match v {
+        Value::Str(s) => Some(Expr::Var(format!("\"{s}\""))),
+        Value::Rel(op, l, r) => Some(Expr::Call(
+            op.as_str().to_string(),
+            vec![value_to_pattern_expr(l)?, value_to_pattern_expr(r)?],
+        )),
+        _ => None,
+    }
+}
+
 /// Evaluate special forms whose arguments are NOT eagerly evaluated.
 pub fn try_eval_special_form(
     env: &mut Env,
@@ -134,9 +153,7 @@ pub fn try_eval_special_form(
             if args.len() >= 2
                 && let Stmt::Var(rname) = &args[0]
             {
-                let pat = eval_stmt(env, &args[1])?
-                    .as_expr()
-                    .unwrap_or_else(|| Expr::var(&args[1].to_maxima_string()));
+                let pat = stmt_to_pattern_expr(env, &args[1])?;
                 env.pattern.defmatch(rname.clone(), pat);
                 return Ok(Some(Value::Symbol(rname.clone())));
             }
@@ -146,12 +163,8 @@ pub fn try_eval_special_form(
             if args.len() == 3
                 && let Stmt::Var(rname) = &args[0]
             {
-                let pat = eval_stmt(env, &args[1])?
-                    .as_expr()
-                    .unwrap_or_else(|| Expr::var(&args[1].to_maxima_string()));
-                let rep = eval_stmt(env, &args[2])?
-                    .as_expr()
-                    .unwrap_or_else(|| Expr::var(&args[2].to_maxima_string()));
+                let pat = stmt_to_pattern_expr(env, &args[1])?;
+                let rep = stmt_to_pattern_expr(env, &args[2])?;
                 env.pattern.defrule(rname.clone(), pat, rep);
                 return Ok(Some(Value::Symbol(rname.clone())));
             }
@@ -159,12 +172,8 @@ pub fn try_eval_special_form(
         }
         "tellsimp" | "tellsimpafter" => {
             if args.len() == 2 {
-                let pat = eval_stmt(env, &args[0])?
-                    .as_expr()
-                    .unwrap_or_else(|| Expr::var(&args[0].to_maxima_string()));
-                let rep = eval_stmt(env, &args[1])?
-                    .as_expr()
-                    .unwrap_or_else(|| Expr::var(&args[1].to_maxima_string()));
+                let pat = stmt_to_pattern_expr(env, &args[0])?;
+                let rep = stmt_to_pattern_expr(env, &args[1])?;
                 let rname = format!("{}rule{}", name, env.pattern.rules.len() + 1);
                 if name == "tellsimp" {
                     env.pattern.tellsimp(rname.clone(), pat, rep);
@@ -177,6 +186,22 @@ pub fn try_eval_special_form(
         }
         "genmatrix" => Ok(Some(eval_genmatrix(env, args)?)),
         "create_list" => Ok(Some(eval_create_list(env, args)?)),
+        "remvalue" => {
+            let mut removed = Vec::new();
+            for a in args {
+                if let Stmt::Var(n) = a {
+                    if env.globals.remove(n).is_some() {
+                        removed.push(Value::Symbol(n.clone()));
+                    }
+                } else if let Ok(v) = eval_stmt(env, a)
+                    && let Some(n) = v.as_symbol_name()
+                    && env.globals.remove(n).is_some()
+                {
+                    removed.push(Value::Symbol(n.to_string()));
+                }
+            }
+            Ok(Some(Value::List(removed)))
+        }
         _ => Ok(None),
     }
 }
@@ -744,6 +769,20 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             _ => Err(EvalError::Runtime("reverse expects a list".into())),
         },
         "sort" => eval_sort(env, &args),
+        "outermap" => match args.as_slice() {
+            [f, Value::List(xs), Value::List(ys)] => {
+                let mut rows = Vec::with_capacity(xs.len());
+                for x in xs {
+                    let mut row = Vec::with_capacity(ys.len());
+                    for y in ys {
+                        row.push(apply_value(env, f, &[x.clone(), y.clone()])?);
+                    }
+                    rows.push(Value::List(row));
+                }
+                Ok(Value::List(rows))
+            }
+            _ => Ok(Value::Call("outermap".into(), args)),
+        },
         "unique" => match args.as_slice() {
             [Value::List(items)] => {
                 let set: BTreeSet<Value> = items.iter().cloned().collect();
@@ -940,32 +979,55 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
         }
 
         // ── Substitution ──
-        "subst" => match args.as_slice() {
-            [eq_or_list, target] => {
-                let pairs: Vec<(Value, Value)> = match eq_or_list {
-                    Value::Rel(RelOp::Eq, l, r) | Value::Eq(l, r) => {
-                        vec![(l.as_ref().clone(), r.as_ref().clone())]
-                    }
-                    Value::List(items) => items
-                        .iter()
-                        .filter_map(|it| match it {
-                            Value::Rel(RelOp::Eq, l, r) | Value::Eq(l, r) => {
-                                Some((l.as_ref().clone(), r.as_ref().clone()))
-                            }
-                            _ => None,
-                        })
-                        .collect(),
-                    _ => return Err(EvalError::Runtime("subst 2-arg expects eq or list".into())),
-                };
-                let mut cur = target.clone();
-                for (old_v, new_v) in pairs {
-                    cur = subst_value(&new_v, &old_v, &cur);
+        "subst" => {
+            fn simp_if_enabled(env: &Env, v: Value) -> Value {
+                if !env.simp {
+                    return v;
                 }
-                Ok(cur)
+                match v {
+                    Value::Expr(e) if e.node_count() <= 200 => {
+                        Value::Expr(crate::simp::simp_with_ctx(&e, &env.simp_ctx()))
+                    }
+                    Value::List(items) => Value::List(
+                        items
+                            .into_iter()
+                            .map(|it| simp_if_enabled(env, it))
+                            .collect(),
+                    ),
+                    other => other,
+                }
             }
-            [new_v, old_v, target] => Ok(subst_value(new_v, old_v, target)),
-            _ => Err(EvalError::Runtime("subst expects 2 or 3 args".into())),
-        },
+            match args.as_slice() {
+                [eq_or_list, target] => {
+                    let pairs: Vec<(Value, Value)> = match eq_or_list {
+                        Value::Rel(RelOp::Eq, l, r) | Value::Eq(l, r) => {
+                            vec![(l.as_ref().clone(), r.as_ref().clone())]
+                        }
+                        Value::List(items) => items
+                            .iter()
+                            .filter_map(|it| match it {
+                                Value::Rel(RelOp::Eq, l, r) | Value::Eq(l, r) => {
+                                    Some((l.as_ref().clone(), r.as_ref().clone()))
+                                }
+                                _ => None,
+                            })
+                            .collect(),
+                        _ => {
+                            return Err(EvalError::Runtime("subst 2-arg expects eq or list".into()));
+                        }
+                    };
+                    let mut cur = target.clone();
+                    for (old_v, new_v) in pairs {
+                        cur = subst_value(&new_v, &old_v, &cur);
+                    }
+                    Ok(simp_if_enabled(env, cur))
+                }
+                [new_v, old_v, target] => {
+                    Ok(simp_if_enabled(env, subst_value(new_v, old_v, target)))
+                }
+                _ => Err(EvalError::Runtime("subst expects 2 or 3 args".into())),
+            }
+        }
 
         // ── Context / facts ──
         "facts" => Ok(Value::List(vec![])),
@@ -1011,20 +1073,178 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             }
             _ => Err(EvalError::Runtime("expand expects >= 1 arg".into())),
         },
-        "ratsimp" | "radcan" | "rat" => match args.as_slice() {
-            [v] => {
+        "ratsimp" | "radcan" | "rat" => {
+            fn apply_rat(env: &Env, name: &str, v: &Value) -> Value {
+                if env.listarith
+                    && let Value::List(items) = v
+                {
+                    return Value::List(items.iter().map(|it| apply_rat(env, name, it)).collect());
+                }
                 if let Some(e) = v.as_expr() {
                     let r = env.resolve_expr(&e);
+                    let r = crate::simp::simp_with_ctx(&r, &env.simp_ctx());
                     if name == "radcan" {
-                        Ok(Value::Expr(crate::maxima_ops::radcan(&r)))
+                        Value::Expr(crate::maxima_ops::radcan(&r))
                     } else {
-                        Ok(Value::Expr(crate::poly::ratsimp(&r).unwrap_or(r)))
+                        Value::Expr(crate::poly::ratsimp(&r).unwrap_or(r))
                     }
                 } else {
-                    Ok(v.clone())
+                    v.clone()
                 }
             }
-            _ => Err(EvalError::Runtime(format!("{name} expects 1 arg"))),
+            match args.as_slice() {
+                [v] => Ok(apply_rat(env, name, v)),
+                _ => Err(EvalError::Runtime(format!("{name} expects 1 arg"))),
+            }
+        }
+        "ratsubst" => match args.as_slice() {
+            [new_v, old_v, target] => {
+                fn apply_ratsubst(
+                    env: &Env,
+                    new_v: &Value,
+                    old_v: &Value,
+                    target: &Value,
+                ) -> Value {
+                    if env.listarith
+                        && let Value::List(items) = target
+                    {
+                        return Value::List(
+                            items
+                                .iter()
+                                .map(|it| apply_ratsubst(env, new_v, old_v, it))
+                                .collect(),
+                        );
+                    }
+                    let sub = subst_value(new_v, old_v, target);
+                    if let Some(e) = sub.as_expr() {
+                        let s = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                        Value::Expr(crate::poly::ratsimp(&s).unwrap_or(s))
+                    } else {
+                        sub
+                    }
+                }
+                Ok(apply_ratsubst(env, new_v, old_v, target))
+            }
+            _ => Err(EvalError::Runtime("ratsubst expects 3 args".into())),
+        },
+        "taylor" => match args.as_slice() {
+            [expr_v, var_v, pt_v, ord_v] => {
+                fn apply_taylor(
+                    env: &Env,
+                    expr_v: &Value,
+                    var_v: &Value,
+                    pt_v: &Value,
+                    ord_v: &Value,
+                ) -> Value {
+                    if env.listarith
+                        && let Value::List(items) = expr_v
+                    {
+                        return Value::List(
+                            items
+                                .iter()
+                                .map(|it| apply_taylor(env, it, var_v, pt_v, ord_v))
+                                .collect(),
+                        );
+                    }
+                    let Some(e) = expr_v.as_expr() else {
+                        return Value::Call(
+                            "taylor".into(),
+                            vec![expr_v.clone(), var_v.clone(), pt_v.clone(), ord_v.clone()],
+                        );
+                    };
+                    let Some(pt) = pt_v.as_expr() else {
+                        return Value::Call(
+                            "taylor".into(),
+                            vec![expr_v.clone(), var_v.clone(), pt_v.clone(), ord_v.clone()],
+                        );
+                    };
+                    let Some(ord_i) = ord_v.as_i64() else {
+                        return Value::Call(
+                            "taylor".into(),
+                            vec![expr_v.clone(), var_v.clone(), pt_v.clone(), ord_v.clone()],
+                        );
+                    };
+                    if ord_i < 0 {
+                        return Value::Call(
+                            "taylor".into(),
+                            vec![expr_v.clone(), var_v.clone(), pt_v.clone(), ord_v.clone()],
+                        );
+                    }
+                    let mut cur =
+                        crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    let vars: Vec<String> = match var_v {
+                        Value::List(vs) => vs
+                            .iter()
+                            .filter_map(|v| v.as_symbol_name().map(str::to_string))
+                            .collect(),
+                        _ => var_v
+                            .as_symbol_name()
+                            .map(|s| vec![s.to_string()])
+                            .unwrap_or_default(),
+                    };
+                    if vars.is_empty() {
+                        return Value::Call(
+                            "taylor".into(),
+                            vec![expr_v.clone(), var_v.clone(), pt_v.clone(), ord_v.clone()],
+                        );
+                    }
+                    for v in &vars {
+                        let Some(next) = crate::series::taylor(&cur, v, &pt, ord_i) else {
+                            return Value::Call(
+                                "taylor".into(),
+                                vec![expr_v.clone(), var_v.clone(), pt_v.clone(), ord_v.clone()],
+                            );
+                        };
+                        cur = crate::simp::simp_with_ctx(&next, &env.simp_ctx());
+                    }
+                    Value::Expr(cur)
+                }
+                Ok(apply_taylor(env, expr_v, var_v, pt_v, ord_v))
+            }
+            _ => Ok(Value::Call("taylor".into(), args)),
+        },
+        "polarform" => {
+            fn apply_polar(env: &Env, v: &Value) -> Value {
+                if env.listarith
+                    && let Value::List(items) = v
+                {
+                    return Value::List(items.iter().map(|it| apply_polar(env, it)).collect());
+                }
+                if let Some(e) = v.as_expr() {
+                    Value::Expr(crate::complex::polarform_expr(&env.resolve_expr(&e)))
+                } else {
+                    Value::Call("polarform".into(), vec![v.clone()])
+                }
+            }
+            match args.as_slice() {
+                [v] => Ok(apply_polar(env, v)),
+                _ => Err(EvalError::Runtime("polarform expects 1 arg".into())),
+            }
+        }
+        "trigrat" => match args.as_slice() {
+            [v] => {
+                if let Some(e) = v.as_expr() {
+                    let s = crate::maxima_ops::trigsimp(&env.resolve_expr(&e));
+                    Ok(Value::Expr(crate::poly::ratsimp(&s).unwrap_or(s)))
+                } else {
+                    Ok(Value::Call("trigrat".into(), args))
+                }
+            }
+            _ => Err(EvalError::Runtime("trigrat expects 1 arg".into())),
+        },
+        "limit" => match args.as_slice() {
+            [f, v, pt] => {
+                if let (Some(fe), Some(var), Some(pte)) =
+                    (f.as_expr(), v.as_symbol_name(), pt.as_expr())
+                    && let Some(res) =
+                        crate::limit::limit(&env.resolve_expr(&fe), var, &env.resolve_expr(&pte))
+                {
+                    Ok(Value::Expr(res))
+                } else {
+                    Ok(Value::Call("limit".into(), args))
+                }
+            }
+            _ => Ok(Value::Call("limit".into(), args)),
         },
         "ratdisrep" => match args.as_slice() {
             [v] => Ok(v.clone()),
@@ -1050,8 +1270,13 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             let var = args.get(1).and_then(Value::as_symbol_name).unwrap_or("x");
             let order = args.get(2).and_then(Value::as_i64).unwrap_or(1);
             let mut cur = env.resolve_expr(&e);
+            let ctx = env.simp_ctx();
             for _ in 0..order {
+                if crate::cancel::is_cancelled() {
+                    return Err(EvalError::Cancelled);
+                }
                 cur = crate::diff::differentiate(&cur, var);
+                cur = crate::simp::simp_with_ctx(&cur, &ctx);
             }
             Ok(Value::Expr(cur))
         }
@@ -1108,21 +1333,48 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             }
             _ => Err(EvalError::Runtime(format!("{name} expects 1 arg"))),
         },
-        "float" => match args.as_slice() {
-            [v] => {
+        "float" => {
+            fn eval_float_val(env: &Env, v: &Value) -> Value {
+                if env.listarith
+                    && let Value::List(items) = v
+                {
+                    return Value::List(items.iter().map(|it| eval_float_val(env, it)).collect());
+                }
                 if let Some(e) = v.as_expr() {
                     let resolved = env.resolve_expr(&e);
+                    if let Some((re, im)) = crate::complex::eval_complex_f64(&resolved)
+                        && re.is_finite()
+                        && im.is_finite()
+                    {
+                        let rat_expr = |x: f64| -> Option<Expr> {
+                            crate::parser::parse_exact_rational(&format!("{x}")).map(Expr::Const)
+                        };
+                        if im.abs() < 1e-15 * re.abs().max(1.0) {
+                            if let Some(re_e) = rat_expr(re) {
+                                return Value::Expr(re_e);
+                            }
+                        } else if re.abs() < 1e-15 * im.abs().max(1.0) {
+                            if let Some(im_e) = rat_expr(im) {
+                                return Value::Expr(Expr::mul(im_e, Expr::i()));
+                            }
+                        } else if let (Some(re_e), Some(im_e)) = (rat_expr(re), rat_expr(im)) {
+                            return Value::Expr(Expr::add(re_e, Expr::mul(im_e, Expr::i())));
+                        }
+                    }
                     if let Some(f) = resolved.eval(&std::collections::HashMap::new())
                         && f.is_finite()
                         && let Some(r) = crate::parser::parse_exact_rational(&format!("{f}"))
                     {
-                        return Ok(Value::Expr(Expr::Const(r)));
+                        return Value::Expr(Expr::Const(r));
                     }
                 }
-                Ok(v.clone())
+                v.clone()
             }
-            _ => Err(EvalError::Runtime("float expects 1 arg".into())),
-        },
+            match args.as_slice() {
+                [v] => Ok(eval_float_val(env, v)),
+                _ => Err(EvalError::Runtime("float expects 1 arg".into())),
+            }
+        }
         "float_eps" => Ok(Value::Expr(
             crate::parser::parse_exact_rational(&format!("{}", f64::EPSILON))
                 .map(Expr::Const)
@@ -1177,10 +1429,54 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             _ => Err(EvalError::Runtime("parse_string expects a string".into())),
         },
         "gf_set_data" => Err(EvalError::Runtime("gf_set_data error".into())),
+        "realpart" | "imagpart" | "rectform" | "conjugate" | "cabs" | "carg" | "trigreduce"
+        | "trigsimp" | "trigexpand" | "exponentialize" | "demoivre"
+            if args.len() == 1 =>
+        {
+            fn go(env: &mut Env, name: &str, v: &Value) -> Value {
+                if let Value::List(items) = v {
+                    return Value::List(items.iter().map(|i| go(env, name, i)).collect());
+                }
+                let Some(e) = v.as_expr() else {
+                    return Value::Call(name.to_string(), vec![v.clone()]);
+                };
+                let e = env.resolve_expr(&e);
+                Value::Expr(match name {
+                    "realpart" => crate::complex::realpart(&e),
+                    "imagpart" => crate::complex::imagpart(&e),
+                    "rectform" => crate::complex::rectform_expr(&e),
+                    "conjugate" => crate::complex::conjugate(&e),
+                    "cabs" => crate::complex::cabs(&e),
+                    "carg" => crate::complex::carg(&e),
+                    "trigreduce" => crate::maxima_ops::trigreduce(&e),
+                    "trigsimp" => crate::maxima_ops::trigsimp(&e),
+                    "trigexpand" => crate::maxima_ops::trigexpand(&e),
+                    "exponentialize" => crate::maxima_ops::exponentialize(&e),
+                    _ => crate::maxima_ops::demoivre(&e),
+                })
+            }
+            Ok(go(env, name, &args[0]))
+        }
         "sin" | "cos" | "tan" | "exp" | "ln" | "log" | "sqrt" | "sinh" | "cosh" | "tanh"
         | "asin" | "acos" | "atan" | "asinh" | "acosh" | "atanh" | "abs" => {
             if args.len() != 1 {
                 return Ok(Value::Call(name.to_string(), args));
+            }
+            if env.listarith
+                && let Value::List(ref items) = args[0]
+            {
+                let mut out = Vec::with_capacity(items.len());
+                for it in items {
+                    out.push(call_builtin(env, name, vec![it.clone()])?);
+                }
+                return Ok(Value::List(out));
+            }
+            if name == "abs"
+                && let Value::Rel(op, ref l, ref r) = args[0]
+            {
+                let lv = call_builtin(env, name, vec![l.as_ref().clone()])?;
+                let rv = call_builtin(env, name, vec![r.as_ref().clone()])?;
+                return Ok(Value::Rel(op, Box::new(lv), Box::new(rv)));
             }
             let Some(e) = args[0].as_expr() else {
                 return Ok(Value::Call(name.to_string(), args));
@@ -1231,9 +1527,21 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 "asin" => Expr::asin(arg),
                 "acos" => Expr::acos(arg),
                 "atan" => Expr::atan(arg),
-                "asinh" | "acosh" | "atanh" => {
-                    return Ok(Value::Call(name.to_string(), vec![Value::Expr(arg)]));
-                }
+                "asinh" => Expr::ln(Expr::add(
+                    arg.clone(),
+                    Expr::sqrt(Expr::add(Expr::pow(arg, Expr::int(2)), Expr::int(1))),
+                )),
+                "acosh" => Expr::ln(Expr::add(
+                    arg.clone(),
+                    Expr::sqrt(Expr::sub(Expr::pow(arg, Expr::int(2)), Expr::int(1))),
+                )),
+                "atanh" => Expr::mul(
+                    Expr::frac(1, 2),
+                    Expr::ln(Expr::div(
+                        Expr::add(Expr::int(1), arg.clone()),
+                        Expr::sub(Expr::int(1), arg),
+                    )),
+                ),
                 "abs" => Expr::abs(arg),
                 _ => unreachable!(),
             };
@@ -1244,6 +1552,15 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
         | "acsch" | "acoth" => {
             if args.len() != 1 {
                 return Ok(Value::Call(name.to_string(), args));
+            }
+            if env.listarith
+                && let Value::List(ref items) = args[0]
+            {
+                let mut out = Vec::with_capacity(items.len());
+                for it in items {
+                    out.push(call_builtin(env, name, vec![it.clone()])?);
+                }
+                return Ok(Value::List(out));
             }
             let Some(e) = args[0].as_expr() else {
                 return Ok(Value::Call(name.to_string(), args));
@@ -1298,6 +1615,15 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             if args.len() != 1 {
                 return Err(EvalError::Runtime("signum expects 1 arg".into()));
             }
+            if env.listarith
+                && let Value::List(ref items) = args[0]
+            {
+                let mut out = Vec::with_capacity(items.len());
+                for it in items {
+                    out.push(call_builtin(env, name, vec![it.clone()])?);
+                }
+                return Ok(Value::List(out));
+            }
             if let Some(e) = args[0].as_expr() {
                 let re = env.resolve_expr(&e);
                 let ctx = env.simp_ctx();
@@ -1312,8 +1638,34 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             if args.len() != 1 {
                 return Err(EvalError::Runtime(format!("{name} expects 1 arg")));
             }
-            if let Some(e) = args[0].as_expr() {
+            fn eval_rounding_val(env: &Env, name: &str, v: &Value) -> Value {
+                if env.listarith
+                    && let Value::List(items) = v
+                {
+                    return Value::List(
+                        items
+                            .iter()
+                            .map(|it| eval_rounding_val(env, name, it))
+                            .collect(),
+                    );
+                }
+                // Idempotence: round(floor(x)) = floor(x), round(round(x)) = round(x), etc.
+                if let Value::Call(inner_name, inner_args) = v
+                    && inner_args.len() == 1
+                    && matches!(
+                        inner_name.as_str(),
+                        "floor" | "ceiling" | "round" | "truncate"
+                    )
+                {
+                    return v.clone();
+                }
+                let Some(e) = v.as_expr() else {
+                    return Value::Call(name.to_string(), vec![v.clone()]);
+                };
                 let re = env.resolve_expr(&e);
+                let re = crate::simp::simp_with_ctx(&re, &env.simp_ctx());
+
+                // Exact rational constant.
                 if let Some(r) = crate::simp::as_const_rat(&re) {
                     let n = match name {
                         "floor" => crate::simp::power::floor_rat(&r),
@@ -1322,13 +1674,125 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                         "truncate" => crate::simp::power::truncate_rat(&r),
                         _ => unreachable!(),
                     };
-                    return Ok(Value::Expr(Expr::Const(
-                        num_rational::BigRational::from_integer(n),
-                    )));
+                    return Value::Expr(Expr::Const(num_rational::BigRational::from_integer(n)));
                 }
-                return Ok(Value::Call(name.to_string(), vec![Value::Expr(re)]));
+
+                // Infinitesimals & infinities.
+                if let Expr::Var(sym) = &re {
+                    match (name, sym.as_str()) {
+                        ("round" | "truncate", "zeroa" | "zerob") => {
+                            return Value::Expr(Expr::int(0));
+                        }
+                        ("floor", "zeroa") | ("ceiling", "zerob") => {
+                            return Value::Expr(Expr::int(0));
+                        }
+                        ("floor", "zerob") => return Value::Expr(Expr::int(-1)),
+                        ("ceiling", "zeroa") => return Value::Expr(Expr::int(1)),
+                        (_, "inf" | "minf" | "ind" | "und") => return Value::Expr(re),
+                        _ => {}
+                    }
+                }
+
+                // Proven integer expression (including declare(n, integer), 5*n+7, n*(n+1)).
+                fn is_proven_int(env: &Env, expr: &Expr) -> bool {
+                    if let Some(r) = crate::simp::as_const_rat(expr) {
+                        return r.is_integer();
+                    }
+                    if matches!(
+                        env.assumptions
+                            .has_property(expr, crate::assume::PropertyKind::Integer),
+                        crate::assume::PredicateResult::True
+                    ) {
+                        return true;
+                    }
+                    match expr {
+                        Expr::Neg(a) => is_proven_int(env, a),
+                        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) => {
+                            is_proven_int(env, a) && is_proven_int(env, b)
+                        }
+                        Expr::Pow(b, e) => {
+                            if !is_proven_int(env, b) {
+                                return false;
+                            }
+                            if let Some(er) = crate::simp::as_const_rat(e) {
+                                return er.is_integer() && !num_traits::Signed::is_negative(&er);
+                            }
+                            false
+                        }
+                        _ => false,
+                    }
+                }
+                if is_proven_int(env, &re) {
+                    return Value::Expr(re);
+                }
+
+                // Constant numeric expression (no free variables) with 1e-9 boundary guard.
+                if re.variables().is_empty()
+                    && let Some(val) = re.eval(&std::collections::HashMap::new())
+                    && val.is_finite()
+                    && val.abs() < 1e18
+                {
+                    let near_boundary = if name == "round" {
+                        let shifted = val - 0.5;
+                        (shifted - shifted.round()).abs() < 1e-9
+                    } else {
+                        (val - val.round()).abs() < 1e-9
+                    };
+                    if !near_boundary {
+                        let n_f64 = match name {
+                            "floor" => val.floor(),
+                            "ceiling" => val.ceil(),
+                            "round" => val.round_ties_even(),
+                            "truncate" => val.trunc(),
+                            _ => unreachable!(),
+                        };
+                        return Value::Expr(Expr::Const(num_rational::BigRational::from_integer(
+                            num_bigint::BigInt::from(n_f64 as i128),
+                        )));
+                    }
+                }
+
+                // Shift out proven integer additive terms: op(n + x) = n + op(x).
+                let terms = crate::simp::flatten_add(&re);
+                if terms.len() > 1 {
+                    let mut int_terms = Vec::new();
+                    let mut rest_terms = Vec::new();
+                    for t in terms {
+                        if is_proven_int(env, &t) {
+                            int_terms.push(t);
+                        } else {
+                            rest_terms.push(t);
+                        }
+                    }
+                    if !int_terms.is_empty() {
+                        let int_sum = int_terms
+                            .into_iter()
+                            .reduce(Expr::add)
+                            .unwrap_or_else(|| Expr::int(0));
+                        let rest_sum = rest_terms
+                            .into_iter()
+                            .reduce(Expr::add)
+                            .unwrap_or_else(|| Expr::int(0));
+                        let shifted = eval_rounding_val(env, name, &Value::Expr(rest_sum));
+                        if shifted == Value::Expr(Expr::int(0)) {
+                            return Value::Expr(crate::simp::simp_with_ctx(
+                                &int_sum,
+                                &env.simp_ctx(),
+                            ));
+                        }
+                        if let Value::Expr(se) = shifted {
+                            return Value::Expr(crate::simp::simp_with_ctx(
+                                &Expr::add(int_sum, se),
+                                &env.simp_ctx(),
+                            ));
+                        }
+                        return Value::Call("+".to_string(), vec![Value::Expr(int_sum), shifted]);
+                    }
+                }
+
+                Value::Call(name.to_string(), vec![Value::Expr(re)])
             }
-            Ok(Value::Call(name.to_string(), args))
+            Ok(eval_rounding_val(env, name, &args[0]))
         }
         "mod" => {
             if args.len() != 2 {
@@ -1469,7 +1933,7 @@ fn eval_sort(env: &mut Env, args: &[Value]) -> EvalResult {
             }
         }
     } else {
-        out.sort();
+        out.sort_by(crate::eval::value::cmp_great_value);
     }
     Ok(Value::List(out))
 }

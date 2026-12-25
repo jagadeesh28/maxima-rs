@@ -652,5 +652,9 @@ fn bfloat_eval(expr: &Expr, p: usize) -> Expr {
             let new_args = args.iter().map(|a| bfloat_eval(a, p)).collect();
             Expr::SpecialFn(*kind, new_args)
         }
+        Expr::Call(name, args) => {
+            let new_args = args.iter().map(|a| bfloat_eval(a, p)).collect();
+            Expr::Call(name.clone(), new_args)
+        }
     }
 }

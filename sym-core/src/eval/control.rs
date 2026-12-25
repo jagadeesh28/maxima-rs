@@ -45,9 +45,49 @@ pub fn eval_stmt(env: &mut Env, stmt: &Stmt) -> EvalResult {
         return Err(EvalError::RecursionLimit);
     }
     env.depth += 1;
+    let frames = env.stack.len();
     let res = eval_stmt_inner(env, stmt);
+    while env.stack.len() > frames {
+        env.pop_frame();
+    }
     env.depth -= 1;
-    res
+    match res {
+        Ok(Value::Expr(e)) if env.simp && e.node_count() <= 200 => {
+            let mut cur = e;
+            if env.depth <= 32 && !env.pattern.tellsimp_order.is_empty() {
+                cur = env.pattern.apply_tellsimp(&cur);
+            }
+            let ctx = env.simp_ctx();
+            cur = crate::simp::simp_with_ctx(&cur, &ctx);
+            if env.depth <= 32 && !env.pattern.tellsimpafter_order.is_empty() {
+                cur = env.pattern.apply_tellsimpafter(&cur);
+            }
+            Ok(Value::Expr(cur))
+        }
+        Ok(Value::Call(ref name, ref cargs))
+            if env.simp
+                && env.depth <= 32
+                && (!env.pattern.tellsimp_order.is_empty()
+                    || !env.pattern.tellsimpafter_order.is_empty()) =>
+        {
+            if let Some(e) = Value::Call(name.clone(), cargs.clone()).as_expr()
+                && e.node_count() <= 200
+            {
+                let mut cur = e.clone();
+                if !env.pattern.tellsimp_order.is_empty() {
+                    cur = env.pattern.apply_tellsimp(&cur);
+                }
+                if !env.pattern.tellsimpafter_order.is_empty() {
+                    cur = env.pattern.apply_tellsimpafter(&cur);
+                }
+                if cur != e {
+                    return Ok(Value::Expr(cur));
+                }
+            }
+            res
+        }
+        other => other,
+    }
 }
 
 fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
@@ -269,7 +309,14 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
         Stmt::BoolOp(op, args) => {
             let mut vals = Vec::with_capacity(args.len());
             for a in args {
-                vals.push(eval_stmt(env, a)?);
+                let v = eval_stmt(env, a)?;
+                if let Value::Rel(RelOp::Eq | RelOp::Ne, _, _) = &v
+                    && let Some(b) = eval_predicate(env, &v)
+                {
+                    vals.push(Value::Bool(b));
+                } else {
+                    vals.push(v);
+                }
             }
             Ok(simplify_bool_expr(*op, vals))
         }
@@ -507,6 +554,67 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
                     && bound.as_symbol_name() != Some(name.as_str())
                 {
                     return apply_value(env, &bound, &args);
+                }
+                if let Some(rule) = env.pattern.rules.get(name).cloned()
+                    && args.len() == 1
+                    && let Some(target) = args[0].as_expr().or_else(|| match &args[0] {
+                        Value::Str(s) => Some(Expr::Var(format!("\"{s}\""))),
+                        Value::Rel(op, l, r) => Some(Expr::Call(
+                            op.as_str().to_string(),
+                            vec![l.as_expr()?, r.as_expr()?],
+                        )),
+                        _ => None,
+                    })
+                {
+                    match rule.kind {
+                        crate::pattern::RuleKind::DefRule => {
+                            if let Some(replaced) = crate::pattern::apply_rule_once(&rule, &target)
+                            {
+                                if let Expr::Call(ref op_s, ref rargs) = replaced
+                                    && rargs.len() == 2
+                                    && let Some(rel) = match op_s.as_str() {
+                                        "<" => Some(RelOp::Lt),
+                                        "<=" => Some(RelOp::Le),
+                                        ">" => Some(RelOp::Gt),
+                                        ">=" => Some(RelOp::Ge),
+                                        "=" => Some(RelOp::Eq),
+                                        "#" => Some(RelOp::Ne),
+                                        _ => None,
+                                    }
+                                {
+                                    return Ok(Value::Rel(
+                                        rel,
+                                        Box::new(Value::Expr(rargs[0].clone())),
+                                        Box::new(Value::Expr(rargs[1].clone())),
+                                    ));
+                                }
+                                return Ok(Value::Expr(replaced));
+                            }
+                            return Ok(Value::Bool(false));
+                        }
+                        crate::pattern::RuleKind::DefMatch => {
+                            if let Some(bindings) = crate::pattern::match_expr(
+                                &rule.pattern,
+                                &target,
+                                &rule.env_snapshot,
+                            ) {
+                                if bindings.is_empty() {
+                                    return Ok(Value::Bool(true));
+                                }
+                                let mut eqs = Vec::with_capacity(bindings.len());
+                                for (k, v) in bindings {
+                                    env.set_var(&k, Value::Expr(v.clone()));
+                                    eqs.push(Value::Eq(
+                                        Box::new(Value::Symbol(k)),
+                                        Box::new(Value::Expr(v)),
+                                    ));
+                                }
+                                return Ok(Value::List(eqs));
+                            }
+                            return Ok(Value::Bool(false));
+                        }
+                        _ => {}
+                    }
                 }
                 return builtins::call_builtin(env, name, args);
             }
@@ -1032,12 +1140,13 @@ pub fn eval_rel(env: &Env, op: RelOp, l: &Value, r: &Value) -> Option<bool> {
                 if let Ok(simp) = crate::poly::ratsimp(&diff) {
                     if simp.is_zero() {
                         Some(true)
+                    } else if let Some(val) = simp.eval(&std::collections::HashMap::new()) {
+                        Some(val.abs() < 1e-12)
                     } else {
-                        simp.eval(&std::collections::HashMap::new())
-                            .map(|val| val.abs() < 1e-12)
+                        crate::complex::eval_complex_f64(&simp).map(|(re, im)| re.hypot(im) < 1e-12)
                     }
                 } else {
-                    None
+                    crate::complex::eval_complex_f64(&diff).map(|(re, im)| re.hypot(im) < 1e-12)
                 }
             } else {
                 Some(false)
@@ -1059,6 +1168,22 @@ pub fn eval_rel(env: &Env, op: RelOp, l: &Value, r: &Value) -> Option<bool> {
                         RelOp::Le => a <= b,
                         RelOp::Gt => a > b,
                         RelOp::Ge => a >= b,
+                        _ => unreachable!(),
+                    });
+                }
+                if let (Some((ar, ai)), Some((br, bi))) = (
+                    crate::complex::eval_complex_f64(&lr),
+                    crate::complex::eval_complex_f64(&rr),
+                ) && ar.is_finite()
+                    && br.is_finite()
+                    && ai.abs() < 1e-15 * ar.abs().max(1.0)
+                    && bi.abs() < 1e-15 * br.abs().max(1.0)
+                {
+                    return Some(match op {
+                        RelOp::Lt => ar < br,
+                        RelOp::Le => ar <= br,
+                        RelOp::Gt => ar > br,
+                        RelOp::Ge => ar >= br,
                         _ => unreachable!(),
                     });
                 }
@@ -1203,7 +1328,14 @@ pub fn eval_binary(env: &Env, op: BinOp, l: Value, r: Value) -> EvalResult {
             return Ok(Value::Call("^^".to_string(), vec![l, r]));
         }
     };
-    Ok(Value::Expr(expr))
+    if env.simp && expr.node_count() <= 200 {
+        Ok(Value::Expr(crate::simp::simp_with_ctx(
+            &expr,
+            &env.simp_ctx(),
+        )))
+    } else {
+        Ok(Value::Expr(expr))
+    }
 }
 
 fn pow_rat(base: &BigRational, exp: i32) -> BigRational {

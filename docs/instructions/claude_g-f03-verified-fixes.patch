@@ -1,0 +1,188 @@
+diff --git a/sym-core/src/eval/builtins.rs b/sym-core/src/eval/builtins.rs
+index f8089eb..774869e 100644
+--- a/sym-core/src/eval/builtins.rs
++++ b/sym-core/src/eval/builtins.rs
+@@ -1177,6 +1177,34 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
+             _ => Err(EvalError::Runtime("parse_string expects a string".into())),
+         },
+         "gf_set_data" => Err(EvalError::Runtime("gf_set_data error".into())),
++        "realpart" | "imagpart" | "rectform" | "conjugate" | "cabs" | "carg" | "trigreduce"
++        | "trigsimp" | "trigexpand" | "exponentialize" | "demoivre"
++            if args.len() == 1 =>
++        {
++            fn go(env: &mut Env, name: &str, v: &Value) -> Value {
++                if let Value::List(items) = v {
++                    return Value::List(items.iter().map(|i| go(env, name, i)).collect());
++                }
++                let Some(e) = v.as_expr() else {
++                    return Value::Call(name.to_string(), vec![v.clone()]);
++                };
++                let e = env.resolve_expr(&e);
++                Value::Expr(match name {
++                    "realpart" => crate::complex::realpart(&e),
++                    "imagpart" => crate::complex::imagpart(&e),
++                    "rectform" => crate::complex::rectform_expr(&e),
++                    "conjugate" => crate::complex::conjugate(&e),
++                    "cabs" => crate::complex::cabs(&e),
++                    "carg" => crate::complex::carg(&e),
++                    "trigreduce" => crate::maxima_ops::trigreduce(&e),
++                    "trigsimp" => crate::maxima_ops::trigsimp(&e),
++                    "trigexpand" => crate::maxima_ops::trigexpand(&e),
++                    "exponentialize" => crate::maxima_ops::exponentialize(&e),
++                    _ => crate::maxima_ops::demoivre(&e),
++                })
++            }
++            Ok(go(env, name, &args[0]))
++        }
+         "sin" | "cos" | "tan" | "exp" | "ln" | "log" | "sqrt" | "sinh" | "cosh" | "tanh"
+         | "asin" | "acos" | "atan" | "asinh" | "acosh" | "atanh" | "abs" => {
+             if args.len() != 1 {
+diff --git a/sym-core/src/eval/control.rs b/sym-core/src/eval/control.rs
+index ec1c0a1..27ba75f 100644
+--- a/sym-core/src/eval/control.rs
++++ b/sym-core/src/eval/control.rs
+@@ -45,9 +45,19 @@ pub fn eval_stmt(env: &mut Env, stmt: &Stmt) -> EvalResult {
+         return Err(EvalError::RecursionLimit);
+     }
+     env.depth += 1;
++    let frames = env.stack.len();
+     let res = eval_stmt_inner(env, stmt);
++    while env.stack.len() > frames {
++        env.pop_frame();
++    }
+     env.depth -= 1;
+-    res
++    match res {
++        Ok(Value::Expr(e)) if e.node_count() <= 200 => {
++            let ctx = env.simp_ctx();
++            Ok(Value::Expr(crate::simp::simp_with_ctx(&e, &ctx)))
++        }
++        other => other,
++    }
+ }
+ 
+ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
+diff --git a/sym-core/src/simp/mod.rs b/sym-core/src/simp/mod.rs
+index ffe8382..daf9b17 100644
+--- a/sym-core/src/simp/mod.rs
++++ b/sym-core/src/simp/mod.rs
+@@ -348,7 +348,7 @@ fn simp_add(expr: &Expr, ctx: &SimpContext<'_>, depth: usize) -> Expr {
+                 num_sum += c;
+                 continue;
+             }
+-            if let Some((_, existing_c)) = groups.iter_mut().find(|(b, _)| alike1(b, &base)) {
++            if let Some((_, existing_c)) = groups.iter_mut().find(|(b, _)| *b == base) {
+                 *existing_c += c;
+             } else {
+                 groups.push((base, c));
+@@ -474,7 +474,7 @@ fn simp_mul_div(expr: &Expr, ctx: &SimpContext<'_>, depth: usize) -> Expr {
+                 sub
+             };
+             let (base, exp) = split_base_exp(&cur);
+-            if let Some((_, existing_e)) = groups.iter_mut().find(|(b, _)| alike1(b, &base)) {
++            if let Some((_, existing_e)) = groups.iter_mut().find(|(b, _)| *b == base) {
+                 *existing_e = simp_inner(&Expr::add(existing_e.clone(), exp), ctx, depth + 1);
+             } else {
+                 groups.push((base, exp));
+@@ -554,3 +554,17 @@ mod tests {
+         assert_eq!(simp(&e2), Expr::int(1));
+     }
+ }
++
++#[cfg(test)]
++mod like_term_tests {
++    use super::*;
++
++    #[test]
++    fn distinct_radicals_are_not_collected() {
++        let root = |k| Expr::sqrt(Expr::mul(Expr::int(k), Expr::var("x")));
++        let out = simp(&Expr::add(root(2), root(3)));
++        let env = std::collections::HashMap::from([("x".to_string(), 1.7)]);
++        let want = (2.0_f64 * 1.7).sqrt() + (3.0_f64 * 1.7).sqrt();
++        assert!((out.eval(&env).unwrap() - want).abs() < 1e-12, "got {out}");
++    }
++}
+diff --git a/tests/integration/golden_parity.rs b/tests/integration/golden_parity.rs
+index 5142088..6270249 100644
+--- a/tests/integration/golden_parity.rs
++++ b/tests/integration/golden_parity.rs
+@@ -2576,7 +2576,7 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
+         let exp = &pair[1];
+         stats.total_pairs += 1;
+ 
+-        let actual = match session.eval_str(inp) {
++        let actual = match eval_with_deadline(&mut session, inp) {
+             Ok(v) => v,
+             Err(sym_core::eval::EvalError::Unsupported(reason)) => {
+                 stats.unsupported += 1;
+@@ -2790,3 +2790,70 @@ fn phase_f02_parity_gates() {
+         "G-F02 failed: rtestnset.mac total={nset_tot:.1}% (<70%)"
+     );
+ }
++
++/// Evaluate one pair under a wall-clock deadline so a runaway pair fails instead of hanging.
++fn eval_with_deadline(
++    session: &mut sym_core::eval::Session,
++    input: &str,
++) -> sym_core::eval::EvalResult {
++    use std::sync::mpsc::{RecvTimeoutError, channel};
++    let token = sym_core::cancel::CancelToken::new();
++    let (tx, rx) = channel::<()>();
++    let watched = token.clone();
++    let watchdog = std::thread::spawn(move || {
++        if rx.recv_timeout(std::time::Duration::from_secs(10)) == Err(RecvTimeoutError::Timeout) {
++            watched.cancel();
++        }
++    });
++    let result = sym_core::cancel::with_cancel_token(&token, || session.eval_str(input));
++    drop(tx);
++    let _ = watchdog.join();
++    result
++}
++
++// ---- Phase F03 gate -----------------------------------------------------
++#[test]
++fn phase_f03_parity_gates() {
++    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
++        .parent()
++        .expect("workspace root")
++        .join("References/maxima-5.50.0/tests");
++    assert!(
++        dir.exists(),
++        "G-F03 cannot pass without the upstream suites"
++    );
++
++    // (suite, minimum Total Pass Rate = passed / total_pairs)
++    let gates = [
++        ("rtest_trig.mac", 85.0),
++        ("rtest_abs.mac", 75.0),
++        ("rtest_atan2.mac", 80.0),
++        ("rtest_sqrt.mac", 70.0),
++        ("rtest_sqdnst.mac", 85.0),
++        ("rtest_rules.mac", 65.0),
++        ("rtest_great.mac", 90.0),
++        ("rtest_diff_invtrig.mac", 85.0),
++        ("rtest_round.mac", 80.0),
++    ];
++    let only = std::env::var("SUITE").ok();
++    let mut failures = Vec::new();
++    for (name, min) in gates {
++        if only.as_deref().is_some_and(|s| s != name) {
++            continue;
++        }
++        let st = run_eval_suite(&dir.join(name));
++        assert!(st.total_pairs > 0, "{name}: no pairs loaded");
++        let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
++        println!(
++            "F03 {name}: {}/{} ({rate:.1}%), need {min}%",
++            st.passed, st.total_pairs
++        );
++        for (i, inp, exp, got) in &st.mismatch_samples {
++            println!("  #{i}: `{inp}` expected `{exp}` got `{got}`");
++        }
++        if rate < min {
++            failures.push(format!("{name} {rate:.1}% < {min}%"));
++        }
++    }
++    assert!(failures.is_empty(), "G-F03 failed: {failures:#?}");
++}

@@ -629,7 +629,7 @@ impl<'a> Parser<'a> {
             let start = self.pos;
             while self.pos < self.src.len() {
                 let b = self.src.as_bytes()[self.pos];
-                if b.is_ascii_alphanumeric() || b == b'_' {
+                if b.is_ascii_alphanumeric() || b == b'_' || b == b'%' {
                     self.pos += 1;
                 } else {
                     break;
@@ -760,7 +760,7 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         while self.pos < bytes.len() {
             let b = bytes[self.pos];
-            if b.is_ascii_alphanumeric() || b == b'_' {
+            if b.is_ascii_alphanumeric() || b == b'_' || b == b'%' {
                 self.pos += 1;
             } else {
                 break;

@@ -2576,7 +2576,7 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
         let exp = &pair[1];
         stats.total_pairs += 1;
 
-        let actual = match session.eval_str(inp) {
+        let actual = match eval_with_deadline(&mut session, inp) {
             Ok(v) => v,
             Err(sym_core::eval::EvalError::Unsupported(reason)) => {
                 stats.unsupported += 1;
@@ -2789,4 +2789,71 @@ fn phase_f02_parity_gates() {
         *nset_tot >= 70.0,
         "G-F02 failed: rtestnset.mac total={nset_tot:.1}% (<70%)"
     );
+}
+
+/// Evaluate one pair under a wall-clock deadline so a runaway pair fails instead of hanging.
+fn eval_with_deadline(
+    session: &mut sym_core::eval::Session,
+    input: &str,
+) -> sym_core::eval::EvalResult {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    let token = sym_core::cancel::CancelToken::new();
+    let (tx, rx) = channel::<()>();
+    let watched = token.clone();
+    let watchdog = std::thread::spawn(move || {
+        if rx.recv_timeout(std::time::Duration::from_secs(10)) == Err(RecvTimeoutError::Timeout) {
+            watched.cancel();
+        }
+    });
+    let result = sym_core::cancel::with_cancel_token(&token, || session.eval_str(input));
+    drop(tx);
+    let _ = watchdog.join();
+    result
+}
+
+// ---- Phase F03 gate -----------------------------------------------------
+#[test]
+fn phase_f03_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References/maxima-5.50.0/tests");
+    assert!(
+        dir.exists(),
+        "G-F03 cannot pass without the upstream suites"
+    );
+
+    // (suite, minimum Total Pass Rate = passed / total_pairs)
+    let gates = [
+        ("rtest_trig.mac", 85.0),
+        ("rtest_abs.mac", 75.0),
+        ("rtest_atan2.mac", 80.0),
+        ("rtest_sqrt.mac", 70.0),
+        ("rtest_sqdnst.mac", 85.0),
+        ("rtest_rules.mac", 65.0),
+        ("rtest_great.mac", 90.0),
+        ("rtest_diff_invtrig.mac", 85.0),
+        ("rtest_round.mac", 80.0),
+    ];
+    let only = std::env::var("SUITE").ok();
+    let mut failures = Vec::new();
+    for (name, min) in gates {
+        if only.as_deref().is_some_and(|s| s != name) {
+            continue;
+        }
+        let st = run_eval_suite(&dir.join(name));
+        assert!(st.total_pairs > 0, "{name}: no pairs loaded");
+        let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
+        println!(
+            "F03 {name}: {}/{} ({rate:.1}%), need {min}%",
+            st.passed, st.total_pairs
+        );
+        for (i, inp, exp, got) in &st.mismatch_samples {
+            println!("  #{i}: `{inp}` expected `{exp}` got `{got}`");
+        }
+        if rate < min {
+            failures.push(format!("{name} {rate:.1}% < {min}%"));
+        }
+    }
+    assert!(failures.is_empty(), "G-F03 failed: {failures:#?}");
 }

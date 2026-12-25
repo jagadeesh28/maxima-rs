@@ -315,6 +315,14 @@ pub struct Env {
     pub trigsign: bool,
     /// Flag: `logarc` (default `false`).
     pub logarc: bool,
+    /// Flag: `domain` (default `Real`).
+    pub domain: crate::simp::DomainMode,
+    /// Flag: `radexpand` (default `True`).
+    pub radexpand: crate::simp::RadExpandMode,
+    /// Flag: `logexpand` (default `True`).
+    pub logexpand: crate::simp::LogExpandMode,
+    /// Flag: `triginverses` (default `True`).
+    pub triginverses: crate::simp::TrigInversesMode,
     /// User pattern matching engine (`matcom.lisp` / `matrun.lisp`).
     pub pattern: crate::pattern::PatternEngine,
     /// Recursion depth tracker (guard at `256`).
@@ -359,6 +367,10 @@ impl Env {
             iargs: true,
             trigsign: true,
             logarc: false,
+            domain: crate::simp::DomainMode::Real,
+            radexpand: crate::simp::RadExpandMode::True,
+            logexpand: crate::simp::LogExpandMode::True,
+            triginverses: crate::simp::TrigInversesMode::True,
             pattern: crate::pattern::PatternEngine::new(),
             depth: 0,
         }
@@ -547,6 +559,76 @@ impl Env {
                     return;
                 }
             }
+            "simp" => {
+                if let Value::Bool(b) = val {
+                    self.simp = b;
+                    return;
+                }
+            }
+            "domain" => {
+                if let Value::Symbol(ref s) = val {
+                    match s.as_str() {
+                        "real" => {
+                            self.domain = crate::simp::DomainMode::Real;
+                            return;
+                        }
+                        "complex" => {
+                            self.domain = crate::simp::DomainMode::Complex;
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "radexpand" => match val {
+                Value::Bool(true) => {
+                    self.radexpand = crate::simp::RadExpandMode::True;
+                    return;
+                }
+                Value::Bool(false) => {
+                    self.radexpand = crate::simp::RadExpandMode::False;
+                    return;
+                }
+                Value::Symbol(ref s) if s == "all" => {
+                    self.radexpand = crate::simp::RadExpandMode::All;
+                    return;
+                }
+                _ => {}
+            },
+            "logexpand" => match val {
+                Value::Bool(true) => {
+                    self.logexpand = crate::simp::LogExpandMode::True;
+                    return;
+                }
+                Value::Bool(false) => {
+                    self.logexpand = crate::simp::LogExpandMode::False;
+                    return;
+                }
+                Value::Symbol(ref s) if s == "all" => {
+                    self.logexpand = crate::simp::LogExpandMode::All;
+                    return;
+                }
+                Value::Symbol(ref s) if s == "super" => {
+                    self.logexpand = crate::simp::LogExpandMode::Super;
+                    return;
+                }
+                _ => {}
+            },
+            "triginverses" => match val {
+                Value::Bool(true) => {
+                    self.triginverses = crate::simp::TrigInversesMode::True;
+                    return;
+                }
+                Value::Bool(false) => {
+                    self.triginverses = crate::simp::TrigInversesMode::False;
+                    return;
+                }
+                Value::Symbol(ref s) if s == "all" => {
+                    self.triginverses = crate::simp::TrigInversesMode::All;
+                    return;
+                }
+                _ => {}
+            },
             _ => {}
         }
         for frame in self.stack.iter_mut().rev() {
@@ -631,18 +713,25 @@ impl Env {
         self.iargs = true;
         self.trigsign = true;
         self.logarc = false;
+        self.domain = crate::simp::DomainMode::Real;
+        self.radexpand = crate::simp::RadExpandMode::True;
+        self.logexpand = crate::simp::LogExpandMode::True;
+        self.triginverses = crate::simp::TrigInversesMode::True;
     }
 
     /// Build a [`crate::simp::SimpContext`] reflecting the current evaluator flags and assumptions.
     pub fn simp_ctx(&self) -> crate::simp::SimpContext<'_> {
         crate::simp::SimpContext {
+            domain: self.domain,
+            radexpand: self.radexpand,
+            logexpand: self.logexpand,
+            triginverses: self.triginverses,
             halfangles: self.halfangles,
             piargs: self.piargs,
             iargs: self.iargs,
             trigsign: self.trigsign,
             logarc: self.logarc,
             assumptions: Some(&self.assumptions),
-            ..crate::simp::SimpContext::default()
         }
     }
 

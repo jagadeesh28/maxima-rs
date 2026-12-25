@@ -16,63 +16,7 @@ use crate::provenance::{RuleProvenance, SourcedRule};
 use egg::{EGraph, Rewrite, Subst, Var};
 use num_traits::{Signed, Zero};
 
-/// Maxima `domain` option variable (`src/globals.lisp`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum DomainMode {
-    #[default]
-    Real,
-    Complex,
-}
-
-/// Maxima `radexpand` option variable (`src/globals.lisp`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RadExpandMode {
-    All,
-    #[default]
-    True,
-    False,
-}
-
-/// Maxima `logexpand` option variable (`src/globals.lisp`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum LogExpandMode {
-    #[default]
-    True,
-    All,
-    Super,
-    False,
-}
-
-/// Maxima `triginverses` option variable (`src/globals.lisp`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TrigInversesMode {
-    #[default]
-    True,
-    All,
-    False,
-}
-
-/// Structured Maxima-aligned simplification flags (ADR-0013).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SimpFlags {
-    pub domain: DomainMode,
-    pub radexpand: RadExpandMode,
-    pub logexpand: LogExpandMode,
-    pub triginverses: TrigInversesMode,
-    pub fast_math: bool,
-}
-
-impl Default for SimpFlags {
-    fn default() -> Self {
-        Self {
-            domain: DomainMode::Real,
-            radexpand: RadExpandMode::True,
-            logexpand: LogExpandMode::True,
-            triginverses: TrigInversesMode::True,
-            fast_math: true,
-        }
-    }
-}
+pub use crate::simp::{DomainMode, LogExpandMode, RadExpandMode, SimpFlags, TrigInversesMode};
 
 /// Condition guard: returns `true` unless `var` is known to be constant `0`.
 pub fn is_not_zero(

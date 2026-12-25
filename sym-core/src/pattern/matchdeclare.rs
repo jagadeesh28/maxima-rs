@@ -29,6 +29,8 @@ pub enum MatchPred {
     NumberP,
     /// Matches floating-point / bfloat literals.
     FloatNumP,
+    /// Matches string literals (represented as quoted `Expr::Var`).
+    StringP,
     /// Matches named symbols (variables).
     SymbolP,
     /// Matches mathematical constants (`Const`, `%pi`, `%e`, `%i`, `%phi`, `%gamma`).
@@ -51,6 +53,7 @@ impl MatchPred {
             "oddp" => MatchPred::OddP,
             "numberp" => MatchPred::NumberP,
             "floatnump" | "bfloatp" => MatchPred::FloatNumP,
+            "stringp" => MatchPred::StringP,
             "symbolp" => MatchPred::SymbolP,
             "constantp" => MatchPred::ConstantP,
             other => MatchPred::Custom(other.to_string()),
@@ -95,7 +98,12 @@ impl MatchPred {
                     false
                 }
             }
-            MatchPred::SymbolP => matches!(e, Expr::Var(_)),
+            MatchPred::StringP => {
+                matches!(e, Expr::Var(s) if s.len() >= 2 && s.starts_with('"') && s.ends_with('"'))
+            }
+            MatchPred::SymbolP => {
+                matches!(e, Expr::Var(s) if !(s.len() >= 2 && s.starts_with('"') && s.ends_with('"')))
+            }
             MatchPred::ConstantP => is_constant_expr(e),
             MatchPred::FreeOf(vars) => vars.iter().all(|v| expr_free_of(e, v)),
             MatchPred::Custom(_) => return None,
@@ -174,6 +182,7 @@ fn expr_free_of(e: &Expr, var: &str) -> bool {
         Expr::Tensor(_, _) => true,
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(_, args) => args.iter().all(|a| expr_free_of(a, var)),
+        Expr::Call(_, args) => args.iter().all(|a| expr_free_of(a, var)),
     }
 }
 

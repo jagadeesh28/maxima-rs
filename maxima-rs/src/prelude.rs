@@ -92,3 +92,11 @@ pub use sym_core::assume::{
     Assumptions, Comparison, Fact, PredicateResult, PropertyKind, Sign, asksign, assume, csign,
     forget, is,
 };
+
+pub use sym_core::simp;
+
+#[cfg(feature = "pattern")]
+pub use sym_core::pattern;
+
+#[cfg(feature = "eval")]
+pub use sym_core::eval;

@@ -148,11 +148,19 @@ pub enum Expr {
     /// Non-elementary special function: $\Gamma, \beta, \text{erf}$, Bessel, Airy, orthogonal polynomials.
     #[cfg(feature = "specfn")]
     SpecialFn(crate::specfn::SpecialFnKind, Vec<Expr>),
+
+    /// Uninterpreted symbolic function call `f(a1, a2, ...)` (ADR-0016).
+    Call(String, Vec<Expr>),
 }
 
 // ── Ergonomic Constructors ─────────────────────────────────────────
 
 impl Expr {
+    /// Construct an uninterpreted symbolic function call `name(args...)`.
+    pub fn call(name: impl Into<String>, args: Vec<Expr>) -> Self {
+        Expr::Call(name.into(), args)
+    }
+
     // ── Leaf constructors ──────────────────────────────────────────
 
     /// Create a named variable.
@@ -609,6 +617,11 @@ impl Expr {
                     arg.collect_vars(vars);
                 }
             }
+            Expr::Call(_, args) => {
+                for arg in args {
+                    arg.collect_vars(vars);
+                }
+            }
         }
     }
 
@@ -719,6 +732,7 @@ impl Expr {
                 .eval_exact(args)
                 .and_then(|exact| exact.eval(env))
                 .or_else(|| kind.eval_f64(args, env)),
+            Expr::Call(_, _) => None,
         }
     }
 
@@ -768,6 +782,7 @@ impl Expr {
             }
             #[cfg(feature = "specfn")]
             Expr::SpecialFn(_, args) => 1 + args.iter().map(|a| a.node_count()).sum::<usize>(),
+            Expr::Call(_, args) => 1 + args.iter().map(|a| a.node_count()).sum::<usize>(),
         }
     }
 }
@@ -850,6 +865,16 @@ impl fmt::Display for Expr {
             #[cfg(feature = "specfn")]
             Expr::SpecialFn(kind, args) => {
                 write!(f, "{}(", kind.as_str())?;
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{arg}")?;
+                }
+                write!(f, ")")
+            }
+            Expr::Call(name, args) => {
+                write!(f, "{name}(")?;
                 for (i, arg) in args.iter().enumerate() {
                     if i > 0 {
                         write!(f, ", ")?;

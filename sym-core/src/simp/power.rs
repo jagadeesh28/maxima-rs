@@ -114,15 +114,31 @@ pub fn simp_sqrt(arg: &Expr, ctx: &SimpContext) -> Expr {
         return Expr::mul(Expr::Const(coeff), Expr::sqrt(Expr::Const(rem)));
     }
 
-    // sqrt(x^2) -> abs(x) when radexpand != False, or x if assumed nonnegative.
+    // sqrt(x^2) -> abs(x) when radexpand == True && domain == Real, x if radexpand == All.
     if let Expr::Pow(b, e) = arg
         && as_const_rat(e) == Some(Rat::from_int(2))
-        && ctx.radexpand != RadExpandMode::False
     {
         if ctx.radexpand == RadExpandMode::All {
             return b.as_ref().clone();
         }
-        return simp_abs(b, ctx);
+        if ctx.radexpand == RadExpandMode::True && ctx.domain == DomainMode::Real {
+            return simp_abs(b, ctx);
+        }
+        if is_known_nonneg(b, ctx) {
+            return b.as_ref().clone();
+        }
+    }
+
+    // sqrt(a * b): pull out positive real factors when radexpand != False.
+    if let Expr::Mul(a, b) = arg
+        && ctx.radexpand != RadExpandMode::False
+    {
+        if is_known_pos(a, ctx) {
+            return simp_with_ctx(&Expr::mul(simp_sqrt(a, ctx), simp_sqrt(b, ctx)), ctx);
+        }
+        if is_known_pos(b, ctx) {
+            return simp_with_ctx(&Expr::mul(simp_sqrt(b, ctx), simp_sqrt(a, ctx)), ctx);
+        }
     }
 
     // sqrt(sqrt(x)) -> x^(1/4)
@@ -298,6 +314,20 @@ pub fn simp_abs(arg: &Expr, ctx: &SimpContext) -> Expr {
     // abs(x / y) -> abs(x) / abs(y)
     if let Expr::Div(a, b) = arg {
         return simp_with_ctx(&Expr::div(simp_abs(a, ctx), simp_abs(b, ctx)), ctx);
+    }
+    // abs(x^n) -> abs(x)^n when n is an integer or x is known real
+    if let Expr::Pow(b, e) = arg
+        && let Some(er) = as_const_rat(e)
+        && er.is_integer()
+    {
+        let abs_b = simp_abs(b, ctx);
+        return simp_pow(&abs_b, e, ctx);
+    }
+    // abs(exp(x)) -> exp(realpart(x)) when complex feature is enabled
+    #[cfg(feature = "complex")]
+    if let Expr::Exp(x) = arg {
+        let re = crate::complex::realpart(x);
+        return Expr::exp(simp_with_ctx(&re, ctx));
     }
     // Complex literal norm: abs(a + %i*b) -> sqrt(a^2 + b^2)
     #[cfg(feature = "complex")]

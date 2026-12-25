@@ -52,6 +52,9 @@ use crate::rational::Rat;
 /// assert_eq!(format!("{df_sin}"), "cos(x)");
 /// ```
 pub fn differentiate(expr: &Expr, var: &str) -> Expr {
+    if crate::cancel::is_cancelled() {
+        return expr.clone();
+    }
     match expr {
         Expr::Var(name) => {
             if name == var {
@@ -297,6 +300,13 @@ pub fn differentiate(expr: &Expr, var: &str) -> Expr {
         }
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(kind, args) => crate::specfn::diff_special_fn(*kind, args, var),
+        Expr::Call(name, args) => {
+            if args.iter().all(|a| differentiate(a, var).is_zero()) {
+                Expr::int(0)
+            } else {
+                Expr::derivative(Expr::Call(name.clone(), args.clone()), Expr::var(var))
+            }
+        }
     }
 }
 

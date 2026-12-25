@@ -318,6 +318,16 @@ fn format_expr(expr: &Expr, parent_prec: u8, is_right: bool) -> String {
 
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(kind, args) => kind.to_latex(args),
+        Expr::Call(name, args) => {
+            let rendered_args: Vec<String> = args
+                .iter()
+                .map(|a| format_expr(a, PREC_NONE, false))
+                .collect();
+            format!(
+                "\\operatorname{{{name}}}\\left({}\\right)",
+                rendered_args.join(", ")
+            )
+        }
     }
 }
 

@@ -149,6 +149,32 @@ fn match_inner(
             }
             true
         }
+        (Expr::Call(np, ap), Expr::Call(nt, at))
+            if (np == nt || env.is_declared(np)) && ap.len() == at.len() =>
+        {
+            let snap = bindings.clone();
+            if np != nt {
+                let head_expr = Expr::var(nt);
+                if let Some(prev) = bindings.get(np) {
+                    if !alike1(prev, &head_expr) {
+                        return false;
+                    }
+                } else if let Some(pred) = env.get(np)
+                    && pred.matches_expr(&head_expr) == Some(true)
+                {
+                    bindings.insert(np.clone(), head_expr);
+                } else {
+                    return false;
+                }
+            }
+            for (pa, ta) in ap.iter().zip(at.iter()) {
+                if !match_inner(pa, ta, env, bindings, depth + 1) {
+                    *bindings = snap;
+                    return false;
+                }
+            }
+            true
+        }
         _ => false,
     }
 }
@@ -271,6 +297,16 @@ pub fn subst_bindings(expr: &Expr, bindings: &Bindings) -> Expr {
             *k,
             args.iter().map(|a| subst_bindings(a, bindings)).collect(),
         ),
+        Expr::Call(name, args) => {
+            let new_name = match bindings.get(name) {
+                Some(Expr::Var(n)) => n.clone(),
+                _ => name.clone(),
+            };
+            Expr::Call(
+                new_name,
+                args.iter().map(|a| subst_bindings(a, bindings)).collect(),
+            )
+        }
     }
 }
 
@@ -313,6 +349,7 @@ fn map_children(expr: &Expr, f: &dyn Fn(&Expr) -> Expr) -> Expr {
         }
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(k, args) => Expr::SpecialFn(*k, args.iter().map(f).collect()),
+        Expr::Call(name, args) => Expr::Call(name.clone(), args.iter().map(f).collect()),
         _ => expr.clone(),
     }
 }
@@ -389,6 +426,20 @@ impl PatternEngine {
         self.rules.remove(name).is_some()
     }
 
+    pub fn apply_tellsimp(&self, expr: &Expr) -> Expr {
+        let names: Vec<&str> = self.tellsimp_order.iter().map(String::as_str).collect();
+        self.apply1(expr, &names)
+    }
+
+    pub fn apply_tellsimpafter(&self, expr: &Expr) -> Expr {
+        let names: Vec<&str> = self
+            .tellsimpafter_order
+            .iter()
+            .map(String::as_str)
+            .collect();
+        self.apply1(expr, &names)
+    }
+
     /// `apply1(expr, r1, r2, ...)`: apply `r1` repeatedly top-down to fixed point, then `r2`, etc.
     pub fn apply1(&self, expr: &Expr, rule_names: &[&str]) -> Expr {
         let mut cur = expr.clone();
@@ -450,6 +501,9 @@ fn apply_top_down_fixed(rule: &RuleDef, expr: &Expr) -> Expr {
 }
 
 fn apply_top_down_step(rule: &RuleDef, expr: &Expr) -> Expr {
+    if crate::cancel::is_cancelled() {
+        return expr.clone();
+    }
     if let Some(replaced) = apply_rule_once(rule, expr) {
         return replaced;
     }
@@ -457,6 +511,9 @@ fn apply_top_down_step(rule: &RuleDef, expr: &Expr) -> Expr {
 }
 
 fn apply2_once(rules: &[&RuleDef], expr: &Expr) -> Expr {
+    if crate::cancel::is_cancelled() {
+        return expr.clone();
+    }
     for r in rules {
         if let Some(replaced) = apply_rule_once(r, expr) {
             return replaced;
@@ -481,6 +538,9 @@ fn apply_bottom_up_fixed(rule: &RuleDef, expr: &Expr) -> Expr {
 }
 
 fn apply_bottom_up_step(rule: &RuleDef, expr: &Expr) -> Expr {
+    if crate::cancel::is_cancelled() {
+        return expr.clone();
+    }
     let mapped = map_children(expr, &|child| apply_bottom_up_step(rule, child));
     apply_rule_once(rule, &mapped).unwrap_or(mapped)
 }

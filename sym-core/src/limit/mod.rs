@@ -204,6 +204,10 @@ pub(super) fn subst_var(e: &Expr, name: &str, r: &Expr) -> Expr {
         Expr::SpecialFn(kind, args) => {
             Expr::SpecialFn(*kind, args.iter().map(|x| subst_var(x, name, r)).collect())
         }
+        Expr::Call(cname, args) => Expr::Call(
+            cname.clone(),
+            args.iter().map(|x| subst_var(x, name, r)).collect(),
+        ),
     }
 }
 

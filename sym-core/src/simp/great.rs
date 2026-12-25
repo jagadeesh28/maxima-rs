@@ -164,6 +164,7 @@ fn op_name(e: &Expr) -> &'static str {
         Expr::Matrix(_) => "matrix",
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(kind, _) => kind.as_str(),
+        Expr::Call(_, _) => "call",
     }
 }
 
@@ -188,6 +189,21 @@ fn flat_mul_factors(e: &Expr, out: &mut Vec<Expr>) {
         Expr::Mul(a, b) => {
             flat_mul_factors(a, out);
             flat_mul_factors(b, out);
+        }
+        _ => out.push(e.clone()),
+    }
+}
+
+/// Collect flat n-ary product/quotient factors, turning `a / b` into `[a, b^(-1)]`.
+fn flat_mul_div_factors(e: &Expr, out: &mut Vec<Expr>) {
+    match e {
+        Expr::Mul(a, b) => {
+            flat_mul_div_factors(a, out);
+            flat_mul_div_factors(b, out);
+        }
+        Expr::Div(a, b) => {
+            flat_mul_div_factors(a, out);
+            out.push(Expr::pow(b.as_ref().clone(), Expr::int(-1)));
         }
         _ => out.push(e.clone()),
     }
@@ -315,42 +331,100 @@ fn cmp_great_inner(a: &Expr, b: &Expr, depth: usize) -> Ordering {
             }
         }
         4 => {
-            let mut ta = Vec::new();
-            let mut tb = Vec::new();
-            flat_add_terms(ua, &mut ta);
-            flat_add_terms(ub, &mut tb);
-            ta.sort_by(|x, y| cmp_great_inner(x, y, depth + 1));
-            tb.sort_by(|x, y| cmp_great_inner(x, y, depth + 1));
-            let mut ia = ta.len();
-            let mut ib = tb.len();
-            while ia > 0 && ib > 0 {
-                ia -= 1;
-                ib -= 1;
-                let c = cmp_great_inner(&ta[ia], &tb[ib], depth + 1);
-                if c != Ordering::Equal {
-                    return c;
+            let (ba, ea) = power_view(ua);
+            let (bb, eb) = power_view(ub);
+            let c_base = if !std::ptr::eq(ba, ua) || !std::ptr::eq(bb, ub) {
+                cmp_great_inner(ba, bb, depth + 1)
+            } else {
+                let mut ta = Vec::new();
+                let mut tb = Vec::new();
+                flat_add_terms(ba, &mut ta);
+                flat_add_terms(bb, &mut tb);
+                ta.sort_by(|x, y| cmp_great_inner(x, y, depth + 1));
+                tb.sort_by(|x, y| cmp_great_inner(x, y, depth + 1));
+                let mut ia = ta.len();
+                let mut ib = tb.len();
+                let mut cmp = Ordering::Equal;
+                while ia > 0 && ib > 0 {
+                    ia -= 1;
+                    ib -= 1;
+                    let c = cmp_great_inner(&ta[ia], &tb[ib], depth + 1);
+                    if c != Ordering::Equal {
+                        cmp = c;
+                        break;
+                    }
                 }
+                if cmp == Ordering::Equal {
+                    ta.len().cmp(&tb.len())
+                } else {
+                    cmp
+                }
+            };
+            if c_base != Ordering::Equal {
+                c_base
+            } else {
+                cmp_pow_exp(ea, eb, depth + 1)
             }
-            ta.len().cmp(&tb.len())
         }
         5 => {
-            let mut fa = Vec::new();
-            let mut fb = Vec::new();
-            flat_mul_factors(ua, &mut fa);
-            flat_mul_factors(ub, &mut fb);
-            fa.sort_by(|x, y| cmp_great_inner(x, y, depth + 1));
-            fb.sort_by(|x, y| cmp_great_inner(x, y, depth + 1));
-            let mut ia = fa.len();
-            let mut ib = fb.len();
-            while ia > 0 && ib > 0 {
-                ia -= 1;
-                ib -= 1;
-                let c = cmp_great_inner(&fa[ia], &fb[ib], depth + 1);
-                if c != Ordering::Equal {
-                    return c;
+            let (ba, ea) = power_view(ua);
+            let (bb, eb) = power_view(ub);
+            let c_base = if !std::ptr::eq(ba, ua) || !std::ptr::eq(bb, ub) {
+                cmp_great_inner(ba, bb, depth + 1)
+            } else if matches!(ba, Expr::Div(_, _)) || matches!(bb, Expr::Div(_, _)) {
+                let mut fa = Vec::new();
+                let mut fb = Vec::new();
+                flat_mul_div_factors(ba, &mut fa);
+                flat_mul_div_factors(bb, &mut fb);
+                fa.sort_by(|x, y| cmp_great_inner(x, y, depth + 1));
+                fb.sort_by(|x, y| cmp_great_inner(x, y, depth + 1));
+                let mut ia = fa.len();
+                let mut ib = fb.len();
+                let mut cmp = Ordering::Equal;
+                while ia > 0 && ib > 0 {
+                    ia -= 1;
+                    ib -= 1;
+                    let c = cmp_great_inner(&fa[ia], &fb[ib], depth + 1);
+                    if c != Ordering::Equal {
+                        cmp = c;
+                        break;
+                    }
                 }
+                if cmp == Ordering::Equal {
+                    fa.len().cmp(&fb.len())
+                } else {
+                    cmp
+                }
+            } else {
+                let mut fa = Vec::new();
+                let mut fb = Vec::new();
+                flat_mul_factors(ba, &mut fa);
+                flat_mul_factors(bb, &mut fb);
+                fa.sort_by(|x, y| cmp_great_inner(x, y, depth + 1));
+                fb.sort_by(|x, y| cmp_great_inner(x, y, depth + 1));
+                let mut ia = fa.len();
+                let mut ib = fb.len();
+                let mut cmp = Ordering::Equal;
+                while ia > 0 && ib > 0 {
+                    ia -= 1;
+                    ib -= 1;
+                    let c = cmp_great_inner(&fa[ia], &fb[ib], depth + 1);
+                    if c != Ordering::Equal {
+                        cmp = c;
+                        break;
+                    }
+                }
+                if cmp == Ordering::Equal {
+                    fa.len().cmp(&fb.len())
+                } else {
+                    cmp
+                }
+            };
+            if c_base != Ordering::Equal {
+                c_base
+            } else {
+                cmp_pow_exp(ea, eb, depth + 1)
             }
-            fa.len().cmp(&fb.len())
         }
         _ => {
             // Unwrap Pow/Sqrt so exp(z) and sqrt(exp(z)) share base comparison cleanly.
@@ -411,6 +485,18 @@ fn cmp_same_op_args(a: &Expr, b: &Expr, depth: usize) -> Ordering {
         #[cfg(feature = "specfn")]
         (Expr::SpecialFn(ka, aa), Expr::SpecialFn(kb, ab)) => ka
             .cmp(kb)
+            .then_with(|| aa.len().cmp(&ab.len()))
+            .then_with(|| {
+                for (xa, xb) in aa.iter().zip(ab.iter()) {
+                    let c = cmp_great_inner(xa, xb, depth + 1);
+                    if c != Ordering::Equal {
+                        return c;
+                    }
+                }
+                Ordering::Equal
+            }),
+        (Expr::Call(na, aa), Expr::Call(nb, ab)) => na
+            .cmp(nb)
             .then_with(|| aa.len().cmp(&ab.len()))
             .then_with(|| {
                 for (xa, xb) in aa.iter().zip(ab.iter()) {
@@ -489,5 +575,13 @@ mod tests {
         assert!(orderlessp(&two, &pi));
         assert!(orderlessp(&pi, &x));
         assert!(orderlessp(&two, &x));
+    }
+
+    #[test]
+    fn distinct_radicals_are_not_equal() {
+        let r2 = Expr::sqrt(Expr::mul(Expr::int(2), Expr::var("x")));
+        let r3 = Expr::sqrt(Expr::mul(Expr::int(3), Expr::var("x")));
+        assert_ne!(cmp_great(&r2, &r3), Ordering::Equal);
+        assert_eq!(cmp_great(&r2, &r3), cmp_great(&r3, &r2).reverse());
     }
 }

@@ -57,6 +57,28 @@ pub enum TrigInversesMode {
     False,
 }
 
+/// Structured Maxima-aligned simplification flags (ADR-0013).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimpFlags {
+    pub domain: DomainMode,
+    pub radexpand: RadExpandMode,
+    pub logexpand: LogExpandMode,
+    pub triginverses: TrigInversesMode,
+    pub fast_math: bool,
+}
+
+impl Default for SimpFlags {
+    fn default() -> Self {
+        Self {
+            domain: DomainMode::Real,
+            radexpand: RadExpandMode::True,
+            logexpand: LogExpandMode::True,
+            triginverses: TrigInversesMode::True,
+            fast_math: true,
+        }
+    }
+}
+
 /// Explicit, thread-safe simplification context (zero global mutable state, ADR-0013).
 #[derive(Debug, Clone)]
 pub struct SimpContext<'a> {
@@ -138,7 +160,9 @@ fn simp_inner(expr: &Expr, ctx: &SimpContext<'_>, depth: usize) -> Expr {
             let sa = simp_inner(a, ctx, depth + 1);
             if great::is_zero_const(&sa) {
                 Expr::int(1)
-            } else if let Expr::Ln(inner) = sa {
+            } else if let Expr::Ln(ref inner) = sa
+                && !great::is_zero_const(inner)
+            {
                 inner.as_ref().clone()
             } else {
                 Expr::exp(sa)
@@ -214,6 +238,10 @@ fn simp_inner(expr: &Expr, ctx: &SimpContext<'_>, depth: usize) -> Expr {
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(kind, args) => Expr::SpecialFn(
             *kind,
+            args.iter().map(|a| simp_inner(a, ctx, depth + 1)).collect(),
+        ),
+        Expr::Call(name, args) => Expr::Call(
+            name.clone(),
             args.iter().map(|a| simp_inner(a, ctx, depth + 1)).collect(),
         ),
     }
@@ -348,7 +376,7 @@ fn simp_add(expr: &Expr, ctx: &SimpContext<'_>, depth: usize) -> Expr {
                 num_sum += c;
                 continue;
             }
-            if let Some((_, existing_c)) = groups.iter_mut().find(|(b, _)| alike1(b, &base)) {
+            if let Some((_, existing_c)) = groups.iter_mut().find(|(b, _)| *b == base) {
                 *existing_c += c;
             } else {
                 groups.push((base, c));
@@ -391,8 +419,11 @@ fn split_base_exp(f: &Expr) -> (Expr, Expr) {
 
 /// Canonical n-ary multiplication & division (`simptimes`).
 fn simp_mul_div(expr: &Expr, ctx: &SimpContext<'_>, depth: usize) -> Expr {
+    if crate::cancel::is_cancelled() {
+        return expr.clone();
+    }
     // Handle division `a / b` as `a * b^(-1)` carefully preserving ADR-0013 (0/0).
-    let raw_factors = match expr {
+    let (raw_factors, already_simp) = match expr {
         Expr::Div(a, b) => {
             let sa = simp_inner(a, ctx, depth + 1);
             let sb = simp_inner(b, ctx, depth + 1);
@@ -418,9 +449,9 @@ fn simp_mul_div(expr: &Expr, ctx: &SimpContext<'_>, depth: usize) -> Expr {
                     fs.push(power::simp_pow(&b2, &negate_expr(&e2), ctx));
                 }
             }
-            fs
+            (fs, true)
         }
-        _ => flatten_mul(expr),
+        _ => (flatten_mul(expr), false),
     };
 
     let mut num_prod = BigRational::one();
@@ -430,7 +461,14 @@ fn simp_mul_div(expr: &Expr, ctx: &SimpContext<'_>, depth: usize) -> Expr {
     // Handle division inside product factors (`a * (b / c)` -> `a * b * c^(-1)`).
     let mut expanded_factors = Vec::with_capacity(raw_factors.len());
     for f in raw_factors {
-        let sf = simp_inner(&f, ctx, depth + 1);
+        if crate::cancel::is_cancelled() {
+            return expr.clone();
+        }
+        let sf = if already_simp {
+            f
+        } else {
+            simp_inner(&f, ctx, depth + 1)
+        };
         for sub in flatten_mul(&sf) {
             if let Expr::Div(num, den) = sub {
                 if great::is_zero_const(&den) {
@@ -474,7 +512,7 @@ fn simp_mul_div(expr: &Expr, ctx: &SimpContext<'_>, depth: usize) -> Expr {
                 sub
             };
             let (base, exp) = split_base_exp(&cur);
-            if let Some((_, existing_e)) = groups.iter_mut().find(|(b, _)| alike1(b, &base)) {
+            if let Some((_, existing_e)) = groups.iter_mut().find(|(b, _)| *b == base) {
                 *existing_e = simp_inner(&Expr::add(existing_e.clone(), exp), ctx, depth + 1);
             } else {
                 groups.push((base, exp));
@@ -552,5 +590,26 @@ mod tests {
             Expr::pow(x, Expr::int(-3)),
         );
         assert_eq!(simp(&e2), Expr::int(1));
+    }
+}
+
+#[cfg(test)]
+mod like_term_tests {
+    use super::*;
+
+    #[test]
+    fn distinct_radicals_are_not_collected() {
+        let root = |k| Expr::sqrt(Expr::mul(Expr::int(k), Expr::var("x")));
+        let out = simp(&Expr::add(root(2), root(3)));
+        let env = std::collections::HashMap::from([("x".to_string(), 1.7)]);
+        let want = (2.0_f64 * 1.7).sqrt() + (3.0_f64 * 1.7).sqrt();
+        assert!((out.eval(&env).unwrap() - want).abs() < 1e-12, "got {out}");
+    }
+
+    #[test]
+    fn exp_ln_zero_is_not_folded_to_zero() {
+        let expr = Expr::exp(Expr::ln(Expr::int(0)));
+        let out = simp(&expr);
+        assert_ne!(out, Expr::int(0), "exp(ln(0)) must not fold to 0");
     }
 }

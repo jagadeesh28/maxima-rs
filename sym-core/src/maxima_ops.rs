@@ -128,6 +128,12 @@ fn subst_inner(new_val: &Expr, var: &str, expr: &Expr, depth: usize) -> Expr {
                 .map(|x| subst_inner(new_val, var, x, depth + 1))
                 .collect(),
         ),
+        Expr::Call(name, args) => Expr::Call(
+            name.clone(),
+            args.iter()
+                .map(|x| subst_inner(new_val, var, x, depth + 1))
+                .collect(),
+        ),
     }
 }
 

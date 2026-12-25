@@ -3171,6 +3171,12 @@ fn subst_expr_map(e: &Expr, map: &HashMap<String, Expr>, depth: usize) -> Expr {
                 .map(|x| subst_expr_map(x, map, depth + 1))
                 .collect(),
         ),
+        Expr::Call(name, args) => Expr::Call(
+            name.clone(),
+            args.iter()
+                .map(|x| subst_expr_map(x, map, depth + 1))
+                .collect(),
+        ),
     }
 }
 

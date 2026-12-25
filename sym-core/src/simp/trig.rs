@@ -192,18 +192,56 @@ fn as_half_arg(e: &Expr) -> Option<Expr> {
 /// When `realpart(u)` is unknown symbolically, falls back to `+1` (`sqrt((1 ± cos(u))/2)`).
 fn halfangle_trig_sign(u: &Expr, is_cos: bool, ctx: &SimpContext) -> i8 {
     let re_expr = realpart_approx(u);
-    let Some(re) = re_expr else {
-        return 1;
-    };
-    let shifted = if is_cos {
-        re + std::f64::consts::PI
-    } else {
-        re
-    };
-    let two_pi = 2.0 * std::f64::consts::PI;
-    let k = (shifted / two_pi).floor() as i64;
+    if let Some(re) = re_expr {
+        let shifted = if is_cos {
+            re + std::f64::consts::PI
+        } else {
+            re
+        };
+        let two_pi = 2.0 * std::f64::consts::PI;
+        let k = (shifted / two_pi).floor() as i64;
+        return if k.rem_euclid(2) == 0 { 1 } else { -1 };
+    }
+    #[cfg(feature = "assume")]
+    if let Some(a) = ctx.assumptions {
+        let two_pi = Expr::mul(Expr::int(2), Expr::pi());
+        let neg_two_pi = Expr::neg(two_pi.clone());
+        if !is_cos {
+            if a.is(u, crate::assume::Comparison::GreaterThan, &Expr::int(0))
+                == crate::assume::PredicateResult::True
+                && a.is(u, crate::assume::Comparison::LessThan, &two_pi)
+                    == crate::assume::PredicateResult::True
+            {
+                return 1;
+            }
+            if a.is(u, crate::assume::Comparison::GreaterThan, &neg_two_pi)
+                == crate::assume::PredicateResult::True
+                && a.is(u, crate::assume::Comparison::LessThan, &Expr::int(0))
+                    == crate::assume::PredicateResult::True
+            {
+                return -1;
+            }
+        } else {
+            let neg_pi = Expr::neg(Expr::pi());
+            if a.is(u, crate::assume::Comparison::GreaterThan, &neg_pi)
+                == crate::assume::PredicateResult::True
+                && a.is(u, crate::assume::Comparison::LessThan, &Expr::pi())
+                    == crate::assume::PredicateResult::True
+            {
+                return 1;
+            }
+            let three_pi = Expr::mul(Expr::int(3), Expr::pi());
+            if a.is(u, crate::assume::Comparison::GreaterThan, &Expr::pi())
+                == crate::assume::PredicateResult::True
+                && a.is(u, crate::assume::Comparison::LessThan, &three_pi)
+                    == crate::assume::PredicateResult::True
+            {
+                return -1;
+            }
+        }
+    }
     let _ = ctx;
-    if k.rem_euclid(2) == 0 { 1 } else { -1 }
+    1
 }
 
 /// Extract numeric `realpart(u)` when `u = c*%pi + ... + %i*y` so halfangle signs
@@ -240,6 +278,46 @@ fn contains_imag_unit(e: &Expr) -> bool {
     }
 }
 
+/// If `e` is `k * %pi` where `k` is a proven integer expression (e.g. `n`, `2*n`),
+/// return `Some(k)`.
+#[cfg(feature = "assume")]
+fn as_int_pi_multiple(e: &Expr, ctx: &SimpContext) -> Option<Expr> {
+    let Some(a) = ctx.assumptions else {
+        return None;
+    };
+    let factors = flatten_mul(e);
+    let mut found_pi = false;
+    let mut rest = Vec::new();
+    for f in factors {
+        if !found_pi && matches!(f, Expr::Pi) {
+            found_pi = true;
+        } else {
+            rest.push(f);
+        }
+    }
+    if !found_pi || rest.is_empty() {
+        return None;
+    }
+    let k = rest.into_iter().reduce(Expr::mul)?;
+    fn is_int(e: &Expr, a: &crate::assume::Assumptions) -> bool {
+        if let Some(r) = as_const_rat(e) {
+            return r.is_integer();
+        }
+        if matches!(
+            a.has_property(e, crate::assume::PropertyKind::Integer),
+            crate::assume::PredicateResult::True
+        ) {
+            return true;
+        }
+        match e {
+            Expr::Neg(x) => is_int(x, a),
+            Expr::Add(x, y) | Expr::Sub(x, y) | Expr::Mul(x, y) => is_int(x, a) && is_int(y, a),
+            _ => false,
+        }
+    }
+    if is_int(&k, a) { Some(k) } else { None }
+}
+
 /// Canonical simplification of `sin(arg)`.
 pub fn simp_sin(arg: &Expr, ctx: &SimpContext) -> Expr {
     if ctx.piargs {
@@ -247,6 +325,10 @@ pub fn simp_sin(arg: &Expr, ctx: &SimpContext) -> Expr {
             && let Some(val) = exact_sin_pi(&q)
         {
             return val;
+        }
+        #[cfg(feature = "assume")]
+        if as_int_pi_multiple(arg, ctx).is_some() {
+            return Expr::int(0);
         }
         if let Some((u, q)) = split_pi_shift(arg) {
             let two = BigRational::from_integer(BigInt::from(2));
@@ -324,6 +406,10 @@ pub fn simp_cos(arg: &Expr, ctx: &SimpContext) -> Expr {
             && let Some(val) = exact_cos_pi(&q)
         {
             return val;
+        }
+        #[cfg(feature = "assume")]
+        if let Some(k) = as_int_pi_multiple(arg, ctx) {
+            return Expr::pow(Expr::int(-1), k);
         }
         if let Some((u, q)) = split_pi_shift(arg) {
             let two = BigRational::from_integer(BigInt::from(2));
@@ -403,10 +489,22 @@ pub fn simp_tan(arg: &Expr, ctx: &SimpContext) -> Expr {
         {
             return simp_with_ctx(&Expr::div(s, c), ctx);
         }
-        if let Some((u, q)) = split_pi_shift(arg)
-            && q.is_integer()
-        {
-            return simp_tan(&u, ctx);
+        #[cfg(feature = "assume")]
+        if as_int_pi_multiple(arg, ctx).is_some() {
+            return Expr::int(0);
+        }
+        if let Some((u, q)) = split_pi_shift(arg) {
+            if q.is_integer() {
+                return simp_tan(&u, ctx);
+            }
+            let f = crate::simp::power::floor_rat(&q);
+            let rem = q - BigRational::from_integer(f);
+            if rem == Rat::from_pair(1, 2) {
+                return simp_with_ctx(
+                    &Expr::neg(Expr::div(simp_cos(&u, ctx), simp_sin(&u, ctx))),
+                    ctx,
+                );
+            }
         }
     }
     if ctx.iargs {

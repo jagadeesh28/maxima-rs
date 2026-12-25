@@ -145,6 +145,14 @@ fn encode_expr(e: &Expr, out: &mut Vec<String>) {
                 encode_expr(arg, out);
             }
         }
+        Expr::Call(name, args) => {
+            out.push("CL".into());
+            out.push(escape_name(name));
+            out.push(args.len().to_string());
+            for arg in args {
+                encode_expr(arg, out);
+            }
+        }
     }
 }
 

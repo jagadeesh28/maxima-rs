@@ -281,6 +281,9 @@ fn smart_cosh(a: Expr) -> Expr {
 /// Implements Maxima 5.50 `src/rpart.lisp` (`risplit`).
 /// All symbols and constants are assumed real by default (ADR-0010).
 pub fn rectform(expr: &Expr) -> (Expr, Expr) {
+    if crate::cancel::is_cancelled() || expr.node_count() > 2000 {
+        return (expr.clone(), Expr::int(0));
+    }
     match expr {
         // Maxima rpart.lisp:387 (cond ((eq l '$%i) (cons 0 1)))
         Expr::I => (Expr::int(0), Expr::int(1)),
@@ -522,6 +525,7 @@ pub fn rectform(expr: &Expr) -> (Expr, Expr) {
         | Expr::Matrix(_) => (expr.clone(), Expr::int(0)),
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(_, _) => (expr.clone(), Expr::int(0)),
+        Expr::Call(_, _) => (expr.clone(), Expr::int(0)),
     }
 }
 
@@ -736,6 +740,145 @@ fn carg_pair(
     }
     #[cfg(not(feature = "assume"))]
     Expr::atan2(v.clone(), u.clone())
+}
+
+/// Evaluate a constant symbolic expression directly in complex `f64` `(re, im)`
+/// using principal branches. Returns `None` if `expr` contains free variables or
+/// unsupported nodes.
+pub fn eval_complex_f64(expr: &Expr) -> Option<(f64, f64)> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
+    let c_mul =
+        |(a, b): (f64, f64), (c, d): (f64, f64)| -> (f64, f64) { (a * c - b * d, a * d + b * c) };
+    let c_div = |(a, b): (f64, f64), (c, d): (f64, f64)| -> Option<(f64, f64)> {
+        let denom = c * c + d * d;
+        if denom == 0.0 || !denom.is_finite() {
+            return None;
+        }
+        Some(((a * c + b * d) / denom, (b * c - a * d) / denom))
+    };
+    let c_exp = |(a, b): (f64, f64)| -> (f64, f64) {
+        let ea = a.exp();
+        (ea * b.cos(), ea * b.sin())
+    };
+    let c_ln = |(a, b): (f64, f64)| -> Option<(f64, f64)> {
+        let m = a.hypot(b);
+        if m == 0.0 || !m.is_finite() {
+            return None;
+        }
+        Some((m.ln(), b.atan2(a)))
+    };
+    let c_sqrt = |(a, b): (f64, f64)| -> (f64, f64) {
+        let m = a.hypot(b);
+        let re = ((m + a) * 0.5).max(0.0).sqrt();
+        let im = ((m - a) * 0.5)
+            .max(0.0)
+            .sqrt()
+            .copysign(if b == 0.0 { 1.0 } else { b });
+        (re, im)
+    };
+
+    match expr {
+        Expr::Const(r) => Some((num_traits::ToPrimitive::to_f64(r)?, 0.0)),
+        #[cfg(feature = "bfloat")]
+        Expr::Bfloat(bf) => Some((bf.to_f64(), 0.0)),
+        Expr::Pi => Some((std::f64::consts::PI, 0.0)),
+        Expr::E => Some((std::f64::consts::E, 0.0)),
+        Expr::I => Some((0.0, 1.0)),
+        Expr::Neg(a) => {
+            let (r, i) = eval_complex_f64(a)?;
+            Some((-r, -i))
+        }
+        Expr::Add(a, b) => {
+            let (r1, i1) = eval_complex_f64(a)?;
+            let (r2, i2) = eval_complex_f64(b)?;
+            Some((r1 + r2, i1 + i2))
+        }
+        Expr::Sub(a, b) => {
+            let (r1, i1) = eval_complex_f64(a)?;
+            let (r2, i2) = eval_complex_f64(b)?;
+            Some((r1 - r2, i1 - i2))
+        }
+        Expr::Mul(a, b) => Some(c_mul(eval_complex_f64(a)?, eval_complex_f64(b)?)),
+        Expr::Div(a, b) => c_div(eval_complex_f64(a)?, eval_complex_f64(b)?),
+        Expr::Sqrt(a) => Some(c_sqrt(eval_complex_f64(a)?)),
+        Expr::Pow(a, b) => {
+            let za = eval_complex_f64(a)?;
+            let zb = eval_complex_f64(b)?;
+            if za == (0.0, 0.0) {
+                return if zb.0 > 0.0 { Some((0.0, 0.0)) } else { None };
+            }
+            if zb.1 == 0.0 && zb.0.fract() == 0.0 && zb.0.abs() <= 1024.0 {
+                let n = zb.0 as i32;
+                let mut acc = (1.0, 0.0);
+                let mut cur = za;
+                let mut k = n.unsigned_abs();
+                while k > 0 {
+                    if k & 1 == 1 {
+                        acc = c_mul(acc, cur);
+                    }
+                    k >>= 1;
+                    if k > 0 {
+                        cur = c_mul(cur, cur);
+                    }
+                }
+                return if n < 0 {
+                    c_div((1.0, 0.0), acc)
+                } else {
+                    Some(acc)
+                };
+            }
+            let lna = c_ln(za)?;
+            Some(c_exp(c_mul(zb, lna)))
+        }
+        Expr::Exp(a) => Some(c_exp(eval_complex_f64(a)?)),
+        Expr::Ln(a) => c_ln(eval_complex_f64(a)?),
+        Expr::Sin(a) => {
+            let (x, y) = eval_complex_f64(a)?;
+            Some((x.sin() * y.cosh(), x.cos() * y.sinh()))
+        }
+        Expr::Cos(a) => {
+            let (x, y) = eval_complex_f64(a)?;
+            Some((x.cos() * y.cosh(), -x.sin() * y.sinh()))
+        }
+        Expr::Tan(a) => {
+            let (x, y) = eval_complex_f64(a)?;
+            c_div(
+                (x.sin() * y.cosh(), x.cos() * y.sinh()),
+                (x.cos() * y.cosh(), -x.sin() * y.sinh()),
+            )
+        }
+        Expr::Sinh(a) => {
+            let (x, y) = eval_complex_f64(a)?;
+            Some((x.sinh() * y.cos(), x.cosh() * y.sin()))
+        }
+        Expr::Cosh(a) => {
+            let (x, y) = eval_complex_f64(a)?;
+            Some((x.cosh() * y.cos(), x.sinh() * y.sin()))
+        }
+        Expr::Tanh(a) => {
+            let (x, y) = eval_complex_f64(a)?;
+            c_div(
+                (x.sinh() * y.cos(), x.cosh() * y.sin()),
+                (x.cosh() * y.cos(), x.sinh() * y.sin()),
+            )
+        }
+        Expr::Abs(a) => {
+            let (x, y) = eval_complex_f64(a)?;
+            Some((x.hypot(y), 0.0))
+        }
+        Expr::Atan2(y, x) => {
+            let (yr, yi) = eval_complex_f64(y)?;
+            let (xr, xi) = eval_complex_f64(x)?;
+            if yi == 0.0 && xi == 0.0 {
+                Some((yr.atan2(xr), 0.0))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }
 
 /// Construct a single [`Expr`] in rectangular form $u + i \cdot v$.

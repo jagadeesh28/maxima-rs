@@ -623,6 +623,10 @@ fn subst_series_var(expr: &Expr, var: &str, val: &Expr) -> Expr {
             *kind,
             args.iter().map(|e| subst_series_var(e, var, val)).collect(),
         ),
+        Expr::Call(name, args) => Expr::Call(
+            name.clone(),
+            args.iter().map(|e| subst_series_var(e, var, val)).collect(),
+        ),
     }
 }
 
