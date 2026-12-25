@@ -337,6 +337,14 @@ pub struct Env {
     pub gcd_alg: crate::poly::GcdAlgorithm,
     /// Per-session `tellrat` minimal polynomial database (zero global mutable state).
     pub tellrat: crate::poly::TellratDb,
+    /// Deterministic per-session PRNG state for `random(n)` (zero global mutable state).
+    pub rng_state: u64,
+    /// Declared functional dependencies from `depends(f, [x, y])`.
+    pub dependencies: BTreeMap<String, Vec<String>>,
+    /// Custom derivatives from `gradef(f(x, y), dx, dy)`.
+    pub gradefs: BTreeMap<String, (Vec<String>, Vec<Expr>)>,
+    /// Flag: `rootsconmode` (`false`, `true`, `all`).
+    pub rootsconmode: String,
     /// User pattern matching engine (`matcom.lisp` / `matrun.lisp`).
     pub pattern: crate::pattern::PatternEngine,
     /// Original RHS `Stmt`s for `defrule` so replacements can evaluate (`[aa]`, `concat`, `if`).
@@ -353,6 +361,15 @@ impl Default for Env {
 
 impl Env {
     pub const MAX_DEPTH: usize = 256;
+
+    /// Generate a deterministic pseudo-random `u64` (SplitMix64, per-`Env` state).
+    pub fn next_random_u64(&mut self) -> u64 {
+        self.rng_state = self.rng_state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.rng_state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
 
     pub fn new() -> Self {
         Self {
@@ -395,6 +412,10 @@ impl Env {
             algebraic: false,
             gcd_alg: crate::poly::GcdAlgorithm::Ez,
             tellrat: crate::poly::TellratDb::new(),
+            rng_state: 0x9e37_79b9_7f4a_7c15,
+            dependencies: BTreeMap::new(),
+            gradefs: BTreeMap::new(),
+            rootsconmode: "true".to_string(),
             pattern: crate::pattern::PatternEngine::new(),
             rule_rhs_stmts: BTreeMap::new(),
             depth: 0,
@@ -710,6 +731,9 @@ impl Env {
         self.array_funcs.clear();
         self.array_func_specs.clear();
         self.arrays.clear();
+        self.dependencies.clear();
+        self.gradefs.clear();
+        self.tellrat.clear();
         self.pattern = crate::pattern::PatternEngine::new();
         self.rule_rhs_stmts.clear();
         self.assumptions = Assumptions::new();
@@ -743,6 +767,9 @@ impl Env {
             }
             "arrays" => {
                 self.arrays.clear();
+        self.dependencies.clear();
+        self.gradefs.clear();
+        self.tellrat.clear();
                 self.pattern = crate::pattern::PatternEngine::new();
                 self.rule_rhs_stmts.clear();
                 self.array_func_specs.clear();
@@ -758,6 +785,8 @@ impl Env {
                 self.array_funcs.remove(other);
                 self.array_func_specs.retain(|(n, _), _| n != other);
                 self.arrays.retain(|(n, _), _| n != other);
+                self.dependencies.remove(other);
+                self.gradefs.remove(other);
             }
         }
     }
@@ -771,6 +800,7 @@ impl Env {
         self.negdistrib = true;
         self.expop = 0;
         self.expon = 0;
+        self.rootsconmode = "true".to_string();
         self.ibase = 10;
         self.obase = 10;
         self.rnum = 0;

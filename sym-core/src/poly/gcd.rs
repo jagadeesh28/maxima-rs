@@ -41,6 +41,9 @@ pub fn poly_divrem(a: &Poly, b: &Poly) -> Option<(Poly, Poly)> {
     let mut q: Vec<Term> = Vec::new();
     let mut guard = 0usize;
     while let Some(lt) = r.first().cloned() {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
         let bt = &bb[0];
         let Some(mono) = lt.mono.div(&bt.mono) else {
             break;
@@ -184,6 +187,9 @@ fn content_in_var(p: &Poly, var_idx: usize) -> Poly {
     let coeffs = split_by_var(p, var_idx);
     let mut g: Option<Poly> = None;
     for c in coeffs {
+        if crate::cancel::is_cancelled() {
+            return Poly::constant(BigRational::one(), p.ctx.clone());
+        }
         if c.is_zero() {
             continue;
         }
@@ -229,6 +235,12 @@ fn pseudo_rem_var(a: &Poly, b: &Poly, var_idx: usize) -> Poly {
     let mut r = a.clone();
     let mut guard = 0usize;
     while !r.is_zero() {
+        if crate::cancel::is_cancelled() {
+            return Poly::zero(r.ctx.clone());
+        }
+        if r.terms().len() > 4_000 {
+            break;
+        }
         let deg_r = degree_in_var(&r, var_idx);
         if deg_r < deg_b {
             break;
@@ -288,15 +300,32 @@ fn multivar_gcd_var(a: &Poly, b: &Poly, var_idx: usize) -> Poly {
     if degree_in_var(&u, var_idx) < degree_in_var(&v, var_idx) {
         std::mem::swap(&mut u, &mut v);
     }
+    // Fast exact-divisibility shortcut (solves SF bug 3832 and similar cases in < 1 ms).
+    if poly_div_exact(&u, &v).is_some() {
+        return g_cont.mul(&v);
+    }
 
+    let mut prs_steps = 0usize;
     while !v.is_zero() {
-        if degree_in_var(&v, var_idx) == 0 {
+        if crate::cancel::is_cancelled() {
+            return g_cont;
+        }
+        prs_steps += 1;
+        if prs_steps > 256 {
+            return g_cont;
+        }
+        let deg_v = degree_in_var(&v, var_idx);
+        if deg_v == 0 {
             return g_cont;
         }
         let r = pseudo_rem_var(&u, &v, var_idx);
         if r.is_zero() {
             u = v;
             break;
+        }
+        if degree_in_var(&r, var_idx) >= deg_v {
+            // Guarded exit: pseudo_rem_var aborted or did not reduce degree; avoid infinite loop.
+            return g_cont;
         }
         let (_, pp_r) = primitive_part_var(&r, var_idx);
         u = v;

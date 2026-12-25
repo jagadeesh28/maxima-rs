@@ -26,7 +26,7 @@ pub use cre::{
 };
 pub use expand::expand;
 pub use ezgcd::{GcdAlgorithm, maxima_poly_gcd, modular_univariate_gcd, poly_gcd_with_algorithm, rational_gcd};
-pub use factor::factor;
+pub use factor::{factor, gfactor, sqfr};
 pub use gcd::{poly_derivative, poly_derivative_var, poly_div_exact, poly_gcd};
 pub use heap::{heap_mul, pseudo_divmod};
 pub use monomial::{Monomial, PACKED_MAX_VARS, VarContext};

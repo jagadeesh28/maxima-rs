@@ -458,6 +458,18 @@ fn tan_to_sin_cos(expr: &Expr, depth: usize) -> Expr {
             let inner = tan_to_sin_cos(u, depth + 1);
             Expr::div(Expr::sinh(inner.clone()), Expr::cosh(inner))
         }
+        Expr::Call(name, args) if args.len() == 1 => {
+            let inner = tan_to_sin_cos(&args[0], depth + 1);
+            match name.as_str() {
+                "sec" => Expr::div(Expr::int(1), Expr::cos(inner)),
+                "csc" => Expr::div(Expr::int(1), Expr::sin(inner)),
+                "cot" => Expr::div(Expr::cos(inner.clone()), Expr::sin(inner)),
+                "sech" => Expr::div(Expr::int(1), Expr::cosh(inner)),
+                "csch" => Expr::div(Expr::int(1), Expr::sinh(inner)),
+                "coth" => Expr::div(Expr::cosh(inner.clone()), Expr::sinh(inner)),
+                _ => Expr::Call(name.clone(), vec![inner]),
+            }
+        }
         _ => map_children(expr, &|c| tan_to_sin_cos(c, depth + 1)),
     }
 }

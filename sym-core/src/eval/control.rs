@@ -667,15 +667,20 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
                 for a in raw_args {
                     args.push(eval_stmt(env, a)?);
                 }
-                // Check if `name` is bound to a lambda / callable variable in dynamic scope!
+                // Check if `name` is bound to a lambda / callable variable in dynamic scope.
+                // In Maxima (Lisp-2), option variables that share a name with a built-in function
+                // (e.g. `gcd : spmod; gcd(a, b)`) must NEVER shadow the built-in function in call position.
                 if let Some(bound) = env.get_var(name)
-                    && matches!(
-                        bound,
-                        Value::Lambda(_, _) | Value::SubscriptedFn(_, _) | Value::Symbol(_)
-                    )
                     && bound.as_symbol_name() != Some(name.as_str())
                 {
-                    return apply_value(env, &bound, &args);
+                    let should_invoke_bound = match &bound {
+                        Value::Lambda(_, _) | Value::SubscriptedFn(_, _) => true,
+                        Value::Symbol(_) => !builtins::is_option_named_builtin(name),
+                        _ => false,
+                    };
+                    if should_invoke_bound {
+                        return apply_value(env, &bound, &args);
+                    }
                 }
                 if let Some(rule) = env.pattern.rules.get(name).cloned()
                     && args.len() == 1
@@ -834,7 +839,7 @@ fn instantiate_array_fn_body(
     ))
 }
 
-fn expr_to_stmt(e: &Expr) -> Stmt {
+pub(crate) fn expr_to_stmt(e: &Expr) -> Stmt {
     match e {
         Expr::Var(s) => Stmt::Var(s.clone()),
         Expr::Const(_) | Expr::Pi | Expr::E | Expr::I => Stmt::Number(e.clone()),

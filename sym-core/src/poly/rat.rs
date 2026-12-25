@@ -70,6 +70,9 @@ impl Fraction {
                 den: Poly::constant(BigRational::one(), ctx),
             };
         }
+        if crate::cancel::is_cancelled() {
+            return self;
+        }
         let g = poly_gcd(&self.num, &self.den);
         let (num, den) = if g.degree() > 0 {
             (
@@ -117,6 +120,9 @@ fn variable_fraction(name: &str, ctx: &VarContext) -> Result<Fraction, PolyError
 
 /// Convert an expression into a polynomial fraction over a fixed context.
 pub fn to_fraction(expr: &Expr, ctx: &VarContext) -> Result<Fraction, PolyError> {
+    if crate::cancel::is_cancelled() {
+        return Err(PolyError::NotPolynomial("cancelled"));
+    }
     match expr {
         Expr::Const(r) => Ok(Fraction::from_poly(Poly::constant(r.clone(), ctx.clone()))),
         Expr::Var(name) => variable_fraction(name, ctx),

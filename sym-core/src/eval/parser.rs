@@ -275,7 +275,7 @@ impl<'a> Parser<'a> {
             self.skip_ws();
             if self.eat_keyword("in") {
                 in_coll = Some(Box::new(self.parse_or()?));
-            } else if self.eat(":") {
+            } else if self.eat(":") || self.eat_keyword("from") {
                 start = Some(Box::new(self.parse_or()?));
             }
         }
@@ -599,7 +599,12 @@ impl<'a> Parser<'a> {
         if self.peek_keyword("if") {
             return self.parse_if();
         }
-        if self.peek_keyword("for") || self.peek_keyword("while") || self.peek_keyword("unless") {
+        if self.peek_keyword("for")
+            || self.peek_keyword("thru")
+            || self.peek_keyword("while")
+            || self.peek_keyword("unless")
+            || self.peek_keyword("do")
+        {
             return self.parse_for();
         }
 

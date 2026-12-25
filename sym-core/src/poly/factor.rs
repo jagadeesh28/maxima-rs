@@ -11,12 +11,162 @@ use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 
-/// Factor an expression over Q when it is a univariate polynomial.
+/// Factor an expression over Q when it is a univariate polynomial, rational quotient, or integer.
 pub fn factor(expr: &Expr) -> Expr {
+    if let Expr::Div(n, d) = expr {
+        let fn_e = factor(n);
+        let fd_e = factor(d);
+        return crate::simp::simp(&Expr::div(fn_e, fd_e));
+    }
     match Poly::from_expr(expr) {
         Ok(p) => factor_poly(&p),
         Err(_) => expr.clone(),
     }
+}
+
+/// Square-free factorization (`sqfr`) of a univariate polynomial over Q.
+pub fn sqfr(expr: &Expr) -> Expr {
+    let Ok(p) = Poly::from_expr(expr) else {
+        return expr.clone();
+    };
+    if p.degree() == 0 || p.nvars() != 1 {
+        return expr.clone();
+    }
+    let lead = p
+        .leading_term()
+        .map(|t| t.coeff.clone())
+        .unwrap_or_else(BigRational::one);
+    let sqf = yun_square_free(&monic(&p));
+    let mut parts: Vec<Expr> = Vec::new();
+    if !Rat::is_one(&lead) {
+        parts.push(Expr::constant(lead));
+    }
+    for (fac, mult) in sqf {
+        let fe = fac.to_expr();
+        if mult == 1 {
+            parts.push(fe);
+        } else {
+            parts.push(Expr::pow(fe, Expr::int(i64::from(mult))));
+        }
+    }
+    multiply_exprs(parts)
+}
+
+/// Gaussian integer factorization (`gfactor`) over Q[i].
+///
+/// Splits irreducible even-degree sums of squares `u^2 + v^2 = (u - %i*v)(u + %i*v)`
+/// and quadratic factors with negative perfect-square discriminants.
+#[cfg(feature = "complex")]
+pub fn gfactor(expr: &Expr) -> Expr {
+    if let Expr::Div(n, d) = expr {
+        return crate::simp::simp(&Expr::div(gfactor(n), gfactor(d)));
+    }
+    let Ok(p) = Poly::from_expr(expr) else {
+        return expr.clone();
+    };
+    if p.nvars() == 2 && p.terms().len() == 2 {
+        // Handle symmetric binomials like x^4 + y^4, x^2 + y^2
+        let t0 = &p.terms()[0];
+        let t1 = &p.terms()[1];
+        if t0.coeff == t1.coeff
+            && t0.mono.exponent(0) % 2 == 0
+            && t0.mono.exponent(1) == 0
+            && t1.mono.exponent(0) == 0
+            && t1.mono.exponent(1) % 2 == 0
+        {
+            let e0 = t0.mono.exponent(0) / 2;
+            let e1 = t1.mono.exponent(1) / 2;
+            let u = Poly::monomial(
+                BigRational::one(),
+                Monomial::from_exps(vec![e0, 0]),
+                p.ctx.clone(),
+            )
+            .to_expr();
+            let v = Poly::monomial(
+                BigRational::one(),
+                Monomial::from_exps(vec![0, e1]),
+                p.ctx.clone(),
+            )
+            .to_expr();
+            let f1 = Expr::sub(u.clone(), Expr::mul(Expr::I, v.clone()));
+            let f2 = Expr::add(u, Expr::mul(Expr::I, v));
+            let mut parts = Vec::new();
+            if !Rat::is_one(&t0.coeff) {
+                parts.push(Expr::constant(t0.coeff.clone()));
+            }
+            parts.push(gfactor(&f1));
+            parts.push(gfactor(&f2));
+            return multiply_exprs(parts);
+        }
+    }
+    if p.degree() == 0 || p.nvars() != 1 {
+        return factor(expr);
+    }
+    let (lead, factors) = factor_poly_list(&p);
+    let mut parts: Vec<Expr> = Vec::new();
+    if !Rat::is_one(&lead) {
+        parts.push(Expr::constant(lead));
+    }
+    for (fac, mult) in factors {
+        let split_exprs = split_gaussian_factor(&fac);
+        for se in split_exprs {
+            if mult == 1 {
+                parts.push(se);
+            } else {
+                parts.push(Expr::pow(se, Expr::int(i64::from(mult))));
+            }
+        }
+    }
+    multiply_exprs(parts)
+}
+
+#[cfg(feature = "complex")]
+fn split_gaussian_factor(p: &Poly) -> Vec<Expr> {
+    if p.degree() == 2 && p.nvars() == 1 {
+        let var = p.vars()[0].clone();
+        let mut a = BigRational::zero();
+        let mut b = BigRational::zero();
+        let mut c = BigRational::zero();
+        for t in p.terms() {
+            match t.mono.exponent(0) {
+                2 => a = t.coeff.clone(),
+                1 => b = t.coeff.clone(),
+                0 => c = t.coeff.clone(),
+                _ => {}
+            }
+        }
+        let disc = &b * &b - BigRational::from_integer(BigInt::from(4)) * &a * &c;
+        if disc.is_negative() {
+            let neg_disc = -&disc;
+            if neg_disc.denom().is_one()
+                && neg_disc.numer().is_positive()
+                && let Some(n) = neg_disc.numer().to_u128()
+            {
+                let k = (n as f64).sqrt().round() as u128;
+                if k * k == n {
+                    let two_a = BigRational::from_integer(BigInt::from(2)) * &a;
+                    let re = -&b / &two_a;
+                    let im = BigRational::from_integer(BigInt::from(k)) / &two_a;
+                    let x = Expr::var(&var);
+                    let f1 = crate::simp::simp(&Expr::sub(
+                        Expr::sub(x.clone(), Expr::constant(re.clone())),
+                        Expr::mul(Expr::I, Expr::constant(im.clone())),
+                    ));
+                    let f2 = crate::simp::simp(&Expr::add(
+                        Expr::sub(x, Expr::constant(re)),
+                        Expr::mul(Expr::I, Expr::constant(im)),
+                    ));
+                    return vec![f1, f2];
+                }
+            }
+        }
+    }
+    vec![p.to_expr()]
+}
+
+#[cfg(not(feature = "complex"))]
+pub fn gfactor(expr: &Expr) -> Expr {
+    factor(expr)
 }
 
 fn factor_poly(p: &Poly) -> Expr {
@@ -57,6 +207,10 @@ pub(crate) fn factor_poly_list(p: &Poly) -> (BigRational, Vec<(Poly, u32)>) {
     let mut out: Vec<(Poly, u32)> = Vec::new();
 
     for (sf, mult) in sqf {
+        if crate::cancel::is_cancelled() {
+            out.push((sf, mult));
+            continue;
+        }
         if sf.degree() == 0 {
             continue;
         }
@@ -112,6 +266,9 @@ pub(crate) fn yun_square_free(p: &Poly) -> Vec<(Poly, u32)> {
     let mut result = Vec::new();
     let mut i = 1u32;
     while !z.is_zero() {
+        if crate::cancel::is_cancelled() {
+            break;
+        }
         g = poly_gcd(&w, &z);
         if g.degree() > 0 {
             result.push((monic(&g), i));
@@ -664,6 +821,9 @@ fn hensel_lift_pair(
 }
 
 fn factor_square_free_cz(p: &Poly) -> Vec<Poly> {
+    if crate::cancel::is_cancelled() {
+        return vec![p.clone()];
+    }
     let f_asc = to_primitive_bigint_asc(p);
     let deg = f_asc.len().saturating_sub(1);
     if deg < 2 {
@@ -718,10 +878,16 @@ fn factor_square_free_cz(p: &Poly) -> Vec<Poly> {
     // Normalize monic f_monic_asc mod pr^k
     let mut k_size = 1usize;
     while 2 * k_size <= remaining_fp.len() {
+        if crate::cancel::is_cancelled() {
+            break;
+        }
         let mut found_split = false;
         let n = remaining_fp.len();
         let mut idxs: Vec<usize> = (0..k_size).collect();
         'subsets: loop {
+            if crate::cancel::is_cancelled() {
+                break 'subsets;
+            }
             let mut g_fp = vec![1u64];
             for &idx in &idxs {
                 g_fp = fp_mul(&g_fp, &remaining_fp[idx], pr);

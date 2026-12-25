@@ -625,6 +625,37 @@ pub fn simp_sinh(arg: &Expr, ctx: &SimpContext) -> Expr {
     {
         return simp_with_ctx(&Expr::neg(Expr::sinh(pos)), ctx);
     }
+    if ctx.triginverses != TrigInversesMode::False
+        && let Expr::Call(name, args) = arg
+        && args.len() == 1
+    {
+        let u = &args[0];
+        match name.as_str() {
+            "asinh" => return u.clone(),
+            "acosh" => {
+                return simp_with_ctx(
+                    &Expr::mul(
+                        Expr::sqrt(Expr::sub(u.clone(), Expr::int(1))),
+                        Expr::sqrt(Expr::add(u.clone(), Expr::int(1))),
+                    ),
+                    ctx,
+                );
+            }
+            "atanh" => {
+                return simp_with_ctx(
+                    &Expr::div(
+                        u.clone(),
+                        Expr::mul(
+                            Expr::sqrt(Expr::sub(Expr::int(1), u.clone())),
+                            Expr::sqrt(Expr::add(u.clone(), Expr::int(1))),
+                        ),
+                    ),
+                    ctx,
+                );
+            }
+            _ => {}
+        }
+    }
     Expr::sinh(arg.clone())
 }
 
@@ -652,6 +683,34 @@ pub fn simp_cosh(arg: &Expr, ctx: &SimpContext) -> Expr {
     {
         return simp_cosh(&pos, ctx);
     }
+    if ctx.triginverses != TrigInversesMode::False
+        && let Expr::Call(name, args) = arg
+        && args.len() == 1
+    {
+        let u = &args[0];
+        match name.as_str() {
+            "acosh" => return u.clone(),
+            "asinh" => {
+                return simp_with_ctx(
+                    &Expr::sqrt(Expr::add(Expr::pow(u.clone(), Expr::int(2)), Expr::int(1))),
+                    ctx,
+                );
+            }
+            "atanh" => {
+                return simp_with_ctx(
+                    &Expr::div(
+                        Expr::int(1),
+                        Expr::mul(
+                            Expr::sqrt(Expr::sub(Expr::int(1), u.clone())),
+                            Expr::sqrt(Expr::add(u.clone(), Expr::int(1))),
+                        ),
+                    ),
+                    ctx,
+                );
+            }
+            _ => {}
+        }
+    }
     Expr::cosh(arg.clone())
 }
 
@@ -678,6 +737,37 @@ pub fn simp_tanh(arg: &Expr, ctx: &SimpContext) -> Expr {
         && let Some(pos) = is_leading_negative(arg)
     {
         return simp_with_ctx(&Expr::neg(Expr::tanh(pos)), ctx);
+    }
+    if ctx.triginverses != TrigInversesMode::False
+        && let Expr::Call(name, args) = arg
+        && args.len() == 1
+    {
+        let u = &args[0];
+        match name.as_str() {
+            "atanh" => return u.clone(),
+            "asinh" => {
+                return simp_with_ctx(
+                    &Expr::div(
+                        u.clone(),
+                        Expr::sqrt(Expr::add(Expr::pow(u.clone(), Expr::int(2)), Expr::int(1))),
+                    ),
+                    ctx,
+                );
+            }
+            "acosh" => {
+                return simp_with_ctx(
+                    &Expr::div(
+                        Expr::mul(
+                            Expr::sqrt(Expr::sub(u.clone(), Expr::int(1))),
+                            Expr::sqrt(Expr::add(u.clone(), Expr::int(1))),
+                        ),
+                        u.clone(),
+                    ),
+                    ctx,
+                );
+            }
+            _ => {}
+        }
     }
     Expr::tanh(arg.clone())
 }
