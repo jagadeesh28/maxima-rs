@@ -20,6 +20,12 @@ pub fn parse_stmt(input: &str) -> Result<Stmt, ParseError> {
 
 /// Parse a top-level Maxima statement with an explicit input radix (`ibase`).
 pub fn parse_stmt_with_ibase(input: &str, ibase: u32) -> Result<Stmt, ParseError> {
+    if crate::cancel::is_cancelled() {
+        return Err(ParseError::Syntax {
+            message: "evaluation cancelled".into(),
+            remaining: String::new(),
+        });
+    }
     let trimmed = input.trim().trim_end_matches([';', '$']).trim();
     if trimmed.is_empty() {
         return Err(ParseError::EmptyInput);
@@ -319,7 +325,9 @@ impl<'a> Parser<'a> {
             items.push(self.parse_and()?);
         }
         if items.len() == 1 {
-            Ok(items.pop().unwrap())
+            items
+                .pop()
+                .ok_or_else(|| self.syntax_err("Expected operand"))
         } else {
             Ok(Stmt::BoolOp(BoolOp::Or, items))
         }
@@ -331,7 +339,9 @@ impl<'a> Parser<'a> {
             items.push(self.parse_not()?);
         }
         if items.len() == 1 {
-            Ok(items.pop().unwrap())
+            items
+                .pop()
+                .ok_or_else(|| self.syntax_err("Expected operand"))
         } else {
             Ok(Stmt::BoolOp(BoolOp::And, items))
         }
@@ -578,7 +588,9 @@ impl<'a> Parser<'a> {
                 return Err(self.syntax_err("Expected ',' or ')'"));
             }
             if items.len() == 1 {
-                return Ok(items.pop().unwrap());
+                return items
+                    .pop()
+                    .ok_or_else(|| self.syntax_err("Expected expression"));
             }
             return Ok(Stmt::Compound(items));
         }
@@ -715,7 +727,10 @@ impl<'a> Parser<'a> {
         }
         let body_items = self.parse_delimited_list(")")?;
         let body = if body_items.len() == 1 {
-            body_items.into_iter().next().unwrap()
+            body_items
+                .into_iter()
+                .next()
+                .ok_or_else(|| self.syntax_err("Expected lambda body"))?
         } else {
             Stmt::Compound(body_items)
         };
@@ -727,10 +742,17 @@ impl<'a> Parser<'a> {
         let mut out = String::new();
         let bytes = self.src.as_bytes();
         while self.pos < bytes.len() {
-            let ch = self.rest().chars().next().unwrap();
+            if crate::cancel::is_cancelled() {
+                return Err(self.syntax_err("evaluation cancelled"));
+            }
+            let Some(ch) = self.rest().chars().next() else {
+                break;
+            };
             self.pos += ch.len_utf8();
             if ch == '\\' && self.pos < bytes.len() {
-                let next = self.rest().chars().next().unwrap();
+                let Some(next) = self.rest().chars().next() else {
+                    break;
+                };
                 self.pos += next.len_utf8();
                 match next {
                     'n' => out.push('\n'),

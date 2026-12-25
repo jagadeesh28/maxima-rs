@@ -282,9 +282,7 @@ fn contains_imag_unit(e: &Expr) -> bool {
 /// return `Some(k)`.
 #[cfg(feature = "assume")]
 fn as_int_pi_multiple(e: &Expr, ctx: &SimpContext) -> Option<Expr> {
-    let Some(a) = ctx.assumptions else {
-        return None;
-    };
+    let a = ctx.assumptions?;
     let factors = flatten_mul(e);
     let mut found_pi = false;
     let mut rest = Vec::new();

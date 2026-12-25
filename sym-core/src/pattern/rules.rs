@@ -46,21 +46,39 @@ const MAX_RULE_ITERATIONS: usize = 128;
 /// Supports literal matching, predicate-guarded pattern variables, repeated-variable
 /// consistency checks (`alike1`), and associative/commutative matching on `+` and `*`.
 pub fn match_expr(pattern: &Expr, target: &Expr, env: &MatchEnv) -> Option<Bindings> {
+    match_expr_with_eval(pattern, target, env, &mut |_, _| false)
+}
+
+/// Match `pattern` against `target`, calling `eval_custom(pred_name, expr)` for
+/// [`crate::pattern::MatchPred::Custom`] predicates.
+pub fn match_expr_with_eval<F>(
+    pattern: &Expr,
+    target: &Expr,
+    env: &MatchEnv,
+    eval_custom: &mut F,
+) -> Option<Bindings>
+where
+    F: FnMut(&str, &Expr) -> bool,
+{
     let mut bindings = Bindings::new();
-    if match_inner(pattern, target, env, &mut bindings, 0) {
+    if match_inner(pattern, target, env, &mut bindings, 0, eval_custom) {
         Some(bindings)
     } else {
         None
     }
 }
 
-fn match_inner(
+fn match_inner<F>(
     pat: &Expr,
     tgt: &Expr,
     env: &MatchEnv,
     bindings: &mut Bindings,
     depth: usize,
-) -> bool {
+    eval_custom: &mut F,
+) -> bool
+where
+    F: FnMut(&str, &Expr) -> bool,
+{
     if depth > 64 || crate::cancel::is_cancelled() {
         return false;
     }
@@ -72,7 +90,7 @@ fn match_inner(
         if let Some(existing) = bindings.get(name) {
             return alike1(existing, tgt);
         }
-        let ok = pred.matches_expr(tgt).unwrap_or(false);
+        let ok = pred.matches_with_eval(tgt, eval_custom);
         if ok {
             bindings.insert(name.clone(), tgt.clone());
             return true;
@@ -89,7 +107,15 @@ fn match_inner(
     if matches!(pat, Expr::Add(_, _)) && matches!(tgt, Expr::Add(_, _)) {
         let p_terms = flatten_add(pat);
         let t_terms = flatten_add(tgt);
-        if match_ac_list(&p_terms, &t_terms, env, bindings, depth + 1, true) {
+        if match_ac_list(
+            &p_terms,
+            &t_terms,
+            env,
+            bindings,
+            depth + 1,
+            true,
+            eval_custom,
+        ) {
             return true;
         }
     }
@@ -98,7 +124,15 @@ fn match_inner(
     if matches!(pat, Expr::Mul(_, _)) && matches!(tgt, Expr::Mul(_, _)) {
         let p_factors = flatten_mul(pat);
         let t_factors = flatten_mul(tgt);
-        if match_ac_list(&p_factors, &t_factors, env, bindings, depth + 1, false) {
+        if match_ac_list(
+            &p_factors,
+            &t_factors,
+            env,
+            bindings,
+            depth + 1,
+            false,
+            eval_custom,
+        ) {
             return true;
         }
     }
@@ -112,8 +146,8 @@ fn match_inner(
         | (Expr::Derivative(pa, pb), Expr::Derivative(ta, tb))
         | (Expr::Integral(pa, pb), Expr::Integral(ta, tb)) => {
             let snap = bindings.clone();
-            if match_inner(pa, ta, env, bindings, depth + 1)
-                && match_inner(pb, tb, env, bindings, depth + 1)
+            if match_inner(pa, ta, env, bindings, depth + 1, eval_custom)
+                && match_inner(pb, tb, env, bindings, depth + 1, eval_custom)
             {
                 true
             } else {
@@ -136,13 +170,13 @@ fn match_inner(
         | (Expr::Atan(pa), Expr::Atan(ta))
         | (Expr::Abs(pa), Expr::Abs(ta))
         | (Expr::Factorial(pa), Expr::Factorial(ta)) => {
-            match_inner(pa, ta, env, bindings, depth + 1)
+            match_inner(pa, ta, env, bindings, depth + 1, eval_custom)
         }
         #[cfg(feature = "specfn")]
         (Expr::SpecialFn(kp, ap), Expr::SpecialFn(kt, at)) if kp == kt && ap.len() == at.len() => {
             let snap = bindings.clone();
             for (pa, ta) in ap.iter().zip(at.iter()) {
-                if !match_inner(pa, ta, env, bindings, depth + 1) {
+                if !match_inner(pa, ta, env, bindings, depth + 1, eval_custom) {
                     *bindings = snap;
                     return false;
                 }
@@ -160,7 +194,7 @@ fn match_inner(
                         return false;
                     }
                 } else if let Some(pred) = env.get(np)
-                    && pred.matches_expr(&head_expr) == Some(true)
+                    && pred.matches_with_eval(&head_expr, eval_custom)
                 {
                     bindings.insert(np.clone(), head_expr);
                 } else {
@@ -168,7 +202,7 @@ fn match_inner(
                 }
             }
             for (pa, ta) in ap.iter().zip(at.iter()) {
-                if !match_inner(pa, ta, env, bindings, depth + 1) {
+                if !match_inner(pa, ta, env, bindings, depth + 1, eval_custom) {
                     *bindings = snap;
                     return false;
                 }
@@ -180,14 +214,18 @@ fn match_inner(
 }
 
 /// Backtracking associative/commutative matcher for flattened `+` or `*` slices.
-fn match_ac_list(
+fn match_ac_list<F>(
     pat_items: &[Expr],
     tgt_items: &[Expr],
     env: &MatchEnv,
     bindings: &mut Bindings,
     depth: usize,
     is_add: bool,
-) -> bool {
+    eval_custom: &mut F,
+) -> bool
+where
+    F: FnMut(&str, &Expr) -> bool,
+{
     if pat_items.is_empty() {
         return tgt_items.is_empty();
     }
@@ -210,7 +248,7 @@ fn match_ac_list(
         if let Some(existing) = bindings.get(name) {
             return alike1(existing, &combined);
         }
-        if pred.matches_expr(&combined).unwrap_or(false) {
+        if pred.matches_with_eval(&combined, eval_custom) {
             bindings.insert(name.clone(), combined);
             return true;
         }
@@ -220,11 +258,19 @@ fn match_ac_list(
     // Try matching `first_pat` against each remaining target item.
     for (i, cand) in tgt_items.iter().enumerate() {
         let snap = bindings.clone();
-        if match_inner(first_pat, cand, env, bindings, depth + 1) {
+        if match_inner(first_pat, cand, env, bindings, depth + 1, eval_custom) {
             let mut rem = Vec::with_capacity(tgt_items.len() - 1);
             rem.extend_from_slice(&tgt_items[..i]);
             rem.extend_from_slice(&tgt_items[i + 1..]);
-            if match_ac_list(rest_pat, &rem, env, bindings, depth + 1, is_add) {
+            if match_ac_list(
+                rest_pat,
+                &rem,
+                env,
+                bindings,
+                depth + 1,
+                is_add,
+                eval_custom,
+            ) {
                 return true;
             }
         }
@@ -312,8 +358,21 @@ pub fn subst_bindings(expr: &Expr, bindings: &Bindings) -> Expr {
 
 /// Attempt to apply a single rule once at the top level.
 pub fn apply_rule_once(rule: &RuleDef, expr: &Expr) -> Option<Expr> {
+    apply_rule_once_with_eval(rule, expr, &mut |_, _| false)
+}
+
+/// Attempt to apply a single rule once at the top level, using `eval_custom`
+/// for custom `matchdeclare` predicates.
+pub fn apply_rule_once_with_eval<F>(
+    rule: &RuleDef,
+    expr: &Expr,
+    eval_custom: &mut F,
+) -> Option<Expr>
+where
+    F: FnMut(&str, &Expr) -> bool,
+{
     let rhs = rule.replacement.as_ref()?;
-    let bindings = match_expr(&rule.pattern, expr, &rule.env_snapshot)?;
+    let bindings = match_expr_with_eval(&rule.pattern, expr, &rule.env_snapshot, eval_custom)?;
     Some(simp(&subst_bindings(rhs, &bindings)))
 }
 

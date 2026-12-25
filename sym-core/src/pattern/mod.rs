@@ -10,5 +10,6 @@ pub mod rules;
 
 pub use matchdeclare::{MatchEnv, MatchPred};
 pub use rules::{
-    Bindings, PatternEngine, RuleDef, RuleKind, apply_rule_once, match_expr, subst_bindings,
+    Bindings, PatternEngine, RuleDef, RuleKind, apply_rule_once, apply_rule_once_with_eval,
+    match_expr, match_expr_with_eval, subst_bindings,
 };

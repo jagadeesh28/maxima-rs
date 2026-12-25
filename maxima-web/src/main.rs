@@ -30,5 +30,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
+    if let Err(err) = tokio::signal::ctrl_c().await {
+        eprintln!("warning: failed to listen for ctrl_c shutdown signal: {err}");
+    }
 }

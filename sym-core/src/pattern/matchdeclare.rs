@@ -109,6 +109,18 @@ impl MatchPred {
             MatchPred::Custom(_) => return None,
         })
     }
+
+    /// Test a core [`Expr`] against this predicate, invoking `eval_custom(pred_name, expr)`
+    /// for [`MatchPred::Custom`] predicates.
+    pub fn matches_with_eval<F>(&self, e: &Expr, eval_custom: &mut F) -> bool
+    where
+        F: FnMut(&str, &Expr) -> bool,
+    {
+        match self {
+            MatchPred::Custom(name) => eval_custom(name, e),
+            other => other.matches_expr(e).unwrap_or(false),
+        }
+    }
 }
 
 fn is_constant_expr(e: &Expr) -> bool {

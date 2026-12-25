@@ -7,8 +7,6 @@
 
 use std::collections::BTreeSet;
 
-use num_traits::ToPrimitive;
-
 use crate::assume::{Comparison, Fact, PredicateResult, PropertyKind, Sign};
 use crate::eval::control::{
     EvalError, EvalResult, apply_value, eval_predicate, eval_quoted, eval_stmt,
@@ -17,7 +15,6 @@ use crate::eval::env::{Env, Stmt};
 use crate::eval::nset;
 use crate::eval::value::{BoolOp, RelOp, Value, ordergreatp, orderlessp};
 use crate::expr::Expr;
-use crate::rational::Rat;
 
 fn stmt_to_pattern_expr(env: &mut Env, stmt: &Stmt) -> Result<Expr, EvalError> {
     let val = eval_stmt(env, stmt)?;
@@ -947,10 +944,12 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             _ => Err(EvalError::Runtime("ordergreatp expects 2 args".into())),
         },
         "freeof" => {
+            let Some(target) = args.last() else {
+                return Err(EvalError::Runtime("freeof expects >= 2 args".into()));
+            };
             if args.len() < 2 {
                 return Err(EvalError::Runtime("freeof expects >= 2 args".into()));
             }
-            let target = args.last().unwrap();
             let needles = &args[..args.len() - 1];
             let target_s = target.to_maxima_string();
             let is_free = needles.iter().all(|n| {
@@ -1013,7 +1012,9 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                             })
                             .collect(),
                         _ => {
-                            return Err(EvalError::Runtime("subst 2-arg expects eq or list".into()));
+                            return Err(EvalError::Runtime(
+                                "subst 2-arg expects eq or list".into(),
+                            ));
                         }
                     };
                     let mut cur = target.clone();
@@ -1221,6 +1222,51 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 _ => Err(EvalError::Runtime("polarform expects 1 arg".into())),
             }
         }
+        #[cfg(feature = "bfloat")]
+        "bfloat" => {
+            fn apply_bfloat(env: &Env, prec: Option<usize>, v: &Value) -> Value {
+                if env.listarith
+                    && let Value::List(items) = v
+                {
+                    return Value::List(
+                        items.iter().map(|it| apply_bfloat(env, prec, it)).collect(),
+                    );
+                }
+                if let Some(e) = v.as_expr() {
+                    let resolved = env.resolve_expr(&e);
+                    Value::Expr(crate::bfloat::bfloat(&resolved, prec))
+                } else {
+                    Value::Call("bfloat".into(), vec![v.clone()])
+                }
+            }
+            let prec = env
+                .get_var("fpprec")
+                .and_then(|v| v.as_i64())
+                .filter(|&n| n > 0)
+                .map(|n| n as usize);
+            match args.as_slice() {
+                [v] => Ok(apply_bfloat(env, prec, v)),
+                _ => Err(EvalError::Runtime("bfloat expects 1 arg".into())),
+            }
+        }
+        "ode2" => match args.as_slice() {
+            [ode_v, y_v, x_v] => {
+                let (Some(ode_expr), Some(y_var), Some(x_var)) =
+                    (ode_v.as_expr(), y_v.as_symbol_name(), x_v.as_symbol_name())
+                else {
+                    return Ok(Value::Call("ode2".into(), args));
+                };
+                let resolved = env.resolve_expr(&ode_expr);
+                match crate::solve::ode2(&resolved, y_var, x_var) {
+                    Some(sol) => Ok(Value::Eq(
+                        Box::new(Value::Symbol(y_var.to_string())),
+                        Box::new(Value::Expr(sol.solution)),
+                    )),
+                    None => Ok(Value::Bool(false)),
+                }
+            }
+            _ => Err(EvalError::Runtime("ode2 expects 3 args".into())),
+        },
         "trigrat" => match args.as_slice() {
             [v] => {
                 if let Some(e) = v.as_expr() {
@@ -2266,21 +2312,29 @@ fn rebuild_value(op: &str, items: Vec<Value>) -> Value {
         "+" if items.len() >= 2 => {
             if items.iter().all(|x| x.as_expr().is_some()) {
                 let mut iter = items.into_iter().filter_map(|x| x.as_expr());
-                let first = iter.next().unwrap();
-                return Value::Expr(iter.fold(first, Expr::add));
+                if let Some(first) = iter.next() {
+                    return Value::Expr(iter.fold(first, Expr::add));
+                }
+                return Value::Expr(Expr::int(0));
             }
             let mut iter = items.into_iter();
-            let first = iter.next().unwrap();
+            let Some(first) = iter.next() else {
+                return Value::Expr(Expr::int(0));
+            };
             iter.fold(first, |acc, x| Value::Call("+".to_string(), vec![acc, x]))
         }
         "*" if items.len() >= 2 => {
             if items.iter().all(|x| x.as_expr().is_some()) {
                 let mut iter = items.into_iter().filter_map(|x| x.as_expr());
-                let first = iter.next().unwrap();
-                return Value::Expr(iter.fold(first, Expr::mul));
+                if let Some(first) = iter.next() {
+                    return Value::Expr(iter.fold(first, Expr::mul));
+                }
+                return Value::Expr(Expr::int(1));
             }
             let mut iter = items.into_iter();
-            let first = iter.next().unwrap();
+            let Some(first) = iter.next() else {
+                return Value::Expr(Expr::int(1));
+            };
             iter.fold(first, |acc, x| Value::Call("*".to_string(), vec![acc, x]))
         }
         "-" if items.len() == 1 => {
@@ -2363,13 +2417,4 @@ fn format_in_base(n: i64, base: u32) -> String {
         buf.push('-');
     }
     buf.into_iter().rev().collect()
-}
-
-/// Convert `Expr` rational number if exact integer, unused warning guard helper.
-#[allow(dead_code)]
-fn expr_to_i64(e: &Expr) -> Option<i64> {
-    match e {
-        Expr::Const(r) if Rat::is_integer(r) => r.numer().to_i64(),
-        _ => None,
-    }
 }

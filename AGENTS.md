@@ -2,13 +2,13 @@
 
 `maxima-rs` is a pure-Rust symbolic mathematics, Computer Algebra System (CAS), and compile-time code optimization workspace targeting **1:1 Core Parity with Maxima 5.50.0** (`References/maxima-5.50.0/src/`), paired with an offline-first Axum WebUI (`maxima-web`).
 
-Read this file first before modifying any code. Completed P0–F02 module tables and baseline gate records have been archived in [docs/completed/code\_completed.md](https://www.google.com/search?q=docs%2Fcompleted%2Fcode_completed.md) to keep this guide lean.
+Read this file first before modifying any code. Completed P0–F02 module tables and baseline gate records have been archived in [docs/code_completed/code_completed.md](docs/code_completed/code_completed.md) to keep this guide lean.
 
 ## 1. Prime Directive & Mandatory Reading Order
 
-1. **Active Workstream (G-F03 Remediation):** Follow [docs/instructions/f03\_remediation\_instructions.md](https://www.google.com/search?q=docs%2Finstructions%2Ff03_remediation_instructions.md) strictly in batch order (`Batch 0` -> `Batch 10`) until **all 9 suites** in `phase_f03_parity_gates` pass.
-2. **Master Plan & Phase Cards:** Consult [docs/instructions/complete\_1to1\_parity\_plan.md](https://www.google.com/search?q=docs%2Finstructions%2Fcomplete_1to1_parity_plan.md) and the active phase card (`docs/instructions/further_plan-03.md` through `further_plan-10.md`). Execute phases strictly in order.
-3. **Completed Reference:** See [docs/completed/code\_completed.md](https://www.google.com/search?q=docs%2Fcompleted%2Fcode_completed.md) for the P0–F02 completed module map and historical phase gates.
+1. **Active Workstream (G-F03 Remediation):** Follow [docs/instructions/f03_remediation_instructions.md](docs/instructions/f03_remediation_instructions.md) strictly in batch order (`Batch 0` -> `Batch 10`) until **all 9 suites** in `phase_f03_parity_gates` pass.
+2. **Master Plan & Phase Cards:** Consult [docs/instructions/complete_1to1_parity_plan.md](docs/instructions/complete_1to1_parity_plan.md) and the active phase card (`docs/instructions/old/further_plan-03.md` through `further_plan-10.md`). Execute phases strictly in order.
+3. **Completed Reference:** See [docs/code_completed/code_completed.md](docs/code_completed/code_completed.md) for the P0–F02 completed module map and historical phase gates.
 4. **Live Parity & ADRs:** Check `docs/audits/PARITY_SCOREBOARD.md` and governing ADRs (`docs/adr/0001-*.md` through `docs/adr/0016-*.md`).
 5. **Upstream Maxima Truth:** Cross-reference `References/maxima-5.50.0/src/`, `References/maxima-5.50.0/share/`, `References/maxima-5.50.0/tests/rtest*.mac`, and `GLOSSARY.md` before writing symbolic algorithms or rewrite rules.
 
@@ -22,7 +22,7 @@ Read this file first before modifying any code. Completed P0–F02 module tables
   - `maxima-web/` — Offline-first Axum 0.8 web server & notebook UI (`rust-embed` assets in `maxima-web/static/`). Configured strictly via CLI flags (`clap`) + optional TOML (`maxima-web/src/config.rs`); **zero environment variables**.
   - `tests/` (package `maxima-tests`) — Integration tests, proptests, and the upstream `.mac` golden parity harness (`tests/integration/golden_parity.rs`).
 
-### Active F03 Focus Modules (For P0–F02 Completed Modules, See `docs/completed/code_completed.md`)
+### Active F03 Focus Modules (For P0–F02 Completed Modules, See `docs/code_completed/code_completed.md`)
 
 | Path | Responsibility | Key Focus for G-F03 |
 | :--- | :--- | :--- |
@@ -78,18 +78,18 @@ Violating any of these rules is an automatic review rejection:
 
 ## 5. Active Roadmap (F03 -> F10)
 
-**Do not advance to Phase `F{N+1}` until Phase `F{N}`'s Passing Gate (`G-F{N}`) is green and `docs/audits/PARITY_SCOREBOARD.md` is regenerated.** (Completed phases P0–F02 are archived in `docs/completed/code_completed.md`.)
+**Do not advance to Phase `F{N+1}` until Phase `F{N}`'s Passing Gate (`G-F{N}`) is green and `docs/audits/PARITY_SCOREBOARD.md` is regenerated.** (Completed phases P0–F02 are archived in `docs/code_completed/code_completed.md`.)
 
 | Phase | Plan File | Core Scope | Primary Maxima 5.50.0 Sources | Gate |
 | :--- | :--- | :--- | :--- | :--- |
-| **F03** | [docs/instructions/f03\_remediation\_instructions.md](https://www.google.com/search?q=docs%2Finstructions%2Ff03_remediation_instructions.md) (`further_plan-03.md`) | Canonical N-Ary Simplifier, Ordering (`great`), Branch Cuts, `round`, `diff_invtrig` & Pattern Rules (9 suites) | `simp.lisp`, `trigi.lisp`, `trigo.lisp`, `sqrtdenest.lisp`, `nummod.lisp`, `matcom.lisp`, `matrun.lisp` | `G-F03` |
-| **F04** | [docs/instructions/further\_plan-04.md](https://www.google.com/search?q=docs%2Finstructions%2Ffurther_plan-04.md) | Deductive Assumptions Contexts, Complex Split & Number Theory | `compar.lisp`, `db.lisp`, `rpart.lisp`, `conjugate.lisp`, `numth.lisp`, `ifactor.lisp` | `G-F04` |
-| **F05** | [docs/instructions/further\_plan-05.md](https://www.google.com/search?q=docs%2Finstructions%2Ffurther_plan-05.md) | Canonical Rational Expressions (CRE), Algebraic Number Fields & Multivariate Factoring | `rat3a`–`rat3e.lisp`, `ezgcd.lisp`, `factor.lisp`, `algfac.lisp`, `nalgfa.lisp`, `result.lisp` | `G-F05` |
-| **F06** | [docs/instructions/further\_plan-06.md](https://www.google.com/search?q=docs%2Finstructions%2Ffurther_plan-06.md) | Full Transcendental Risch, Irrational Integrals & Contour Definite Integration | `risch.lisp`, `sin.lisp`, `sinint.lisp`, `irinte.lisp`, `defint.lisp`, `residu.lisp` | `G-F06` |
-| **F07** | [docs/instructions/further\_plan-07.md](https://www.google.com/search?q=docs%2Finstructions%2Ffurther_plan-07.md) | Full Gruntz/Tlimit Limits, Multivariate Puiseux Series, Padé & Symbolic Sums | `limit.lisp`, `tlimit.lisp`, `hayat.lisp`, `pade.lisp`, `series.lisp`, `asum.lisp`, `combin.lisp` | `G-F07` |
-| **F08** | [docs/instructions/further\_plan-08.md](https://www.google.com/search?q=docs%2Finstructions%2Ffurther_plan-08.md) | Special Functions, Elliptic, ExpIntegral, Hypergeometric (`hgfred`/`specint`) & Laplace/ILT | `gamma.lisp`, `bessel.lisp`, `ellipt.lisp`, `expintegral.lisp`, `hyp.lisp`, `hypgeo.lisp`, `laplac.lisp` | `G-F08` |
-| **F09** | [docs/instructions/further\_plan-09.md](https://www.google.com/search?q=docs%2Finstructions%2Ffurther_plan-09.md) | Groebner/Subresultant `algsys`, Numerical Roots, Full ODE/Desolve & Matrix/Dot Algebra | `algsys.lisp`, `solve.lisp`, `cpoly.lisp`, `ode2.mac`, `desoln.lisp`, `matrix.lisp`, `mdot.lisp` | `G-F09` |
-| **F10** | [docs/instructions/further\_plan-10.md](https://www.google.com/search?q=docs%2Finstructions%2Ffurther_plan-10.md) | Display/Export (`tex`/`displa`/`grind`/`fortran`), High-Value `share/` & 100-Suite CI Parity | `mactex.lisp`, `displa.lisp`, `grind.lisp`, `fortra.lisp`, `testsuite.lisp`, `share/` | `G-F10` |
+| **F03** | [docs/instructions/f03_remediation_instructions.md](docs/instructions/f03_remediation_instructions.md) (`further_plan-03.md`) | Canonical N-Ary Simplifier, Ordering (`great`), Branch Cuts, `round`, `diff_invtrig` & Pattern Rules (9 suites) | `simp.lisp`, `trigi.lisp`, `trigo.lisp`, `sqrtdenest.lisp`, `nummod.lisp`, `matcom.lisp`, `matrun.lisp` | `G-F03` |
+| **F04** | [docs/instructions/old/further_plan-04.md](docs/instructions/old/further_plan-04.md) | Deductive Assumptions Contexts, Complex Split & Number Theory | `compar.lisp`, `db.lisp`, `rpart.lisp`, `conjugate.lisp`, `numth.lisp`, `ifactor.lisp` | `G-F04` |
+| **F05** | [docs/instructions/old/further_plan-05.md](docs/instructions/old/further_plan-05.md) | Canonical Rational Expressions (CRE), Algebraic Number Fields & Multivariate Factoring | `rat3a`–`rat3e.lisp`, `ezgcd.lisp`, `factor.lisp`, `algfac.lisp`, `nalgfa.lisp`, `result.lisp` | `G-F05` |
+| **F06** | [docs/instructions/old/further_plan-06.md](docs/instructions/old/further_plan-06.md) | Full Transcendental Risch, Irrational Integrals & Contour Definite Integration | `risch.lisp`, `sin.lisp`, `sinint.lisp`, `irinte.lisp`, `defint.lisp`, `residu.lisp` | `G-F06` |
+| **F07** | [docs/instructions/old/further_plan-07.md](docs/instructions/old/further_plan-07.md) | Full Gruntz/Tlimit Limits, Multivariate Puiseux Series, Padé & Symbolic Sums | `limit.lisp`, `tlimit.lisp`, `hayat.lisp`, `pade.lisp`, `series.lisp`, `asum.lisp`, `combin.lisp` | `G-F07` |
+| **F08** | [docs/instructions/old/further_plan-08.md](docs/instructions/old/further_plan-08.md) | Special Functions, Elliptic, ExpIntegral, Hypergeometric (`hgfred`/`specint`) & Laplace/ILT | `gamma.lisp`, `bessel.lisp`, `ellipt.lisp`, `expintegral.lisp`, `hyp.lisp`, `hypgeo.lisp`, `laplac.lisp` | `G-F08` |
+| **F09** | [docs/instructions/old/further_plan-09.md](docs/instructions/old/further_plan-09.md) | Groebner/Subresultant `algsys`, Numerical Roots, Full ODE/Desolve & Matrix/Dot Algebra | `algsys.lisp`, `solve.lisp`, `cpoly.lisp`, `ode2.mac`, `desoln.lisp`, `matrix.lisp`, `mdot.lisp` | `G-F09` |
+| **F10** | [docs/instructions/old/further_plan-10.md](docs/instructions/old/further_plan-10.md) | Display/Export (`tex`/`displa`/`grind`/`fortran`), High-Value `share/` & 100-Suite CI Parity | `mactex.lisp`, `displa.lisp`, `grind.lisp`, `fortra.lisp`, `testsuite.lisp`, `share/` | `G-F10` |
 
 ## 6. Agent Operating Protocol & Hard Stop Rules
 

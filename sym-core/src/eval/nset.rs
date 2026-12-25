@@ -240,7 +240,9 @@ fn eval_reduce(env: &mut Env, args: &[Value], right: bool) -> EvalResult {
         let mut iter = items.into_iter().rev();
         let mut acc = match init {
             Some(i) => i,
-            None => iter.next().unwrap(),
+            None => iter
+                .next()
+                .ok_or_else(|| EvalError::Runtime("reduce of empty sequence".into()))?,
         };
         for x in iter {
             if crate::cancel::is_cancelled() {
@@ -253,7 +255,9 @@ fn eval_reduce(env: &mut Env, args: &[Value], right: bool) -> EvalResult {
         let mut iter = items.into_iter();
         let mut acc = match init {
             Some(i) => i,
-            None => iter.next().unwrap(),
+            None => iter
+                .next()
+                .ok_or_else(|| EvalError::Runtime("reduce of empty sequence".into()))?,
         };
         for x in iter {
             if crate::cancel::is_cancelled() {

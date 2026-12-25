@@ -860,6 +860,40 @@ pub static OPERATIONS: &[Operation] = &[
         needs_env: false,
         params: PARAM_RESIDUE,
     },
+    // ── Special Functions ────────────────────────────────────────────────
+    Operation {
+        id: "gamma_incomplete",
+        name: "Incomplete Gamma",
+        notation_latex: r"\Gamma(a, z)",
+        short_code: "Γ(a,z)",
+        category: "special",
+        description: "Upper incomplete gamma function Γ(a, z)",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "binomial",
+        name: "Binomial",
+        notation_latex: r"\binom{n}{k}",
+        short_code: "binom",
+        category: "special",
+        description: "Exact binomial coefficient C(n, k)",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "specfn",
+        name: "Special Function",
+        notation_latex: r"F(z)",
+        short_code: "specfn",
+        category: "special",
+        description: "Evaluate gamma, erf, erfc, Bessel, Airy, or orthogonal polynomial expressions",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
     // ── Vector ───────────────────────────────────────────────────────────
     Operation {
         id: "gradient",
@@ -1092,11 +1126,11 @@ fn run_operation(
         resp.extra.insert("total".into(), catalog.total.into());
         resp.extra.insert(
             "by_file".into(),
-            serde_json::to_value(&catalog.by_file).unwrap(),
+            serde_json::to_value(&catalog.by_file).unwrap_or(serde_json::Value::Null),
         );
         resp.extra.insert(
             "rules".into(),
-            serde_json::to_value(&catalog.rules).unwrap(),
+            serde_json::to_value(&catalog.rules).unwrap_or(serde_json::Value::Null),
         );
         resp.extra
             .insert("variables".into(), serde_json::Value::Array(vec![]));
@@ -1317,8 +1351,10 @@ fn run_operation(
                 resp.result_latex = first.result_latex.clone();
             }
             resp.outputs = outputs;
-            resp.extra
-                .insert("results".into(), serde_json::to_value(&out_json).unwrap());
+            resp.extra.insert(
+                "results".into(),
+                serde_json::to_value(&out_json).unwrap_or(serde_json::Value::Null),
+            );
             resp.status = Status::Ok;
         }
         "integrate" => {
@@ -1728,7 +1764,7 @@ fn run_operation(
                         .insert("result_latex".into(), res_latex.clone().into());
                     resp.extra.insert(
                         "constants".into(),
-                        serde_json::to_value(&sol.constants).unwrap(),
+                        serde_json::to_value(&sol.constants).unwrap_or(serde_json::Value::Null),
                     );
                     resp.outputs = vec![Output::new(format!("{dep}({indep})"), res_str, res_latex)];
                     resp.status = Status::Ok;
@@ -1788,8 +1824,10 @@ fn run_operation(
                 resp.result_latex = first.result_latex.clone();
             }
             resp.outputs = outputs;
-            resp.extra
-                .insert("results".into(), serde_json::to_value(&out_json).unwrap());
+            resp.extra.insert(
+                "results".into(),
+                serde_json::to_value(&out_json).unwrap_or(serde_json::Value::Null),
+            );
             resp.status = Status::Ok;
         }
         "jacobian" | "hessian" => {
@@ -1835,10 +1873,14 @@ fn run_operation(
                 .insert("result".into(), matrix_str.clone().into());
             resp.extra
                 .insert("result_latex".into(), matrix_latex.clone().into());
-            resp.extra
-                .insert("matrix".into(), serde_json::to_value(&rows).unwrap());
-            resp.extra
-                .insert("vars".into(), serde_json::to_value(&vars).unwrap());
+            resp.extra.insert(
+                "matrix".into(),
+                serde_json::to_value(&rows).unwrap_or(serde_json::Value::Null),
+            );
+            resp.extra.insert(
+                "vars".into(),
+                serde_json::to_value(&vars).unwrap_or(serde_json::Value::Null),
+            );
             resp.outputs = vec![Output::new(req.operation.clone(), matrix_str, matrix_latex)];
             resp.status = Status::Ok;
         }
@@ -1856,13 +1898,17 @@ fn run_operation(
                 .collect();
             let outputs: Vec<String> = cse.outputs.iter().map(|e| e.to_string()).collect();
             let out_latex: Vec<String> = cse.outputs.iter().map(latex).collect();
-            resp.extra
-                .insert("bindings".into(), serde_json::to_value(&bindings).unwrap());
-            resp.extra
-                .insert("outputs".into(), serde_json::to_value(&outputs).unwrap());
+            resp.extra.insert(
+                "bindings".into(),
+                serde_json::to_value(&bindings).unwrap_or(serde_json::Value::Null),
+            );
+            resp.extra.insert(
+                "outputs".into(),
+                serde_json::to_value(&outputs).unwrap_or(serde_json::Value::Null),
+            );
             resp.extra.insert(
                 "outputs_latex".into(),
-                serde_json::to_value(&out_latex).unwrap(),
+                serde_json::to_value(&out_latex).unwrap_or(serde_json::Value::Null),
             );
             let res_str = outputs.join(", ");
             let res_latex = out_latex.join(", ");
@@ -2389,6 +2435,19 @@ fn run_operation(
             resp.extra
                 .insert("result_latex".into(), res_latex.clone().into());
             resp.outputs = vec![Output::new(format!("{kind}({deg})"), res_str, res_latex)];
+            resp.status = Status::Ok;
+        }
+        "gamma_incomplete" | "binomial" | "specfn" => {
+            let ctx = maxima_rs::simp::SimpContext::default();
+            let res = maxima_rs::simp::simp_with_ctx(&expr, &ctx);
+            let res_str = res.to_string();
+            let res_latex = latex(&res);
+            resp.result = res_str.clone();
+            resp.result_latex = res_latex.clone();
+            resp.extra.insert("result".into(), res_str.clone().into());
+            resp.extra
+                .insert("result_latex".into(), res_latex.clone().into());
+            resp.outputs = vec![Output::new(req.operation.clone(), res_str, res_latex)];
             resp.status = Status::Ok;
         }
         "assume" => {
@@ -2966,8 +3025,17 @@ const MAX_SESSION_OUTPUTS: usize = 64;
 const MAX_SESSION_FACTS: usize = 64;
 const MAX_SESSION_VALUE_LEN: usize = 2048;
 const MAX_SESSION_KEY_LEN: usize = 64;
+const MAX_SESSION_CONTEXT_BYTES: usize = 65_536;
 
 fn validate_session_context(ctx: &SessionContext) -> Result<(), String> {
+    let serialized_len = serde_json::to_vec(ctx)
+        .map_err(|e| format!("failed to serialize session_context: {e}"))?
+        .len();
+    if serialized_len > MAX_SESSION_CONTEXT_BYTES {
+        return Err(format!(
+            "session_context serialized size ({serialized_len} bytes) exceeds maximum of {MAX_SESSION_CONTEXT_BYTES} bytes"
+        ));
+    }
     if ctx.bindings.len() > MAX_SESSION_BINDINGS {
         return Err(format!(
             "session_context bindings ({}) exceeds maximum of {MAX_SESSION_BINDINGS}",
@@ -4629,5 +4697,18 @@ mod tests {
         assert!(total >= 92);
         assert!(resp.extra.contains_key("by_file"));
         assert!(resp.extra.contains_key("rules"));
+    }
+
+    #[test]
+    fn test_session_context_64kb_cap() {
+        let mut ctx = SessionContext::default();
+        for i in 0..40 {
+            ctx.outputs.insert(format!("o{i}"), "x".repeat(2000));
+        }
+        let err = validate_session_context(&ctx).expect_err("must reject > 64KB session_context");
+        assert!(
+            err.contains("65536"),
+            "expected byte limit in error, got: {err}"
+        );
     }
 }

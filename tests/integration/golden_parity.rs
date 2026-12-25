@@ -2340,6 +2340,8 @@ fn golden_upstream_mac_parity_scoreboard() {
         "rtest_allnummod.mac",
         "rtest_rules.mac",
         "rtest_great.mac",
+        "rtest_round.mac",
+        "rtest_diff_invtrig.mac",
     ];
 
     let mut total_all = 0usize;
@@ -2363,7 +2365,26 @@ fn golden_upstream_mac_parity_scoreboard() {
         } else {
             master_tests.join(name)
         };
-        let st = run_mac_suite(&p);
+        let st = if matches!(
+            name,
+            "rtest_trig.mac"
+                | "rtest_abs.mac"
+                | "rtest_atan2.mac"
+                | "rtest_sqrt.mac"
+                | "rtest_sqdnst.mac"
+                | "rtest_rules.mac"
+                | "rtest_great.mac"
+                | "rtest_round.mac"
+                | "rtest_diff_invtrig.mac"
+        ) {
+            run_eval_suite(&p)
+        } else {
+            run_mac_suite(&p)
+        };
+        assert!(
+            st.total_pairs > 0,
+            "Suite {name} loaded 0 pairs — check References/maxima-5.50.0/tests/"
+        );
         total_all += st.total_pairs;
         passed_all += st.passed;
         passed_symbolic_all += st.passed_symbolic;

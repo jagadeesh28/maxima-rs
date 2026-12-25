@@ -267,7 +267,7 @@ fn strip_neg(e: &Expr) -> (bool, &Expr) {
 }
 
 fn cmp_great_inner(a: &Expr, b: &Expr, depth: usize) -> Ordering {
-    if depth > 256 {
+    if depth > 256 || crate::cancel::is_cancelled() {
         return Ordering::Equal;
     }
 

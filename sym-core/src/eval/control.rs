@@ -192,13 +192,11 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
         }
         Stmt::ArrayFuncDef(name, sub_params, params, body) => {
             // Check if all subscripts are literal numbers/values (specialization like `t[0](x) := 1`).
-            let all_const = sub_params.iter().all(|s| s.parse::<i64>().is_ok());
-            if all_const {
-                let mut key = Vec::with_capacity(sub_params.len());
-                for s in sub_params {
-                    let n = s.parse::<i64>().unwrap();
-                    key.push(Value::int(n));
-                }
+            if let Some(key) = sub_params
+                .iter()
+                .map(|s| s.parse::<i64>().ok().map(Value::int))
+                .collect::<Option<Vec<_>>>()
+            {
                 let def = FuncDef {
                     name: name.clone(),
                     params: params.clone(),
@@ -566,10 +564,25 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
                         _ => None,
                     })
                 {
+                    let mut eval_custom = |pred_name: &str, expr: &Expr| -> bool {
+                        let arg_val = Value::Expr(expr.clone());
+                        let res = if let Some(fn_def) = env.funcs.get(pred_name).cloned() {
+                            call_func_def(env, &fn_def, &[arg_val])
+                        } else {
+                            builtins::call_builtin(env, pred_name, vec![arg_val])
+                        };
+                        match res {
+                            Ok(v) => eval_predicate(env, &v) == Some(true),
+                            Err(_) => false,
+                        }
+                    };
                     match rule.kind {
                         crate::pattern::RuleKind::DefRule => {
-                            if let Some(replaced) = crate::pattern::apply_rule_once(&rule, &target)
-                            {
+                            if let Some(replaced) = crate::pattern::apply_rule_once_with_eval(
+                                &rule,
+                                &target,
+                                &mut eval_custom,
+                            ) {
                                 if let Expr::Call(ref op_s, ref rargs) = replaced
                                     && rargs.len() == 2
                                     && let Some(rel) = match op_s.as_str() {
@@ -593,10 +606,11 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
                             return Ok(Value::Bool(false));
                         }
                         crate::pattern::RuleKind::DefMatch => {
-                            if let Some(bindings) = crate::pattern::match_expr(
+                            if let Some(bindings) = crate::pattern::match_expr_with_eval(
                                 &rule.pattern,
                                 &target,
                                 &rule.env_snapshot,
+                                &mut eval_custom,
                             ) {
                                 if bindings.is_empty() {
                                     return Ok(Value::Bool(true));
@@ -1028,7 +1042,13 @@ pub fn simplify_bool_expr(op: BoolOp, args: Vec<Value>) -> Value {
             };
             match arg {
                 Value::Bool(b) => Value::Bool(!b),
-                Value::BoolExpr(BoolOp::Not, mut inner) if inner.len() == 1 => inner.pop().unwrap(),
+                Value::BoolExpr(BoolOp::Not, mut inner) if inner.len() == 1 => {
+                    if let Some(v) = inner.pop() {
+                        v
+                    } else {
+                        Value::BoolExpr(BoolOp::Not, inner)
+                    }
+                }
                 Value::BoolExpr(BoolOp::And, items) => {
                     let negated = items
                         .into_iter()
@@ -1065,7 +1085,7 @@ pub fn simplify_bool_expr(op: BoolOp, args: Vec<Value>) -> Value {
             if flat.is_empty() {
                 Value::Bool(true)
             } else if flat.len() == 1 {
-                flat.pop().unwrap()
+                flat.pop().unwrap_or(Value::Bool(true))
             } else {
                 Value::BoolExpr(BoolOp::And, flat)
             }
@@ -1083,7 +1103,7 @@ pub fn simplify_bool_expr(op: BoolOp, args: Vec<Value>) -> Value {
             if flat.is_empty() {
                 Value::Bool(false)
             } else if flat.len() == 1 {
-                flat.pop().unwrap()
+                flat.pop().unwrap_or(Value::Bool(false))
             } else {
                 Value::BoolExpr(BoolOp::Or, flat)
             }
