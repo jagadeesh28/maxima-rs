@@ -192,6 +192,37 @@ fn as_half_arg(e: &Expr) -> Option<Expr> {
 /// When `realpart(u)` is unknown symbolically, falls back to `+1` (`sqrt((1 ± cos(u))/2)`).
 fn halfangle_trig_sign(u: &Expr, is_cos: bool, ctx: &SimpContext) -> i8 {
     let re_expr = realpart_approx(u);
+    #[cfg(feature = "complex")]
+    let imag_neg = {
+        let mut has_i = false;
+        let mut im_terms = Vec::new();
+        for t in flatten_add(u) {
+            if let Some(im) = strip_i_factor(&t) {
+                has_i = true;
+                im_terms.push(im);
+            }
+        }
+        if has_i && !im_terms.is_empty() {
+            let im_sum = im_terms
+                .into_iter()
+                .reduce(Expr::add)
+                .unwrap_or_else(|| Expr::int(0));
+            #[cfg(feature = "assume")]
+            {
+                ctx.assumptions
+                    .is_some_and(|a| matches!(a.csign(&im_sum), crate::assume::Sign::Neg))
+            }
+            #[cfg(not(feature = "assume"))]
+            {
+                false
+            }
+        } else {
+            false
+        }
+    };
+    #[cfg(not(feature = "complex"))]
+    let imag_neg = false;
+
     if let Some(re) = re_expr {
         let shifted = if is_cos {
             re + std::f64::consts::PI
@@ -199,41 +230,55 @@ fn halfangle_trig_sign(u: &Expr, is_cos: bool, ctx: &SimpContext) -> i8 {
             re
         };
         let two_pi = 2.0 * std::f64::consts::PI;
-        let k = (shifted / two_pi).floor() as i64;
+        let eff = if imag_neg { shifted - 1e-9 } else { shifted };
+        let k = (eff / two_pi).floor() as i64;
         return if k.rem_euclid(2) == 0 { 1 } else { -1 };
     }
     #[cfg(feature = "assume")]
     if let Some(a) = ctx.assumptions {
-        let two_pi = Expr::mul(Expr::int(2), Expr::pi());
-        let neg_two_pi = Expr::neg(two_pi.clone());
+        #[cfg(feature = "complex")]
+        let re_only = {
+            let real_terms: Vec<Expr> = flatten_add(u)
+                .into_iter()
+                .filter(|t| !contains_imag_unit(t))
+                .collect();
+            real_terms.into_iter().reduce(Expr::add)
+        };
+        #[cfg(not(feature = "complex"))]
+        let re_only = Some(u.clone());
+        let Some(re_u) = re_only else {
+            return if imag_neg { -1 } else { 1 };
+        };
+        let two_pi = simp_with_ctx(&Expr::mul(Expr::int(2), Expr::pi()), ctx);
+        let neg_two_pi = simp_with_ctx(&Expr::mul(Expr::int(-2), Expr::pi()), ctx);
         if !is_cos {
-            if a.is(u, crate::assume::Comparison::GreaterThan, &Expr::int(0))
+            if a.is(&re_u, crate::assume::Comparison::GreaterThan, &Expr::int(0))
                 == crate::assume::PredicateResult::True
-                && a.is(u, crate::assume::Comparison::LessThan, &two_pi)
+                && a.is(&re_u, crate::assume::Comparison::LessThan, &two_pi)
                     == crate::assume::PredicateResult::True
             {
                 return 1;
             }
-            if a.is(u, crate::assume::Comparison::GreaterThan, &neg_two_pi)
+            if a.is(&re_u, crate::assume::Comparison::GreaterThan, &neg_two_pi)
                 == crate::assume::PredicateResult::True
-                && a.is(u, crate::assume::Comparison::LessThan, &Expr::int(0))
+                && a.is(&re_u, crate::assume::Comparison::LessThan, &Expr::int(0))
                     == crate::assume::PredicateResult::True
             {
                 return -1;
             }
         } else {
-            let neg_pi = Expr::neg(Expr::pi());
-            if a.is(u, crate::assume::Comparison::GreaterThan, &neg_pi)
+            let neg_pi = simp_with_ctx(&Expr::neg(Expr::pi()), ctx);
+            if a.is(&re_u, crate::assume::Comparison::GreaterThan, &neg_pi)
                 == crate::assume::PredicateResult::True
-                && a.is(u, crate::assume::Comparison::LessThan, &Expr::pi())
+                && a.is(&re_u, crate::assume::Comparison::LessThan, &Expr::pi())
                     == crate::assume::PredicateResult::True
             {
                 return 1;
             }
-            let three_pi = Expr::mul(Expr::int(3), Expr::pi());
-            if a.is(u, crate::assume::Comparison::GreaterThan, &Expr::pi())
+            let three_pi = simp_with_ctx(&Expr::mul(Expr::int(3), Expr::pi()), ctx);
+            if a.is(&re_u, crate::assume::Comparison::GreaterThan, &Expr::pi())
                 == crate::assume::PredicateResult::True
-                && a.is(u, crate::assume::Comparison::LessThan, &three_pi)
+                && a.is(&re_u, crate::assume::Comparison::LessThan, &three_pi)
                     == crate::assume::PredicateResult::True
             {
                 return -1;
@@ -241,7 +286,7 @@ fn halfangle_trig_sign(u: &Expr, is_cos: bool, ctx: &SimpContext) -> i8 {
         }
     }
     let _ = ctx;
-    1
+    0
 }
 
 /// Extract numeric `realpart(u)` when `u = c*%pi + ... + %i*y` so halfangle signs
@@ -384,10 +429,18 @@ pub fn simp_sin(arg: &Expr, ctx: &SimpContext) -> Expr {
     {
         let sign = halfangle_trig_sign(&u, false, ctx);
         let mag = Expr::div(
-            Expr::sqrt(Expr::sub(Expr::int(1), Expr::cos(u))),
+            Expr::sqrt(Expr::sub(Expr::int(1), simp_cos(&u, ctx))),
             Expr::sqrt(Expr::int(2)),
         );
-        return if sign < 0 { Expr::neg(mag) } else { mag };
+        return if sign < 0 {
+            Expr::neg(mag)
+        } else if sign == 0 {
+            let floor_arg = Expr::div(u, Expr::mul(Expr::int(2), Expr::pi()));
+            let factor = Expr::pow(Expr::int(-1), Expr::Call("floor".into(), vec![floor_arg]));
+            Expr::mul(factor, mag)
+        } else {
+            mag
+        };
     }
     if ctx.trigsign
         && let Some(pos) = is_leading_negative(arg)
@@ -465,10 +518,21 @@ pub fn simp_cos(arg: &Expr, ctx: &SimpContext) -> Expr {
     {
         let sign = halfangle_trig_sign(&u, true, ctx);
         let mag = Expr::div(
-            Expr::sqrt(Expr::add(Expr::int(1), Expr::cos(u))),
+            Expr::sqrt(Expr::add(Expr::int(1), simp_cos(&u, ctx))),
             Expr::sqrt(Expr::int(2)),
         );
-        return if sign < 0 { Expr::neg(mag) } else { mag };
+        return if sign < 0 {
+            Expr::neg(mag)
+        } else if sign == 0 {
+            let floor_arg = Expr::div(
+                Expr::add(u, Expr::pi()),
+                Expr::mul(Expr::int(2), Expr::pi()),
+            );
+            let factor = Expr::pow(Expr::int(-1), Expr::Call("floor".into(), vec![floor_arg]));
+            Expr::mul(factor, mag)
+        } else {
+            mag
+        };
     }
     if ctx.trigsign
         && let Some(pos) = is_leading_negative(arg)
@@ -664,6 +728,20 @@ pub fn simp_acos(arg: &Expr, ctx: &SimpContext) -> Expr {
     {
         return x.as_ref().clone();
     }
+    #[cfg(feature = "assume")]
+    if ctx.triginverses != TrigInversesMode::False
+        && let Expr::Cos(x) = arg
+        && let Some(a) = ctx.assumptions
+        && a.is(
+            x,
+            crate::assume::Comparison::GreaterThanOrEqual,
+            &Expr::int(0),
+        ) == crate::assume::PredicateResult::True
+        && a.is(x, crate::assume::Comparison::LessThanOrEqual, &Expr::pi())
+            == crate::assume::PredicateResult::True
+    {
+        return x.as_ref().clone();
+    }
     Expr::acos(arg.clone())
 }
 
@@ -671,6 +749,36 @@ pub fn simp_acos(arg: &Expr, ctx: &SimpContext) -> Expr {
 pub fn simp_atan(arg: &Expr, ctx: &SimpContext) -> Expr {
     if is_zero_const(arg) {
         return Expr::int(0);
+    }
+    if let Expr::Var(s) = arg {
+        if s == "inf" {
+            return Expr::div(Expr::pi(), Expr::int(2));
+        }
+        if s == "minf" {
+            return Expr::neg(Expr::div(Expr::pi(), Expr::int(2)));
+        }
+    }
+    if ctx.triginverses == TrigInversesMode::All
+        && let Expr::Div(num, den) = arg
+        && let (Expr::Sin(a), Expr::Cos(b)) = (num.as_ref(), den.as_ref())
+        && a == b
+    {
+        return a.as_ref().clone();
+    }
+    if ctx.iargs {
+        #[cfg(feature = "complex")]
+        if let Some(u) = strip_i_factor(arg) {
+            return simp_with_ctx(
+                &Expr::mul(
+                    Expr::mul(Expr::frac(1, 2), Expr::i()),
+                    Expr::ln(Expr::div(
+                        Expr::add(Expr::int(1), u.clone()),
+                        Expr::sub(Expr::int(1), u),
+                    )),
+                ),
+                ctx,
+            );
+        }
     }
     if as_const_rat(arg) == Some(BigRational::one()) {
         return Expr::div(Expr::pi(), Expr::int(4));

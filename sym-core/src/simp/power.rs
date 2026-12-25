@@ -161,6 +161,9 @@ pub fn simp_sqrt(arg: &Expr, ctx: &SimpContext) -> Expr {
 
 /// Canonical simplification of `base ^ exp` (`simpexpt`).
 pub fn simp_pow(base: &Expr, exp: &Expr, ctx: &SimpContext) -> Expr {
+    if crate::cancel::is_cancelled() {
+        return Expr::pow(base.clone(), exp.clone());
+    }
     // Singularity soundness (ADR-0013): never fold 0^0 or 0^(-k).
     if is_zero_const(base) {
         if let Some(er) = as_const_rat(exp)
@@ -219,6 +222,47 @@ pub fn simp_pow(base: &Expr, exp: &Expr, ctx: &SimpContext) -> Expr {
             {
                 return Expr::Const(res);
             }
+        }
+    }
+    // (-1)^(2*k) -> 1 for integer k or `2 * floor(...)`
+    if as_const_rat(base) == Some(Rat::from_int(-1)) {
+        let factors = crate::simp::flatten_mul(exp);
+        if factors.iter().any(|f| {
+            as_const_rat(f)
+                .is_some_and(|r| r.is_integer() && (r.numer() % BigInt::from(2)).is_zero())
+        }) {
+            return Expr::int(1);
+        }
+    }
+    // Distribute exact square over half-angle `((-1)^floor(...) * sqrt(...)) / sqrt(2)` forms.
+    fn has_floor_pow(e: &Expr) -> bool {
+        match e {
+            Expr::Call(n, _) => n == "floor",
+            Expr::Mul(a, b) | Expr::Div(a, b) | Expr::Pow(a, b) => {
+                has_floor_pow(a) || has_floor_pow(b)
+            }
+            Expr::Neg(a) => has_floor_pow(a),
+            _ => false,
+        }
+    }
+    if has_floor_pow(base)
+        && let Some(er) = as_const_rat(exp)
+        && er.is_integer()
+        && er.numer().to_i64() == Some(2)
+    {
+        if let Expr::Mul(a, b) = base {
+            return simp_with_ctx(
+                &Expr::mul(simp_pow(a, exp, ctx), simp_pow(b, exp, ctx)),
+                ctx,
+            );
+        }
+        if let Expr::Div(a, b) = base
+            && !is_zero_const(b)
+        {
+            return simp_with_ctx(
+                &Expr::div(simp_pow(a, exp, ctx), simp_pow(b, exp, ctx)),
+                ctx,
+            );
         }
     }
     // (a^m)^n -> a^(m*n) when m or n is integer, or radexpand: all
@@ -448,6 +492,67 @@ pub fn simp_atan2(y: &Expr, x: &Expr, ctx: &SimpContext) -> Result<Expr, &'stati
         }
         if sy < 0 {
             return Ok(Expr::neg(Expr::div(Expr::pi(), Expr::int(2))));
+        }
+    }
+
+    // Factor out common positive numeric scale: atan2(k*y, k*x) -> atan2(y, x).
+    let split_num = |e: &Expr| -> (BigRational, Expr) {
+        match e {
+            Expr::Neg(inner) => (-BigRational::one(), inner.as_ref().clone()),
+            Expr::Mul(a, b) => {
+                if let Some(r) = as_const_rat(a) {
+                    (r, b.as_ref().clone())
+                } else if let Some(r) = as_const_rat(b) {
+                    (r, a.as_ref().clone())
+                } else {
+                    (BigRational::one(), e.clone())
+                }
+            }
+            _ => (BigRational::one(), e.clone()),
+        }
+    };
+    let (ky, by) = split_num(&ys);
+    let (kx, bx) = split_num(&xs);
+    let ay = ky.abs();
+    let ax = kx.abs();
+    if ay == ax && ay > BigRational::one() {
+        let ny = if ky.is_negative() {
+            Expr::neg(by.clone())
+        } else {
+            by.clone()
+        };
+        let nx = if kx.is_negative() {
+            Expr::neg(bx.clone())
+        } else {
+            bx.clone()
+        };
+        return simp_atan2(&ny, &nx, ctx);
+    }
+    // With `triginverses: all`, simplify atan2(±sin(u), ±cos(u)) and atan2(±cos(u), ±sin(u)).
+    if ctx.triginverses == crate::simp::TrigInversesMode::All {
+        let half_pi = Expr::div(Expr::pi(), Expr::int(2));
+        match (&by, &bx) {
+            (Expr::Sin(a), Expr::Cos(b)) if a == b => {
+                let u = a.as_ref().clone();
+                let res = match (ky.is_negative(), kx.is_negative()) {
+                    (false, false) => u,
+                    (false, true) => Expr::sub(Expr::pi(), u),
+                    (true, false) => Expr::neg(u),
+                    (true, true) => Expr::sub(u, Expr::pi()),
+                };
+                return Ok(simp_with_ctx(&res, ctx));
+            }
+            (Expr::Cos(a), Expr::Sin(b)) if a == b => {
+                let u = a.as_ref().clone();
+                let res = match (ky.is_negative(), kx.is_negative()) {
+                    (false, false) => Expr::sub(half_pi, u),
+                    (false, true) => Expr::add(half_pi, u),
+                    (true, false) => Expr::sub(u, half_pi),
+                    (true, true) => Expr::sub(Expr::neg(u), half_pi),
+                };
+                return Ok(simp_with_ctx(&res, ctx));
+            }
+            _ => {}
         }
     }
 

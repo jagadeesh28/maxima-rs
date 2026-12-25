@@ -36,6 +36,50 @@ pub type EvalResult = Result<Value, EvalError>;
 
 const MAX_LOOP_ITERS: usize = 10_000;
 
+fn run_pattern_rules(env: &mut Env, rules: &[crate::pattern::RuleDef], expr: &Expr) -> Expr {
+    let mut eval_custom = |pred_name: &str, e: &Expr| -> bool {
+        let arg_val = Value::Expr(e.clone());
+        let r = if let Some(fn_def) = env.funcs.get(pred_name).cloned() {
+            call_func_def(env, &fn_def, &[arg_val])
+        } else if pred_name.starts_with("lambda(") {
+            if let Ok(stmt) = crate::eval::parser::parse_stmt(pred_name) {
+                eval_stmt(env, &stmt).and_then(|lam| apply_value(env, &lam, &[arg_val]))
+            } else {
+                return false;
+            }
+        } else {
+            builtins::call_builtin(env, pred_name, vec![arg_val])
+        };
+        match r {
+            Ok(v) => eval_predicate(env, &v) == Some(true),
+            Err(_) => false,
+        }
+    };
+    crate::pattern::apply_rules_with_eval(rules, expr, &mut eval_custom)
+}
+
+fn expr_call_to_rel(e: &Expr) -> Option<Value> {
+    if let Expr::Call(op_s, rargs) = e
+        && rargs.len() == 2
+    {
+        let rel = match op_s.as_str() {
+            "<" => RelOp::Lt,
+            "<=" => RelOp::Le,
+            ">" => RelOp::Gt,
+            ">=" => RelOp::Ge,
+            "=" => RelOp::Eq,
+            "#" => RelOp::Ne,
+            _ => return None,
+        };
+        return Some(Value::Rel(
+            rel,
+            Box::new(Value::Expr(rargs[0].clone())),
+            Box::new(Value::Expr(rargs[1].clone())),
+        ));
+    }
+    None
+}
+
 /// Evaluate a Maxima AST statement in the given environment.
 pub fn eval_stmt(env: &mut Env, stmt: &Stmt) -> EvalResult {
     if crate::cancel::is_cancelled() {
@@ -54,19 +98,21 @@ pub fn eval_stmt(env: &mut Env, stmt: &Stmt) -> EvalResult {
     match res {
         Ok(Value::Expr(e)) if env.simp && e.node_count() <= 200 => {
             let mut cur = e;
-            if env.depth <= 32 && !env.pattern.tellsimp_order.is_empty() {
-                cur = env.pattern.apply_tellsimp(&cur);
+            if env.depth <= 16 && !env.pattern.tellsimp_order.is_empty() {
+                let rules = env.pattern.tellsimp_rules();
+                cur = run_pattern_rules(env, &rules, &cur);
             }
             let ctx = env.simp_ctx();
             cur = crate::simp::simp_with_ctx(&cur, &ctx);
-            if env.depth <= 32 && !env.pattern.tellsimpafter_order.is_empty() {
-                cur = env.pattern.apply_tellsimpafter(&cur);
+            if env.depth <= 16 && !env.pattern.tellsimpafter_order.is_empty() {
+                let rules = env.pattern.tellsimpafter_rules();
+                cur = run_pattern_rules(env, &rules, &cur);
             }
             Ok(Value::Expr(cur))
         }
         Ok(Value::Call(ref name, ref cargs))
             if env.simp
-                && env.depth <= 32
+                && env.depth <= 16
                 && (!env.pattern.tellsimp_order.is_empty()
                     || !env.pattern.tellsimpafter_order.is_empty()) =>
         {
@@ -75,13 +121,40 @@ pub fn eval_stmt(env: &mut Env, stmt: &Stmt) -> EvalResult {
             {
                 let mut cur = e.clone();
                 if !env.pattern.tellsimp_order.is_empty() {
-                    cur = env.pattern.apply_tellsimp(&cur);
+                    let rules = env.pattern.tellsimp_rules();
+                    cur = run_pattern_rules(env, &rules, &cur);
                 }
                 if !env.pattern.tellsimpafter_order.is_empty() {
-                    cur = env.pattern.apply_tellsimpafter(&cur);
+                    let rules = env.pattern.tellsimpafter_rules();
+                    cur = run_pattern_rules(env, &rules, &cur);
                 }
                 if cur != e {
-                    return Ok(Value::Expr(cur));
+                    return Ok(expr_call_to_rel(&cur).unwrap_or(Value::Expr(cur)));
+                }
+            }
+            res
+        }
+        Ok(Value::Rel(op, ref l, ref r))
+            if env.simp
+                && env.depth <= 16
+                && (!env.pattern.tellsimp_order.is_empty()
+                    || !env.pattern.tellsimpafter_order.is_empty()) =>
+        {
+            if let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) {
+                let e = Expr::Call(op.as_str().to_string(), vec![le, re]);
+                if e.node_count() <= 200 {
+                    let mut cur = e.clone();
+                    if !env.pattern.tellsimp_order.is_empty() {
+                        let rules = env.pattern.tellsimp_rules();
+                        cur = run_pattern_rules(env, &rules, &cur);
+                    }
+                    if !env.pattern.tellsimpafter_order.is_empty() {
+                        let rules = env.pattern.tellsimpafter_rules();
+                        cur = run_pattern_rules(env, &rules, &cur);
+                    }
+                    if cur != e {
+                        return Ok(expr_call_to_rel(&cur).unwrap_or(Value::Expr(cur)));
+                    }
                 }
             }
             res
@@ -530,6 +603,44 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
                 if let Some(res) = builtins::try_eval_special_form(env, name, raw_args)? {
                     return Ok(res);
                 }
+                // Fast-path `float(rectform(inner))` directly in complex f64 so nested
+                // constant radicals never trigger exponential symbolic `rectform`.
+                if name == "float"
+                    && raw_args.len() == 1
+                    && let Stmt::Call(inner_callee, inner_args) = &raw_args[0]
+                    && matches!(inner_callee.as_ref(), Stmt::Var(s) if s == "rectform")
+                    && inner_args.len() == 1
+                {
+                    let inner_val = eval_stmt(env, &inner_args[0])?;
+                    if let Some(e) = inner_val.as_expr() {
+                        let resolved = env.resolve_expr(&e);
+                        if let Some((re, im)) = crate::complex::eval_complex_f64(&resolved)
+                            && re.is_finite()
+                            && im.is_finite()
+                        {
+                            let rat_expr = |x: f64| -> Option<Expr> {
+                                crate::parser::parse_exact_rational(&format!("{x}"))
+                                    .map(Expr::Const)
+                            };
+                            if im.abs() < 1e-15 * re.abs().max(1.0)
+                                && let Some(re_e) = rat_expr(re)
+                            {
+                                return Ok(Value::Expr(re_e));
+                            } else if re.abs() < 1e-15 * im.abs().max(1.0)
+                                && let Some(im_e) = rat_expr(im)
+                            {
+                                return Ok(Value::Expr(Expr::mul(im_e, Expr::i())));
+                            } else if let (Some(re_e), Some(im_e)) = (rat_expr(re), rat_expr(im)) {
+                                return Ok(Value::Expr(Expr::add(
+                                    re_e,
+                                    Expr::mul(im_e, Expr::i()),
+                                )));
+                            }
+                        }
+                    }
+                    let rect = builtins::call_builtin(env, "rectform", vec![inner_val])?;
+                    return builtins::call_builtin(env, "float", vec![rect]);
+                }
                 if let Some(fn_def) = env.funcs.get(name).cloned()
                     && func_arity_matches(&fn_def.params, raw_args.len())
                 {
@@ -568,6 +679,13 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
                         let arg_val = Value::Expr(expr.clone());
                         let res = if let Some(fn_def) = env.funcs.get(pred_name).cloned() {
                             call_func_def(env, &fn_def, &[arg_val])
+                        } else if pred_name.starts_with("lambda(") {
+                            if let Ok(stmt) = crate::eval::parser::parse_stmt(pred_name) {
+                                eval_stmt(env, &stmt)
+                                    .and_then(|lam| apply_value(env, &lam, &[arg_val]))
+                            } else {
+                                return false;
+                            }
                         } else {
                             builtins::call_builtin(env, pred_name, vec![arg_val])
                         };
@@ -578,30 +696,48 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
                     };
                     match rule.kind {
                         crate::pattern::RuleKind::DefRule => {
-                            if let Some(replaced) = crate::pattern::apply_rule_once_with_eval(
-                                &rule,
+                            if let Some(bindings) = crate::pattern::match_expr_with_eval(
+                                &rule.pattern,
                                 &target,
+                                &rule.env_snapshot,
                                 &mut eval_custom,
                             ) {
-                                if let Expr::Call(ref op_s, ref rargs) = replaced
-                                    && rargs.len() == 2
-                                    && let Some(rel) = match op_s.as_str() {
-                                        "<" => Some(RelOp::Lt),
-                                        "<=" => Some(RelOp::Le),
-                                        ">" => Some(RelOp::Gt),
-                                        ">=" => Some(RelOp::Ge),
-                                        "=" => Some(RelOp::Eq),
-                                        "#" => Some(RelOp::Ne),
-                                        _ => None,
+                                if let Some(rhs_stmt) = env.rule_rhs_stmts.get(name).cloned() {
+                                    env.push_frame();
+                                    for (k, v) in &bindings {
+                                        let bv = match v {
+                                            Expr::Var(s) if s == "true" => Value::Bool(true),
+                                            Expr::Var(s) if s == "false" => Value::Bool(false),
+                                            Expr::Var(s)
+                                                if s.len() >= 2
+                                                    && s.starts_with('"')
+                                                    && s.ends_with('"') =>
+                                            {
+                                                Value::Str(s[1..s.len() - 1].to_string())
+                                            }
+                                            Expr::Var(s) => Value::Symbol(s.clone()),
+                                            other => Value::Expr(other.clone()),
+                                        };
+                                        env.bind_local(k, bv);
                                     }
-                                {
-                                    return Ok(Value::Rel(
-                                        rel,
-                                        Box::new(Value::Expr(rargs[0].clone())),
-                                        Box::new(Value::Expr(rargs[1].clone())),
-                                    ));
+                                    let evaluated = eval_stmt(env, &rhs_stmt);
+                                    env.pop_frame();
+                                    if let Ok(val) = evaluated {
+                                        return Ok(val);
+                                    }
                                 }
-                                return Ok(Value::Expr(replaced));
+                                let replaced = rule
+                                    .replacement
+                                    .as_ref()
+                                    .map(|rhs| {
+                                        crate::simp::simp(&crate::pattern::subst_bindings(
+                                            rhs, &bindings,
+                                        ))
+                                    })
+                                    .unwrap_or(target);
+                                return Ok(
+                                    expr_call_to_rel(&replaced).unwrap_or(Value::Expr(replaced))
+                                );
                             }
                             return Ok(Value::Bool(false));
                         }
@@ -617,7 +753,6 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
                                 }
                                 let mut eqs = Vec::with_capacity(bindings.len());
                                 for (k, v) in bindings {
-                                    env.set_var(&k, Value::Expr(v.clone()));
                                     eqs.push(Value::Eq(
                                         Box::new(Value::Symbol(k)),
                                         Box::new(Value::Expr(v)),
@@ -1148,29 +1283,182 @@ pub fn eval_predicate(env: &Env, v: &Value) -> Option<bool> {
     }
 }
 
+fn eval_equal_values(env: &Env, l: &Value, r: &Value) -> Option<bool> {
+    // Booleans and strings
+    match (l, r) {
+        (Value::Rel(_, _, _), Value::Rel(_, _, _)) => {
+            return if l == r { Some(true) } else { None };
+        }
+        (Value::Bool(a), Value::Bool(b)) => return Some(a == b),
+        (Value::Str(a), Value::Str(b)) => return Some(a == b),
+        (Value::List(a), Value::List(b)) => {
+            if a.len() != b.len() {
+                return Some(false);
+            }
+            let mut unknown = false;
+            for (x, y) in a.iter().zip(b.iter()) {
+                match eval_equal_values(env, x, y) {
+                    Some(false) => return Some(false),
+                    None => unknown = true,
+                    Some(true) => {}
+                }
+            }
+            return if unknown { None } else { Some(true) };
+        }
+        (Value::Matrix(a), Value::Matrix(b)) => {
+            if a.len() != b.len() {
+                return Some(false);
+            }
+            let mut unknown = false;
+            for (ra, rb) in a.iter().zip(b.iter()) {
+                if ra.len() != rb.len() {
+                    return Some(false);
+                }
+                for (x, y) in ra.iter().zip(rb.iter()) {
+                    match eval_equal_values(env, x, y) {
+                        Some(false) => return Some(false),
+                        None => unknown = true,
+                        Some(true) => {}
+                    }
+                }
+            }
+            return if unknown { None } else { Some(true) };
+        }
+        (Value::Set(a), Value::Set(b)) => {
+            if a == b {
+                return Some(true);
+            }
+            // Sets containing symbolic elements could collapse if elements are equal (e.g. {a,b,c} vs {a,b}).
+            let has_symbolic = |s: &std::collections::BTreeSet<Value>| {
+                s.iter().any(|v| {
+                    v.as_expr()
+                        .is_some_and(|e| !e.variables().is_empty())
+                })
+            };
+            if a.len() != b.len() && !has_symbolic(a) && !has_symbolic(b) {
+                return Some(false);
+            }
+            return None;
+        }
+        _ => {}
+    }
+
+    // Special Maxima infinity/indeterminate symbols
+    let is_ind_und = |v: &Value| {
+        matches!(v.as_symbol_name(), Some("ind" | "und"))
+            || matches!(v.as_expr(), Some(Expr::Var(s)) if s == "ind" || s == "und")
+    };
+    let is_inf_kind = |v: &Value| -> Option<&'static str> {
+        let name = match v.as_symbol_name() {
+            Some(s) => s.to_string(),
+            None => match v.as_expr() {
+                Some(Expr::Var(s)) => s,
+                _ => return None,
+            },
+        };
+        match name.as_str() {
+            "inf" => Some("inf"),
+            "minf" => Some("minf"),
+            "infinity" => Some("infinity"),
+            "ind" => Some("ind"),
+            "und" => Some("und"),
+            _ => None,
+        }
+    };
+    if is_ind_und(l) || is_ind_und(r) {
+        return Some(false);
+    }
+    if let (Some(il), Some(ir)) = (is_inf_kind(l), is_inf_kind(r)) {
+        return Some(il == ir);
+    }
+    // Finite symbolic variable or number is never equal to inf / minf / infinity.
+    if is_inf_kind(l).is_some() || is_inf_kind(r).is_some() {
+        return Some(false);
+    }
+
+    if l == r {
+        return Some(true);
+    }
+
+    // Compare symbolic expressions via assumptions DB + radcan/ratsimp + numeric check
+    if let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) {
+        let lr = env.resolve_expr(&le);
+        let rr = env.resolve_expr(&re);
+        if lr == rr {
+            return Some(true);
+        }
+        // Pure real vs non-zero pure imaginary -> false.
+        let (l_re, l_im) = crate::complex::rectform(&lr);
+        let (r_re, r_im) = crate::complex::rectform(&rr);
+        let l_is_real = l_im.is_zero()
+            && !crate::assume::featurep(&env.assumptions, &lr, crate::assume::PropertyKind::Complex);
+        let r_is_real = r_im.is_zero()
+            && !crate::assume::featurep(&env.assumptions, &rr, crate::assume::PropertyKind::Complex);
+        let l_nonreal = !l_im.is_zero()
+            && matches!(
+                crate::assume::csign(&l_im, Some(&env.assumptions)),
+                crate::assume::Sign::Pos | crate::assume::Sign::Neg | crate::assume::Sign::NonZero
+            );
+        let r_nonreal = !r_im.is_zero()
+            && matches!(
+                crate::assume::csign(&r_im, Some(&env.assumptions)),
+                crate::assume::Sign::Pos | crate::assume::Sign::Neg | crate::assume::Sign::NonZero
+            );
+        if (l_is_real && r_nonreal) || (r_is_real && l_nonreal) {
+            return Some(false);
+        }
+        let _ = (l_re, r_re);
+        match env.assumptions.is(&lr, crate::assume::Comparison::Equal, &rr) {
+            crate::assume::PredicateResult::True => return Some(true),
+            crate::assume::PredicateResult::False => return Some(false),
+            crate::assume::PredicateResult::Unknown => {}
+        }
+        // Substitute assumed variable equalities (e.g. equal(x, z)) and re-check difference.
+        let (lr_s, rr_s) = (
+            env.assumptions.canonicalize_equal(&lr),
+            env.assumptions.canonicalize_equal(&rr),
+        );
+        if lr_s == rr_s {
+            return Some(true);
+        }
+        let diff = Expr::sub(lr_s, rr_s);
+        let simp_diff = crate::simp::simp(&diff);
+        if simp_diff.is_zero() {
+            return Some(true);
+        }
+        let rad = crate::maxima_ops::radcan(&simp_diff);
+        if rad.is_zero() {
+            return Some(true);
+        }
+        if let Ok(rat) = crate::poly::ratsimp(&rad) {
+            if rat.is_zero() {
+                return Some(true);
+            }
+            if let Some(val) = rat.eval(&std::collections::HashMap::new()) {
+                return Some(val.abs() < 1e-12);
+            }
+            if let Some((re, im)) = crate::complex::eval_complex_f64(&rat) {
+                return Some(re.hypot(im) < 1e-12);
+            }
+        }
+        if let Some(val) = diff.eval(&std::collections::HashMap::new()) {
+            return Some(val.abs() < 1e-12);
+        }
+        if let Some((re, im)) = crate::complex::eval_complex_f64(&diff) {
+            return Some(re.hypot(im) < 1e-12);
+        }
+        return None;
+    }
+
+    Some(false)
+}
+
 pub fn eval_rel(env: &Env, op: RelOp, l: &Value, r: &Value) -> Option<bool> {
     match op {
         RelOp::Eq => Some(l == r),
         RelOp::Ne => Some(l != r),
         RelOp::Equal | RelOp::NotEq => {
-            let eq = if l == r {
-                Some(true)
-            } else if let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) {
-                let diff = Expr::sub(env.resolve_expr(&le), env.resolve_expr(&re));
-                if let Ok(simp) = crate::poly::ratsimp(&diff) {
-                    if simp.is_zero() {
-                        Some(true)
-                    } else if let Some(val) = simp.eval(&std::collections::HashMap::new()) {
-                        Some(val.abs() < 1e-12)
-                    } else {
-                        crate::complex::eval_complex_f64(&simp).map(|(re, im)| re.hypot(im) < 1e-12)
-                    }
-                } else {
-                    crate::complex::eval_complex_f64(&diff).map(|(re, im)| re.hypot(im) < 1e-12)
-                }
-            } else {
-                Some(false)
-            };
+            let eq = eval_equal_values(env, l, r);
             eq.map(|b| if op == RelOp::Equal { b } else { !b })
         }
         RelOp::Lt | RelOp::Le | RelOp::Gt | RelOp::Ge => {

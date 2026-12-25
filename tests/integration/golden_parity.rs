@@ -2696,6 +2696,7 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
                 // disturbing user variables in `session.env`.
                 let mut exp_env = sym_core::eval::Env::new();
                 exp_env.ibase = 10;
+                exp_env.assumptions = session.env.assumptions.clone();
                 match sym_core::eval::eval_stmt(&mut exp_env, &expected_stmt) {
                     Ok(v) => v,
                     Err(_) => sym_core::eval::eval_quoted(&session.env, &expected_stmt),
@@ -2877,4 +2878,49 @@ fn phase_f03_parity_gates() {
         }
     }
     assert!(failures.is_empty(), "G-F03 failed: {failures:#?}");
+}
+
+// ---- Phase F04 gate -----------------------------------------------------
+#[test]
+fn phase_f04_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References/maxima-5.50.0/tests");
+    assert!(
+        dir.exists(),
+        "G-F04 cannot pass without the upstream suites"
+    );
+
+    // (suite, minimum Total Pass Rate = passed / total_pairs)
+    let gates = [
+        ("rtest_carg.mac", 95.0),
+        ("rtest_sign.mac", 75.0),
+        ("rtest_equal.mac", 75.0),
+        ("rtestconjugate.mac", 75.0),
+        ("rtest_scalarp.mac", 75.0),
+        ("rtestifactor.mac", 85.0),
+        ("rtest_numth.mac", 75.0),
+    ];
+    let only = std::env::var("SUITE").ok();
+    let mut failures = Vec::new();
+    for (name, min) in gates {
+        if only.as_deref().is_some_and(|s| s != name) {
+            continue;
+        }
+        let st = run_eval_suite(&dir.join(name));
+        assert!(st.total_pairs > 0, "{name}: no pairs loaded");
+        let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
+        println!(
+            "F04 {name}: {}/{} ({rate:.1}%), need {min}%",
+            st.passed, st.total_pairs
+        );
+        for (i, inp, exp, got) in &st.mismatch_samples {
+            println!("  #{i}: `{inp}` expected `{exp}` got `{got}`");
+        }
+        if rate < min {
+            failures.push(format!("{name} {rate:.1}% < {min}%"));
+        }
+    }
+    assert!(failures.is_empty(), "G-F04 failed: {failures:#?}");
 }

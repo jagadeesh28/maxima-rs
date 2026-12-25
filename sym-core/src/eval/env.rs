@@ -325,6 +325,8 @@ pub struct Env {
     pub triginverses: crate::simp::TrigInversesMode,
     /// User pattern matching engine (`matcom.lisp` / `matrun.lisp`).
     pub pattern: crate::pattern::PatternEngine,
+    /// Original RHS `Stmt`s for `defrule` so replacements can evaluate (`[aa]`, `concat`, `if`).
+    pub rule_rhs_stmts: BTreeMap<String, Stmt>,
     /// Recursion depth tracker (guard at `256`).
     pub depth: usize,
 }
@@ -372,6 +374,7 @@ impl Env {
             logexpand: crate::simp::LogExpandMode::True,
             triginverses: crate::simp::TrigInversesMode::True,
             pattern: crate::pattern::PatternEngine::new(),
+            rule_rhs_stmts: BTreeMap::new(),
             depth: 0,
         }
     }
@@ -664,6 +667,8 @@ impl Env {
         self.array_funcs.clear();
         self.array_func_specs.clear();
         self.arrays.clear();
+        self.pattern = crate::pattern::PatternEngine::new();
+        self.rule_rhs_stmts.clear();
         self.assumptions = Assumptions::new();
         self.contexts = vec!["initial".to_string(), "global".to_string()];
         self.current_context = "initial".to_string();
@@ -683,9 +688,15 @@ impl Env {
             }
             "arrays" => {
                 self.arrays.clear();
+                self.pattern = crate::pattern::PatternEngine::new();
+                self.rule_rhs_stmts.clear();
                 self.array_func_specs.clear();
             }
-            "labels" | "rules" | "props" | "myoptions" => {}
+            "rules" => {
+                self.pattern = crate::pattern::PatternEngine::new();
+                self.rule_rhs_stmts.clear();
+            }
+            "labels" | "props" | "myoptions" => {}
             other => {
                 self.globals.remove(other);
                 self.funcs.remove(other);
@@ -721,16 +732,78 @@ impl Env {
 
     /// Build a [`crate::simp::SimpContext`] reflecting the current evaluator flags and assumptions.
     pub fn simp_ctx(&self) -> crate::simp::SimpContext<'_> {
+        let mut domain = self.domain;
+        let mut radexpand = self.radexpand;
+        let mut logexpand = self.logexpand;
+        let mut triginverses = self.triginverses;
+        let mut halfangles = self.halfangles;
+        let mut piargs = self.piargs;
+        let mut iargs = self.iargs;
+        let mut trigsign = self.trigsign;
+        let mut logarc = self.logarc;
+        for frame in &self.stack {
+            if let Some(Value::Bool(b)) = frame.vars.get("halfangles") {
+                halfangles = *b;
+            }
+            if let Some(Value::Bool(b)) = frame.vars.get("%piargs") {
+                piargs = *b;
+            }
+            if let Some(Value::Bool(b)) = frame.vars.get("%iargs") {
+                iargs = *b;
+            }
+            if let Some(Value::Bool(b)) = frame.vars.get("trigsign") {
+                trigsign = *b;
+            }
+            if let Some(Value::Bool(b)) = frame.vars.get("logarc") {
+                logarc = *b;
+            }
+            if let Some(Value::Symbol(s)) = frame.vars.get("domain") {
+                match s.as_str() {
+                    "real" => domain = crate::simp::DomainMode::Real,
+                    "complex" => domain = crate::simp::DomainMode::Complex,
+                    _ => {}
+                }
+            }
+            if let Some(v) = frame.vars.get("radexpand") {
+                match v {
+                    Value::Bool(true) => radexpand = crate::simp::RadExpandMode::True,
+                    Value::Bool(false) => radexpand = crate::simp::RadExpandMode::False,
+                    Value::Symbol(s) if s == "all" => radexpand = crate::simp::RadExpandMode::All,
+                    _ => {}
+                }
+            }
+            if let Some(v) = frame.vars.get("logexpand") {
+                match v {
+                    Value::Bool(true) => logexpand = crate::simp::LogExpandMode::True,
+                    Value::Bool(false) => logexpand = crate::simp::LogExpandMode::False,
+                    Value::Symbol(s) if s == "all" => logexpand = crate::simp::LogExpandMode::All,
+                    Value::Symbol(s) if s == "super" => {
+                        logexpand = crate::simp::LogExpandMode::Super
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(v) = frame.vars.get("triginverses") {
+                match v {
+                    Value::Bool(true) => triginverses = crate::simp::TrigInversesMode::True,
+                    Value::Bool(false) => triginverses = crate::simp::TrigInversesMode::False,
+                    Value::Symbol(s) if s == "all" => {
+                        triginverses = crate::simp::TrigInversesMode::All
+                    }
+                    _ => {}
+                }
+            }
+        }
         crate::simp::SimpContext {
-            domain: self.domain,
-            radexpand: self.radexpand,
-            logexpand: self.logexpand,
-            triginverses: self.triginverses,
-            halfangles: self.halfangles,
-            piargs: self.piargs,
-            iargs: self.iargs,
-            trigsign: self.trigsign,
-            logarc: self.logarc,
+            domain,
+            radexpand,
+            logexpand,
+            triginverses,
+            halfangles,
+            piargs,
+            iargs,
+            trigsign,
+            logarc,
             assumptions: Some(&self.assumptions),
         }
     }

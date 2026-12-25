@@ -98,5 +98,8 @@ pub use sym_core::simp;
 #[cfg(feature = "pattern")]
 pub use sym_core::pattern;
 
+#[cfg(feature = "numth")]
+pub use sym_core::numth;
+
 #[cfg(feature = "eval")]
 pub use sym_core::eval;

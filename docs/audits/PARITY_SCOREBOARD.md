@@ -5,29 +5,29 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 | Suite | Total Pairs | Passed | Symbolic / Numeric | Failed | Unsupported | Supported Pass Rate | Total Pass Rate |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `rtest1.mac` | 208 | 19 | 17 / 2 | 1 | 188 | 95.0% | 9.1% |
-| `rtest_trig.mac` | 187 | 143 | 103 / 40 | 42 | 2 | 77.3% | 76.5% |
+| `rtest_trig.mac` | 187 | 167 | 128 / 39 | 18 | 2 | 90.3% | 89.3% |
 | `rtest_integrate.mac` | 887 | 230 | 134 / 96 | 211 | 446 | 52.2% | 25.9% |
 | `rtest_limit.mac` | 289 | 47 | 45 / 2 | 2 | 240 | 95.9% | 16.3% |
 | `rtest_taylor.mac` | 242 | 52 | 44 / 8 | 9 | 181 | 85.2% | 21.5% |
 | `rtest_carg.mac` | 55 | 45 | 35 / 10 | 0 | 10 | 100.0% | 81.8% |
-| `rtest_sign.mac` | 656 | 303 | 303 / 0 | 169 | 184 | 64.2% | 46.2% |
+| `rtest_sign.mac` | 656 | 305 | 305 / 0 | 167 | 184 | 64.6% | 46.5% |
 | `rtest_laplace.mac` | 112 | 46 | 31 / 15 | 2 | 64 | 95.8% | 41.1% |
 | `rtestode.mac` | 109 | 53 | 39 / 14 | 15 | 41 | 77.9% | 48.6% |
 | `rtest_algsys.mac` | 75 | 35 | 12 / 23 | 15 | 25 | 70.0% | 46.7% |
 | `rtest_abs.mac` | 154 | 124 | 108 / 16 | 30 | 0 | 80.5% | 80.5% |
 | `rtest_atan2.mac` | 79 | 68 | 50 / 18 | 11 | 0 | 86.1% | 86.1% |
-| `rtest_log.mac` | 140 | 38 | 24 / 14 | 9 | 93 | 80.9% | 27.1% |
+| `rtest_log.mac` | 140 | 39 | 27 / 12 | 8 | 93 | 83.0% | 27.9% |
 | `rtest_power.mac` | 72 | 31 | 20 / 11 | 25 | 16 | 55.4% | 43.1% |
-| `rtest_sqrt.mac` | 316 | 167 | 141 / 26 | 149 | 0 | 52.8% | 52.8% |
+| `rtest_sqrt.mac` | 316 | 280 | 254 / 26 | 36 | 0 | 88.6% | 88.6% |
 | `rtest_sqdnst.mac` | 13 | 13 | 9 / 4 | 0 | 0 | 100.0% | 100.0% |
 | `rtest_signum.mac` | 109 | 7 | 7 / 0 | 4 | 98 | 63.6% | 6.4% |
 | `rtest_maxmin.mac` | 114 | 13 | 13 / 0 | 3 | 98 | 81.2% | 11.4% |
 | `rtest_allnummod.mac` | 572 | 44 | 44 / 0 | 9 | 519 | 83.0% | 7.7% |
-| `rtest_rules.mac` | 241 | 142 | 142 / 0 | 97 | 2 | 59.4% | 58.9% |
+| `rtest_rules.mac` | 241 | 158 | 157 / 1 | 81 | 2 | 66.1% | 65.6% |
 | `rtest_great.mac` | 31 | 28 | 27 / 1 | 2 | 1 | 93.3% | 90.3% |
 | `rtest_round.mac` | 101 | 81 | 81 / 0 | 20 | 0 | 80.2% | 80.2% |
 | `rtest_diff_invtrig.mac` | 22 | 22 | 11 / 11 | 0 | 0 | 100.0% | 100.0% |
-| **Total** | **4784** | **1751** | **1440 / 311** | **825** | **2208** | **68.0%** | **36.6%** |
+| **Total** | **4784** | **1907** | **1598 / 309** | **669** | **2208** | **74.0%** | **39.9%** |
 
 ---
 
@@ -41,7 +41,8 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 ### `rtest_trig.mac`
 - **Top unsupported:** `lisp:?floatp` (1), `parse:Parse error: Expected ',' or ')' at ':: b), save...` (1)
 - **Sample mismatches:**
-  - Pair #11: `ok` — expected `true`, got `bfloatp(cos(6/5)) and bfloatp(sin(6/5)) and bfloatp(tan(6/5)) and bfloatp((1/sin(6/5))) and bfloatp((1/cos(6/5))) and bfloatp((cos(6/5)/sin(6/5))) and bfloatp(cosh(6/5)) and bfloatp(sinh(6/5)) and bfloatp(tanh(6/5)) and bfloatp((1/sinh(6/5))) and bfloatp((1/cosh(6/5))) and bfloatp((cosh(6/5)/sinh(6/5)))`
+  - Pair #11: `ok` — expected `true`, got `false`
+  - Pair #30: `xtrig : taylor(xtrig - subst(x/2,x, append(trig, htrig)),x,0,5)` — expected `[0,0,0,0,0,0,0,0,0,0,0,0]`, got `[taylor(((((-1^floor(((1/2 * (%pi + x)) / %pi)))*sqrt((1 + cos(x))))/sqrt(2))+-cos((1/2 * x))),x,0,5),taylor(((((-1^floor(((1/2 * x) / %pi)))*sqrt((1 + (-cos(x)))))/sqrt(2))+-sin((1/2 * x))),x,0,5),0,taylor((((-1^-floor(((1/2 * x) / %pi)))/(sqrt((1 + (-cos(x))))/sqrt(2)))+-(1/sin((1/2 * x)))),x,0,5),taylor((((-1^-floor(((1/2 * (%pi + x)) / %pi)))/(sqrt((1 + cos(x)))/sqrt(2)))+-(1/cos((1/2 * x)))),x,0,5),taylor(((((-1^(-floor(((1/2 * x) / %pi))+floor(((1/2 * (%pi + x)) / %pi))))*sqrt((1 + cos(x))))/sqrt((1 + (-cos(x)))))+-(cos((1/2 * x))/sin((1/2 * x)))),x,0,5),(((-1+(sqrt(1/2)*sqrt(2)))+((x^4)*(-1/384+(1/384*(sqrt(1/2)*sqrt(2))))))+((x^2)*(-1/8+(1/8*(sqrt(1/2)*sqrt(2)))))),0,0,0,(((-1+((x^2)*(1/8+-(1/8/(sqrt(1/2)*sqrt(2))))))+((x^4)*(-5/384+-((1/384+(-1/8*((sqrt(1/2)*sqrt(2))*(1/8/(sqrt(1/2)*sqrt(2))))))/(sqrt(1/2)*sqrt(2))))))+(1/(sqrt(1/2)*sqrt(2)))),((((-2+(sqrt(2)/sqrt(1/2)))/x)+(x*((-1/6+-(sqrt(2)*(1/24/sqrt(1/2))))+((1/8*sqrt(2))/sqrt(1/2)))))+((x^3)*(((1/360+((1/384*sqrt(2))/sqrt(1/2)))+(-1/8*(sqrt(2)*(1/24/sqrt(1/2)))))+-(sqrt(2)*((1/1920+(-1/24*(sqrt(1/2)*(1/24/sqrt(1/2)))))/sqrt(1/2))))))]`
   - Pair #53: `block ([buggy : []],
   for f in invtrig do (
     triginverses : true,
@@ -56,7 +57,7 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
       if apply ('max, ev (xtrigi(), nouns)) >= 1.0e-12
         then buggy : cons (xtrigi, buggy))),
 
-  buggy)` — expected `[]`, got `ERR(runtime error: cannot apply nounify(cabs))`
+  buggy)` — expected `[]`, got `ERR(runtime error: apply expects (fn, list))`
   - Pair #55: `block ([buggy : []],
   for f in invhtrig do (
     triginverses : true,
@@ -71,14 +72,18 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
       if apply ('max, ev (xtrigi(), nouns)) >= 1.0e-12
         then buggy : cons (xtrigi, buggy))),
 
-  buggy)` — expected `[]`, got `ERR(runtime error: cannot apply nounify(cabs))`
+  buggy)` — expected `[]`, got `ERR(runtime error: apply expects (fn, list))`
   - Pair #63: `bfloat_trig_test(asin(x) + acos(x) - %pi/2, 1.0e-15)` — expected `true`, got `if unknown then true else maxerror`
-  - Pair #77: `rectform(log(u))` — expected `((%i*atan2(0, u))+ln(abs(u)))`, got `ln(u)`
-  - Pair #82: `sin(x/2)` — expected `(((-1^floor(((1/2 * x) / %pi)))*sqrt((1 + (-cos(x)))))/sqrt(2))`, got `(sqrt((1 + (-cos(x))))/sqrt(2))`
-  - Pair #87: `sin(x2/2)` — expected `-(sqrt((1 + (-cos(x2))))/sqrt(2))`, got `(sqrt((1 + (-cos(x2))))/sqrt(2))`
-  - Pair #91: `sin((2*%pi+%i*y2)/2)` — expected `(sqrt((1 + (-cosh(y2))))/sqrt(2))`, got `-(sqrt((1 + (-cos((%i * y2)))))/sqrt(2))`
-  - Pair #95: `sin((2*%pi+%i*yneg)/2)` — expected `(sqrt((1 + (-cosh(yneg))))/sqrt(2))`, got `-(sqrt((1 + (-cos((%i * yneg)))))/sqrt(2))`
-  - Pair #98: `cos(x/2)` — expected `(((-1^floor(((1/2 * (%pi + x)) / %pi)))*sqrt((1 + cos(x))))/sqrt(2))`, got `(sqrt((1 + cos(x)))/sqrt(2))`
+  - Pair #116: `sinh(%i*x1/2)` — expected `(((sqrt(1/2)*sqrt(((-1) + cos(x1))))*abs(x1))/x1)`, got `sinh(((1/2 * %i) * x1))`
+  - Pair #136: `map(lambda([x], asin(sin(x)) - (-min(2*%pi*floor(x/(2*%pi))-x+%pi,-2*%pi*floor(x/(2*%pi))+x-2*%pi)-max(x-2*%pi*floor(x/(2*%pi)),2*%pi*floor(x/(2*%pi))-x+%pi)-2*%pi*floor(x/(2*%pi))+x-%pi)), makelist(i/3,i,0,43))` — expected `[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]`, got `[(3*%pi),((-1+(3*%pi))+asin(sin(1/3))),((-2+(3*%pi))+asin(sin(2/3))),((-3+(3*%pi))+asin(sin(1))),((-4+(3*%pi))+asin(sin(4/3))),((-5+(3*%pi))+asin(sin(5/3))),((-6+(3*%pi))+asin(sin(2))),((-7+(3*%pi))+asin(sin(7/3))),((-8+(3*%pi))+asin(sin(8/3))),((-9+(3*%pi))+asin(sin(3))),((-10+(3*%pi))+asin(sin(10/3))),((-11+(3*%pi))+asin(sin(11/3))),((-12+(3*%pi))+asin(sin(4))),((-13+(3*%pi))+asin(sin(13/3))),((-14+(3*%pi))+asin(sin(14/3))),((-15+(3*%pi))+asin(sin(5))),((-16+(3*%pi))+asin(sin(16/3))),((-17+(3*%pi))+asin(sin(17/3))),((-18+(3*%pi))+asin(sin(6))),((-19/3+(2*%pi))+asin(sin(19/3))),((-20/3+(2*%pi))+asin(sin(20/3))),((-7+(2*%pi))+asin(sin(7))),((-22/3+(2*%pi))+asin(sin(22/3))),((-23/3+(2*%pi))+asin(sin(23/3))),((-8+(2*%pi))+asin(sin(8))),((-25/3+(2*%pi))+asin(sin(25/3))),((-26/3+(2*%pi))+asin(sin(26/3))),((-9+(2*%pi))+asin(sin(9))),((-28/3+(2*%pi))+asin(sin(28/3))),((-29/3+(2*%pi))+asin(sin(29/3))),((-10+(2*%pi))+asin(sin(10))),((-31/3+(2*%pi))+asin(sin(31/3))),((-32/3+(2*%pi))+asin(sin(32/3))),((-11+(2*%pi))+asin(sin(11))),((-34/3+(2*%pi))+asin(sin(34/3))),((-35/3+(2*%pi))+asin(sin(35/3))),((-12+(2*%pi))+asin(sin(12))),((-37/3+(2*%pi))+asin(sin(37/3))),((-38/3+(4*%pi))+asin(sin(38/3))),((-13+(4*%pi))+asin(sin(13))),((-40/3+(4*%pi))+asin(sin(40/3))),((-41/3+(4*%pi))+asin(sin(41/3))),((-14+(4*%pi))+asin(sin(14))),((-43/3+(4*%pi))+asin(sin(43/3)))]`
+  - Pair #144: `block([triginverses : all],
+   [acsc(csc(x)), acot(cot(x)), acos(cos(x)), asinh(sinh(x)), acosh(cosh(x)), atanh(tanh(x)),acoth(coth(x)), acsch(csch(x)), asech(sech(x))])` — expected `[x,x,x,x,x,x,x,x,x]`, got `[asin((1 / (1 / sin(x)))),atan((1 / (cos(x) / sin(x)))),x,ln((sqrt((1 + (sinh(x) ^ 2))) + sinh(x))),ln((sqrt(((-1) + (cosh(x) ^ 2))) + cosh(x))),(1/2*ln(((1 + tanh(x)) / (1 + (-tanh(x)))))),(1/2*ln(((1 + (cosh(x) / sinh(x))) / ((-1) + (cosh(x) / sinh(x)))))),ln((sqrt((1 + ((1 / (1 / sinh(x))) ^ 2))) + (1 / (1 / sinh(x))))),ln((sqrt(((-1) + ((1 / (1 / cosh(x))) ^ 2))) + (1 / (1 / cosh(x)))))]`
+  - Pair #152: `(ctxt : newcontext (),
+ assume (0 <= foo and foo <= %pi),
+ acos (cos (foo)))` — expected `foo`, got `acos(cos(foo))`
+  - Pair #161: `(load (pdiff),
+ kill (f, y),
+ expr:pderivop(f,1)((y))^2)` — expected `pderivop(f,1)(y)^2`, got `ERR(runtime error: cannot apply pderivop(f,1))`
 
 ### `rtest_integrate.mac`
 - **Top unsupported:** `fn:integrate` (131), `fn:expand` (120), `expected_parse_error` (83), `fn:diffcheck` (41), `fn:multthru` (13), `fn:round` (13), `fn:risch` (11), `fn:niceindices` (10), `defint_unevaluated` (7), `fn:freeof` (3)
@@ -204,7 +209,6 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #21: `conjugate(log(10+%i*y))` — expected `log(10-%i*y)`, got `((1/2 * ln((100 + (y * y)))) - (atan((y / 10)) * %i))`
   - Pair #44: `domain` — expected `real`, got `domain`
   - Pair #45: `logexpand` — expected `true`, got `logexpand`
-  - Pair #87: `imagpart(log(x))` — expected `atan2(0,x)`, got `0`
   - Pair #95: `integrate(z^(v-1)*log(z),z)` — expected `z^v*log(z)/v-z^v/v^2`, got `integrate(((z ^ (v - 1)) * ln(z)), z)`
   - Pair #105: `radcan(diff(integrate(1/z*log((a+b*z)/(c+d*z))^2,z), z) -...` — expected `0`, got `(((-(ln(((a + (z * b)) / (c + (z * d)))) ^ 2)) + (z * dif...`
 
@@ -224,20 +228,20 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 
 ### `rtest_sqrt.mac`
 - **Sample mismatches:**
-  - Pair #9: `limit([sqrt(inf), sqrt(-inf), sqrt(minf), sqrt(-minf), sqrt(infinity)])` — expected `[inf,infinity,infinity,inf,infinity]`, got `limit([sqrt(inf),sqrt((-inf)),sqrt(minf),sqrt((-minf)),sqrt(infinity)])`
-  - Pair #10: `limit(sqrt(x),x,inf)` — expected `inf`, got `limit(sqrt(x),x,inf)`
-  - Pair #11: `limit(sqrt(x),x,-inf)` — expected `infinity`, got `limit(sqrt(x),x,-inf)`
-  - Pair #12: `limit(sqrt(x),x,minf)` — expected `infinity`, got `limit(sqrt(x),x,minf)`
-  - Pair #13: `limit(sqrt(x),x,-minf)` — expected `inf`, got `(((((((((1+(((-minf*(1/-minf))+-1)*1/2))+((((-minf*(1/-minf))+-1)*((-minf*(1/-minf))+-1))*-1/8))+(((((-minf*(1/-minf))+-1)*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*1/16))+((((((-minf*(1/-minf))+-1)*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*-5/128))+(((((((-minf*(1/-minf))+-1)*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*7/256))+((((((((-minf*(1/-minf))+-1)*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*-21/1024))+(((((((((-minf*(1/-minf))+-1)*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*33/2048))+((((((((((-minf*(1/-minf))+-1)*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*((-minf*(1/-minf))+-1))*-429/32768))*(-minf^1/2))`
   - Pair #26: `closeto(
   sqrt(0.5b0*%i),
   0.500000000000000000000000000000000000000000000000000000000000000000000000b0 +
   0.500000000000000000000000000000000000000000000000000000000000000000000000b0*%i,
   1.0b-72)` — expected `true`, got `abs(((-1/2 + (-1/2 * %i)) + (sqrt(%i) * sqrt(1/2))))`
-  - Pair #33: `conjugate(sqrt(2+%i*y))` — expected `sqrt((2 + (-(%i * y))))`, got `((exp((1/4 * ln((4 + (y ^ 2)))))*cos((1/2 * atan((1/2 * y)))))+-((%i*exp((1/4 * ln((4 + (y ^ 2))))))*sin((1/2 * atan((1/2 * y))))))`
-  - Pair #37: `conjugate(sqrt(x+%i*y))` — expected `sqrt((x + (-(%i * y))))`, got `((exp((1/4 * ln(((x ^ 2) + (y ^ 2)))))*cos((1/2 * atan2(y, x))))+-((%i*exp((1/4 * ln(((x ^ 2) + (y ^ 2))))))*sin((1/2 * atan2(y, x)))))`
   - Pair #40: `sqrt(taylor(x,x,x0,2))` — expected `((sqrt(x0)+((1/2*(x+-x0))/sqrt(x0)))+-((1/8*((x+-x0)^2))/(x0^3/2)))`, got `sqrt(x)`
   - Pair #43: `taylor(sqrt(x), x, inf, 2)` — expected `sqrt(x)`, got `taylor(sqrt(x),x,inf,2)`
+  - Pair #44: `depends(y,x)` — expected `[y(x)]`, got `depends(y,x)`
+  - Pair #46: `ode2('diff(y,x)-y/(2*x), y, x)` — expected `y = (%c*sqrt(x))`, got `false`
+  - Pair #47: `ode2(4*'diff(y,x,2)*x^2+y, y, x)` — expected `y = (sqrt(x)*(%k1+(1/2*(%k2*ln(x)))))`, got `false`
+  - Pair #48: `depends([g,h],x)` — expected `[g(x),h(x)]`, got `depends([g,h],x)`
+  - Pair #49: `ode2('diff(y,x)-'diff(g(x),x)/(2*g(x))*y, y,x)` — expected `y = (%c*sqrt(g(x)))`, got `false`
+  - Pair #50: `ode2('diff(y,x)-('diff(g(x),x)/(2*g(x))+'diff(h(x),x)/h(x))*y, y, x), expand` — expected `y = ((%c*sqrt(g(x)))*h(x))`, got `false`
+  - Pair #51: `remove([y,g,h], depends)` — expected `done`, got `remove([y,g,h],depends)`
 
 ### `rtest_signum.mac`
 - **Top unsupported:** `expected_parse_error` (39), `fn:signum` (27), `parse_error:Syntax { message: "Parsing Failure: ContextError { context: [], cause: None }", remaining: "" }` (22), `fn:map` (4), `fn:rectform` (2), `fn:factor` (1), `fn:facts` (1), `fn:imagpart` (1), `parse_error` (1)
@@ -270,16 +274,16 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 ### `rtest_rules.mac`
 - **Top unsupported:** `parse:Parse error: Expected ',' or ')' at '::= buildq ...` (2)
 - **Sample mismatches:**
-  - Pair #11: `[ra (foobar), ri (17290), rs ("foobar"), rf (17.29), rb (false)]` — expected `[[foobar],1729,foobar1729,17,0]`, got `[[aa],1729,concat(ss,"1729"),false,if(false, 1, 0)]`
+  - Pair #11: `[ra (foobar), ri (17290), rs ("foobar"), rf (17.29), rb (false)]` — expected `[[foobar],1729,foobar1729,17,0]`, got `[[foobar],1729,foobar1729,false,0]`
   - Pair #12: `[ra (foo + bar), ri (17290.0), rs (foobar), rf (1729), rb (foo (bar))]` — expected `[false,false,false,false,false]`, got `[false,1729,false,false,false]`
   - Pair #13: `[pa (foobar), pi (17290), ps ("foobar"), pf (1729.0), pb (false)]` — expected `[[aa = foobar],[ii = 17290],[ss = foobar],[ff = 1729],[bb = false]]`, got `[[aa = foobar],[ii = 17290],[ss = "foobar"],false,[bb = false]]`
   - Pair #14: `[pa (foo + bar), pi (17290.0), ps (foobar), pf (1729), pb (foo (bar))]` — expected `[false,false,false,false,false]`, got `[false,[ii = 17290],false,false,false]`
-  - Pair #17: `[r1 (foo (bar)), r2 (log (u + v) < log (u - v))]` — expected `[bar(foo),(u+v) < (u+-v)]`, got `[bar(foo),false]`
-  - Pair #18: `[p1 (foo (bar)), p2 (log (u + v) < log (u - v))]` — expected `[[b = bar,a = foo],[y = (u+-v),x = (u+v),f = log]]`, got `[[a = foo,b = bar],false]`
-  - Pair #23: `[log (u + v) < log (u - v), cosh (u + v) < cosh (u - v)]` — expected `[(u+v) < (u+-v),cosh((u + v)) < cosh((u + (-v)))]`, got `[ln((u + v)) < ln((u + (-v))),cosh((u + v)) < cosh((u + (-v)))]`
-  - Pair #24: `[sinh (u + v) > sinh (u * v), sin (u + v) > sin (u * v)]` — expected `[(u+v) > (u*v),sin((u + v)) > sin((u * v))]`, got `[sinh((u + v)) > sinh((u * v)),sin((u + v)) > sin((u * v))]`
-  - Pair #32: `[fb1 (100), fb2 (100), fb3 (100), fb4 (100), fb5 (100), fb6 (100), fb7 (100)]` — expected `[gb(100),gb(100),gb(100),gb(100),gb(100),gb(100),gb(100)]`, got `[gb(100),fb2(100),fb3(100),fb4(100),fb5(100),fb6(100),fb7(100)]`
-  - Pair #37: `[fc1 (x + y), fc2 (x + y), fc3 (x + y), fc4 (x + y), fc5 (x + y), fc6 (x + y)]` — expected `[gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y))]`, got `[fc1((x+y)),fc2((x+y)),fc3((x+y)),fc4((x+y)),fc5((x+y)),fc6((x+y))]`
+  - Pair #18: `[p1 (foo (bar)), p2 (log (u + v) < log (u - v))]` — expected `[[b = bar,a = foo],[y = (u+-v),x = (u+v),f = log]]`, got `[[a = foo,b = bar],[f = log,x = (u+v),y = (u+-v)]]`
+  - Pair #32: `[fb1 (100), fb2 (100), fb3 (100), fb4 (100), fb5 (100), fb6 (100), fb7 (100)]` — expected `[gb(100),gb(100),gb(100),gb(100),gb(100),gb(100),gb(100)]`, got `[gb(100),gb(100),fb3(100),fb4(100),gb(100),fb6(100),fb7(100)]`
+  - Pair #37: `[fc1 (x + y), fc2 (x + y), fc3 (x + y), fc4 (x + y), fc5 (x + y), fc6 (x + y)]` — expected `[gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y))]`, got `[gc((x + y)),fc2((x+y)),fc3((x+y)),fc4((x+y)),fc5((x+y)),fc6((x+y))]`
+  - Pair #40: `L` — expected `[fc1((%i+y)),fc2((%i+y)),fc3((%i+y)),fc4((%i+y)),fc5((%i+y)),fc6((%i+y))]`, got `[gc((%i + y)),fc2((%i+y)),fc3((%i+y)),fc4((%i+y)),fc5((%i+y)),fc6((%i+y))]`
+  - Pair #44: `[f2b1 (100), f2b2 (100), f2b3 (100), f2b4 (100), f2b5 (100), f2b6 (100), f2b7 (100)]` — expected `[gb(100),gb(100),gb(100),gb(100),gb(100),gb(100),gb(100)]`, got `[gb(100),gb(100),f2b3(100),f2b4(100),gb(100),f2b6(100),f2b7(100)]`
+  - Pair #49: `[f2c1 (x + y), f2c2 (x + y), f2c3 (x + y), f2c4 (x + y), f2c5 (x + y), f2c6 (x + y)]` — expected `[gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y))]`, got `[gc((x + y)),f2c2((x+y)),f2c3((x+y)),f2c4((x+y)),f2c5((x+y)),f2c6((x+y))]`
 
 ### `rtest_great.mac`
 - **Top unsupported:** `lisp:?great` (1)

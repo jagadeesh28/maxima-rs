@@ -104,36 +104,68 @@ where
     }
 
     // Commutative / associative matching for n-ary Add.
-    if matches!(pat, Expr::Add(_, _)) && matches!(tgt, Expr::Add(_, _)) {
+    if matches!(pat, Expr::Add(_, _)) {
         let p_terms = flatten_add(pat);
-        let t_terms = flatten_add(tgt);
-        if match_ac_list(
-            &p_terms,
-            &t_terms,
-            env,
-            bindings,
-            depth + 1,
-            true,
-            eval_custom,
-        ) {
-            return true;
+        if matches!(tgt, Expr::Add(_, _)) {
+            let t_terms = flatten_add(tgt);
+            if match_ac_list(
+                &p_terms,
+                &t_terms,
+                env,
+                bindings,
+                depth + 1,
+                true,
+                eval_custom,
+            ) {
+                return true;
+            }
+        } else {
+            // Maxima identity-element fallback: `xx + yy` matches `tgt` as `0 + tgt`
+            let t_terms = vec![Expr::int(0), tgt.clone()];
+            if match_ac_list(
+                &p_terms,
+                &t_terms,
+                env,
+                bindings,
+                depth + 1,
+                true,
+                eval_custom,
+            ) {
+                return true;
+            }
         }
     }
 
     // Commutative / associative matching for n-ary Mul.
-    if matches!(pat, Expr::Mul(_, _)) && matches!(tgt, Expr::Mul(_, _)) {
+    if matches!(pat, Expr::Mul(_, _)) {
         let p_factors = flatten_mul(pat);
-        let t_factors = flatten_mul(tgt);
-        if match_ac_list(
-            &p_factors,
-            &t_factors,
-            env,
-            bindings,
-            depth + 1,
-            false,
-            eval_custom,
-        ) {
-            return true;
+        if matches!(tgt, Expr::Mul(_, _)) {
+            let t_factors = flatten_mul(tgt);
+            if match_ac_list(
+                &p_factors,
+                &t_factors,
+                env,
+                bindings,
+                depth + 1,
+                false,
+                eval_custom,
+            ) {
+                return true;
+            }
+        } else {
+            // Maxima identity-element fallback: `xx * yy` matches `tgt` as `1 * tgt`
+            let t_factors = vec![Expr::int(1), tgt.clone()];
+            if match_ac_list(
+                &p_factors,
+                &t_factors,
+                env,
+                bindings,
+                depth + 1,
+                false,
+                eval_custom,
+            ) {
+                return true;
+            }
         }
     }
 
@@ -206,6 +238,45 @@ where
                     *bindings = snap;
                     return false;
                 }
+            }
+            true
+        }
+        (Expr::Call(np, ap), tgt) if ap.len() == 1 && env.is_declared(np) => {
+            let builtin = match tgt {
+                Expr::Ln(a) => Some(("log", a.as_ref())),
+                Expr::Sin(a) => Some(("sin", a.as_ref())),
+                Expr::Cos(a) => Some(("cos", a.as_ref())),
+                Expr::Tan(a) => Some(("tan", a.as_ref())),
+                Expr::Sinh(a) => Some(("sinh", a.as_ref())),
+                Expr::Cosh(a) => Some(("cosh", a.as_ref())),
+                Expr::Tanh(a) => Some(("tanh", a.as_ref())),
+                Expr::Asin(a) => Some(("asin", a.as_ref())),
+                Expr::Acos(a) => Some(("acos", a.as_ref())),
+                Expr::Atan(a) => Some(("atan", a.as_ref())),
+                Expr::Exp(a) => Some(("exp", a.as_ref())),
+                Expr::Sqrt(a) => Some(("sqrt", a.as_ref())),
+                Expr::Abs(a) => Some(("abs", a.as_ref())),
+                _ => None,
+            };
+            let Some((fn_name, arg)) = builtin else {
+                return false;
+            };
+            let snap = bindings.clone();
+            let head_expr = Expr::var(fn_name);
+            if let Some(prev) = bindings.get(np) {
+                if !alike1(prev, &head_expr) {
+                    return false;
+                }
+            } else if let Some(pred) = env.get(np)
+                && pred.matches_with_eval(&head_expr, eval_custom)
+            {
+                bindings.insert(np.clone(), head_expr);
+            } else {
+                return false;
+            }
+            if !match_inner(&ap[0], arg, env, bindings, depth + 1, eval_custom) {
+                *bindings = snap;
+                return false;
             }
             true
         }
@@ -377,7 +448,7 @@ where
 }
 
 /// Map a transformation function to the immediate subexpressions of `expr`.
-fn map_children(expr: &Expr, f: &dyn Fn(&Expr) -> Expr) -> Expr {
+fn map_children(expr: &Expr, f: &mut dyn FnMut(&Expr) -> Expr) -> Expr {
     match expr {
         Expr::Add(a, b) => Expr::add(f(a), f(b)),
         Expr::Sub(a, b) => Expr::sub(f(a), f(b)),
@@ -404,7 +475,15 @@ fn map_children(expr: &Expr, f: &dyn Fn(&Expr) -> Expr) -> Expr {
         Expr::Integral(a, b) => Expr::integral(f(a), f(b)),
         Expr::Sum(e, v, lo, hi) => Expr::sum(f(e), f(v), f(lo), f(hi)),
         Expr::Matrix(rows) => {
-            Expr::matrix(rows.iter().map(|r| r.iter().map(f).collect()).collect())
+            let mut new_rows = Vec::with_capacity(rows.len());
+            for r in rows {
+                let mut new_row = Vec::with_capacity(r.len());
+                for c in r {
+                    new_row.push(f(c));
+                }
+                new_rows.push(new_row);
+            }
+            Expr::matrix(new_rows)
         }
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(k, args) => Expr::SpecialFn(*k, args.iter().map(f).collect()),
@@ -499,6 +578,20 @@ impl PatternEngine {
         self.apply1(expr, &names)
     }
 
+    pub fn tellsimp_rules(&self) -> Vec<RuleDef> {
+        self.tellsimp_order
+            .iter()
+            .filter_map(|n| self.rules.get(n).cloned())
+            .collect()
+    }
+
+    pub fn tellsimpafter_rules(&self) -> Vec<RuleDef> {
+        self.tellsimpafter_order
+            .iter()
+            .filter_map(|n| self.rules.get(n).cloned())
+            .collect()
+    }
+
     /// `apply1(expr, r1, r2, ...)`: apply `r1` repeatedly top-down to fixed point, then `r2`, etc.
     pub fn apply1(&self, expr: &Expr, rule_names: &[&str]) -> Expr {
         let mut cur = expr.clone();
@@ -545,12 +638,21 @@ impl PatternEngine {
 }
 
 fn apply_top_down_fixed(rule: &RuleDef, expr: &Expr) -> Expr {
+    apply_top_down_fixed_with_eval(rule, expr, &mut |_, _| false)
+}
+
+/// Apply a single rule top-down to fixed point using `eval_custom` for
+/// [`crate::pattern::MatchPred::Custom`] predicates.
+pub fn apply_top_down_fixed_with_eval<F>(rule: &RuleDef, expr: &Expr, eval_custom: &mut F) -> Expr
+where
+    F: FnMut(&str, &Expr) -> bool,
+{
     let mut cur = expr.clone();
     for _ in 0..MAX_RULE_ITERATIONS {
         if crate::cancel::is_cancelled() {
             break;
         }
-        let next = apply_top_down_step(rule, &cur);
+        let next = apply_top_down_step_with_eval(rule, &cur, eval_custom);
         if next == cur {
             break;
         }
@@ -559,14 +661,31 @@ fn apply_top_down_fixed(rule: &RuleDef, expr: &Expr) -> Expr {
     cur
 }
 
-fn apply_top_down_step(rule: &RuleDef, expr: &Expr) -> Expr {
+/// Apply a slice of rules in order (top-down fixed point each) using `eval_custom`.
+pub fn apply_rules_with_eval<F>(rules: &[RuleDef], expr: &Expr, eval_custom: &mut F) -> Expr
+where
+    F: FnMut(&str, &Expr) -> bool,
+{
+    let mut cur = expr.clone();
+    for rule in rules {
+        cur = apply_top_down_fixed_with_eval(rule, &cur, eval_custom);
+    }
+    cur
+}
+
+fn apply_top_down_step_with_eval<F>(rule: &RuleDef, expr: &Expr, eval_custom: &mut F) -> Expr
+where
+    F: FnMut(&str, &Expr) -> bool,
+{
     if crate::cancel::is_cancelled() {
         return expr.clone();
     }
-    if let Some(replaced) = apply_rule_once(rule, expr) {
+    if let Some(replaced) = apply_rule_once_with_eval(rule, expr, eval_custom) {
         return replaced;
     }
-    map_children(expr, &|child| apply_top_down_step(rule, child))
+    map_children(expr, &mut |child| {
+        apply_top_down_step_with_eval(rule, child, &mut *eval_custom)
+    })
 }
 
 fn apply2_once(rules: &[&RuleDef], expr: &Expr) -> Expr {
@@ -578,7 +697,7 @@ fn apply2_once(rules: &[&RuleDef], expr: &Expr) -> Expr {
             return replaced;
         }
     }
-    map_children(expr, &|child| apply2_once(rules, child))
+    map_children(expr, &mut |child| apply2_once(rules, child))
 }
 
 fn apply_bottom_up_fixed(rule: &RuleDef, expr: &Expr) -> Expr {
@@ -600,6 +719,6 @@ fn apply_bottom_up_step(rule: &RuleDef, expr: &Expr) -> Expr {
     if crate::cancel::is_cancelled() {
         return expr.clone();
     }
-    let mapped = map_children(expr, &|child| apply_bottom_up_step(rule, child));
+    let mapped = map_children(expr, &mut |child| apply_bottom_up_step(rule, child));
     apply_rule_once(rule, &mapped).unwrap_or(mapped)
 }

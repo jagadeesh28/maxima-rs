@@ -95,6 +95,7 @@ jobs:
           - transform
           - assume
           - pattern
+          - numth
           - eval
     steps:
       - uses: actions/checkout@v4

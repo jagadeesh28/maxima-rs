@@ -364,6 +364,14 @@ pub fn rectform(expr: &Expr) -> (Expr, Expr) {
                     };
                     return (real_part, Expr::pi());
                 }
+                if matches!(&u, Expr::Const(r) if r.is_positive())
+                    || matches!(u, Expr::Pi | Expr::E)
+                {
+                    return (Expr::ln(u), Expr::int(0));
+                }
+                if matches!(u, Expr::Var(_)) {
+                    return (Expr::ln(Expr::abs(u.clone())), Expr::atan2(Expr::int(0), u));
+                }
                 return (Expr::ln(u), Expr::int(0));
             }
             // Real part: 1/2 * ln(u^2 + v^2)
@@ -929,11 +937,170 @@ pub fn imagpart(expr: &Expr) -> Expr {
 
 /// Compute the complex conjugate $expr^* = u - i \cdot v$.
 pub fn conjugate(expr: &Expr) -> Expr {
-    let (u, v) = rectform(expr);
-    if v.is_zero() {
-        return u;
+    #[cfg(feature = "assume")]
+    {
+        let ctx = crate::assume::Assumptions::new();
+        conjugate_with_assumptions(expr, &ctx)
     }
-    rectform_expr(&smart_sub(u, smart_mul(Expr::i(), v)))
+    #[cfg(not(feature = "assume"))]
+    {
+        if let Expr::Sqrt(z) = expr {
+            let (re, im) = rectform(z);
+            let off_neg_real_axis = !im.is_zero()
+                || matches!(&re, Expr::Const(r) if !r.is_negative())
+                || matches!(re, Expr::Pi | Expr::E);
+            if off_neg_real_axis {
+                return Expr::sqrt(conjugate(z));
+            }
+            return Expr::Call("conjugate".to_string(), vec![expr.clone()]);
+        }
+        let (u, v) = rectform(expr);
+        if v.is_zero() {
+            return u;
+        }
+        rectform_expr(&smart_sub(u, smart_mul(Expr::i(), v)))
+    }
+}
+
+/// Compute the complex conjugate respecting declared properties and branch-cut guards.
+///
+/// Citations: Maxima 5.50 `src/conjugate.lisp` (`simp-conjugate`, `manifestly-real-p`,
+/// `manifestly-pure-imaginary-p`, `off-negative-real-axisp`).
+#[cfg(feature = "assume")]
+pub fn conjugate_with_assumptions(expr: &Expr, ctx: &crate::assume::Assumptions) -> Expr {
+    use crate::assume::{PropertyKind, Sign, featurep};
+
+    let off_neg_real_axis = |z: &Expr| -> bool {
+        let (re, im) = rectform(z);
+        if !im.is_zero() {
+            return true;
+        }
+        matches!(ctx.csign(&re), Sign::Pos | Sign::Zero | Sign::NonNeg)
+    };
+
+    match expr {
+        Expr::Const(_) | Expr::Pi | Expr::E => expr.clone(),
+        Expr::I => smart_neg(Expr::i()),
+        Expr::Var(v) => {
+            if matches!(v.as_str(), "inf" | "minf" | "zeroa" | "zerob" | "%phi" | "%gamma") {
+                return expr.clone();
+            }
+            if featurep(ctx, expr, PropertyKind::Imaginary) {
+                return smart_neg(expr.clone());
+            }
+            if featurep(ctx, expr, PropertyKind::Complex)
+                && !featurep(ctx, expr, PropertyKind::Real)
+            {
+                return Expr::Call("conjugate".to_string(), vec![expr.clone()]);
+            }
+            // Maxima default: undeclared symbols are real unless declared complex/imaginary.
+            expr.clone()
+        }
+        Expr::Call(name, args) if name == "conjugate" && args.len() == 1 => args[0].clone(),
+        Expr::Neg(a) => smart_neg(conjugate_with_assumptions(a, ctx)),
+        Expr::Add(a, b) => smart_add(
+            conjugate_with_assumptions(a, ctx),
+            conjugate_with_assumptions(b, ctx),
+        ),
+        Expr::Sub(a, b) => smart_sub(
+            conjugate_with_assumptions(a, ctx),
+            conjugate_with_assumptions(b, ctx),
+        ),
+        Expr::Mul(a, b) => smart_mul(
+            conjugate_with_assumptions(a, ctx),
+            conjugate_with_assumptions(b, ctx),
+        ),
+        Expr::Div(a, b) => smart_div(
+            conjugate_with_assumptions(a, ctx),
+            conjugate_with_assumptions(b, ctx),
+        ),
+        Expr::Abs(_) => expr.clone(),
+        Expr::Exp(a) => Expr::exp(conjugate_with_assumptions(a, ctx)),
+        Expr::Sin(a) => Expr::sin(conjugate_with_assumptions(a, ctx)),
+        Expr::Cos(a) => Expr::cos(conjugate_with_assumptions(a, ctx)),
+        Expr::Tan(a) => Expr::tan(conjugate_with_assumptions(a, ctx)),
+        Expr::Sinh(a) => Expr::sinh(conjugate_with_assumptions(a, ctx)),
+        Expr::Cosh(a) => Expr::cosh(conjugate_with_assumptions(a, ctx)),
+        Expr::Tanh(a) => Expr::tanh(conjugate_with_assumptions(a, ctx)),
+        Expr::Atan(a) => Expr::atan(conjugate_with_assumptions(a, ctx)),
+        // Branch-cut guarded functions (conjugate.lisp)
+        Expr::Sqrt(z) => {
+            if off_neg_real_axis(z) {
+                Expr::sqrt(conjugate_with_assumptions(z, ctx))
+            } else {
+                Expr::Call("conjugate".to_string(), vec![expr.clone()])
+            }
+        }
+        Expr::Ln(z) => {
+            if off_neg_real_axis(z) {
+                Expr::ln(conjugate_with_assumptions(z, ctx))
+            } else {
+                Expr::Call("conjugate".to_string(), vec![expr.clone()])
+            }
+        }
+        Expr::Asin(z) => {
+            let (re, im) = rectform(z);
+            let on_real_inside = im.is_zero()
+                && ctx.is(&re, crate::assume::Comparison::GreaterThanOrEqual, &Expr::int(-1))
+                    == crate::assume::PredicateResult::True
+                && ctx.is(&re, crate::assume::Comparison::LessThanOrEqual, &Expr::int(1))
+                    == crate::assume::PredicateResult::True;
+            if !im.is_zero() || on_real_inside {
+                Expr::asin(conjugate_with_assumptions(z, ctx))
+            } else {
+                Expr::Call("conjugate".to_string(), vec![expr.clone()])
+            }
+        }
+        Expr::Acos(z) => {
+            let (re, im) = rectform(z);
+            let on_real_inside = im.is_zero()
+                && ctx.is(&re, crate::assume::Comparison::GreaterThanOrEqual, &Expr::int(-1))
+                    == crate::assume::PredicateResult::True
+                && ctx.is(&re, crate::assume::Comparison::LessThanOrEqual, &Expr::int(1))
+                    == crate::assume::PredicateResult::True;
+            if !im.is_zero() || on_real_inside {
+                Expr::acos(conjugate_with_assumptions(z, ctx))
+            } else {
+                Expr::Call("conjugate".to_string(), vec![expr.clone()])
+            }
+        }
+        Expr::Pow(base, exp) => {
+            if matches!(exp.as_ref(), Expr::Const(r) if Rat::is_integer(r)) {
+                return Expr::pow(conjugate_with_assumptions(base, ctx), exp.as_ref().clone());
+            }
+            if off_neg_real_axis(base) {
+                return Expr::pow(
+                    conjugate_with_assumptions(base, ctx),
+                    conjugate_with_assumptions(exp, ctx),
+                );
+            }
+            Expr::Call("conjugate".to_string(), vec![expr.clone()])
+        }
+        Expr::Call(name, args) if args.len() == 1 => match name.as_str() {
+            "asinh" => Expr::Call(
+                "asinh".to_string(),
+                vec![conjugate_with_assumptions(&args[0], ctx)],
+            ),
+            "cabs" => expr.clone(),
+            "carg" => expr.clone(),
+            _ => {
+                let (u, v) = rectform(expr);
+                if v.is_zero() {
+                    u
+                } else {
+                    Expr::Call("conjugate".to_string(), vec![expr.clone()])
+                }
+            }
+        },
+        _ => {
+            let (u, v) = rectform(expr);
+            if v.is_zero() {
+                u
+            } else {
+                rectform_expr(&smart_sub(u, smart_mul(Expr::i(), v)))
+            }
+        }
+    }
 }
 
 /// Compute the complex argument (phase angle) $\operatorname{carg}(expr) \in (-\pi, \pi]$.
@@ -962,6 +1129,12 @@ pub fn carg_with_assumptions(expr: &Expr, ctx: &crate::assume::Assumptions) -> E
         Expr::Var(s) if s == "inf" => Expr::int(0),
         Expr::Var(s) if s == "minf" => Expr::pi(),
         Expr::Var(s) if s == "infinity" => Expr::var("ind"),
+        Expr::Var(_)
+            if crate::assume::featurep(ctx, expr, crate::assume::PropertyKind::Complex)
+                && !crate::assume::featurep(ctx, expr, crate::assume::PropertyKind::Real) =>
+        {
+            Expr::Call("carg".to_string(), vec![expr.clone()])
+        }
         Expr::Neg(a) => match a.as_ref() {
             Expr::Var(s) if s == "inf" => Expr::pi(),
             Expr::Var(s) if s == "minf" => Expr::int(0),
@@ -1001,6 +1174,49 @@ pub fn carg_with_assumptions(expr: &Expr, ctx: &crate::assume::Assumptions) -> E
             carg_pair(&u, &v, ctx)
         }
         Expr::Sqrt(a) => smart_div(carg_with_assumptions(a, ctx), Expr::int(2)),
+        Expr::Call(name, args) if name == "signum" && args.len() == 1 => {
+            carg_with_assumptions(&args[0], ctx)
+        }
+        Expr::Pow(base, exp) => {
+            let exp_is_complex = crate::assume::featurep(
+                ctx,
+                exp,
+                crate::assume::PropertyKind::Complex,
+            ) && !crate::assume::featurep(
+                ctx,
+                exp,
+                crate::assume::PropertyKind::Real,
+            );
+            let (re_e, im_e) = if exp_is_complex {
+                (
+                    Expr::Call("realpart".to_string(), vec![exp.as_ref().clone()]),
+                    Expr::Call("imagpart".to_string(), vec![exp.as_ref().clone()]),
+                )
+            } else {
+                rectform(exp)
+            };
+            let base_is_complex = crate::assume::featurep(
+                ctx,
+                base,
+                crate::assume::PropertyKind::Complex,
+            ) && !crate::assume::featurep(
+                ctx,
+                base,
+                crate::assume::PropertyKind::Real,
+            );
+            let r_b = if !base_is_complex && ctx.csign(base) == Sign::Pos {
+                base.as_ref().clone()
+            } else {
+                Expr::abs(base.as_ref().clone())
+            };
+            let t_b = carg_with_assumptions(base, ctx);
+            let theta = smart_add(smart_mul(re_e, t_b), smart_mul(im_e, Expr::ln(r_b)));
+            if theta.is_zero() {
+                Expr::int(0)
+            } else {
+                Expr::atan2(Expr::sin(theta.clone()), Expr::cos(theta))
+            }
+        }
         Expr::Exp(a) => {
             let (u, v) = rectform(a);
             if v.is_zero() && ctx.csign(&u) != Sign::Complex {

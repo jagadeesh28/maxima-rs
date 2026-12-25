@@ -129,8 +129,23 @@ pub fn try_eval_special_form(
         "matchdeclare" => {
             let mut i = 0;
             while i + 1 < args.len() {
-                let pred_name = args[i + 1].to_maxima_string();
-                let pred = crate::pattern::MatchPred::from_name(&pred_name);
+                let pred = match &args[i + 1] {
+                    Stmt::Call(pname, pargs)
+                        if pargs.is_empty() && matches!(pname.as_ref(), Stmt::Var(_)) =>
+                    {
+                        if let Stmt::Var(pn) = pname.as_ref() {
+                            crate::pattern::MatchPred::from_name(pn)
+                        } else {
+                            crate::pattern::MatchPred::from_name(&pname.to_maxima_string())
+                        }
+                    }
+                    Stmt::Call(pname, pargs) if matches!(pname.as_ref(), Stmt::Var(pn) if pn == "freeof") =>
+                    {
+                        let vars = pargs.iter().map(Stmt::to_maxima_string).collect();
+                        crate::pattern::MatchPred::FreeOf(vars)
+                    }
+                    other => crate::pattern::MatchPred::from_name(&other.to_maxima_string()),
+                };
                 match &args[i] {
                     Stmt::Var(v) => env.pattern.match_env.declare(v.clone(), pred),
                     Stmt::List(items) => {
@@ -163,6 +178,7 @@ pub fn try_eval_special_form(
                 let pat = stmt_to_pattern_expr(env, &args[1])?;
                 let rep = stmt_to_pattern_expr(env, &args[2])?;
                 env.pattern.defrule(rname.clone(), pat, rep);
+                env.rule_rhs_stmts.insert(rname.clone(), args[2].clone());
                 return Ok(Some(Value::Symbol(rname.clone())));
             }
             Ok(Some(Value::Bool(false)))
@@ -611,34 +627,35 @@ fn eval_declare(env: &mut Env, args: &[Stmt]) -> EvalResult {
     if args.len() < 2 {
         return Ok(Value::Done);
     }
-    let vars = match eval_stmt(env, &args[0])? {
-        Value::List(vs) => vs,
-        v => vec![v],
-    };
-    let prop_name = match &args[1] {
-        Stmt::Var(s) => s.as_str(),
-        _ => return Ok(Value::Done),
-    };
-    let prop = match prop_name {
-        "integer" => Some(PropertyKind::Integer),
-        "noninteger" => Some(PropertyKind::NonInteger),
-        "even" => Some(PropertyKind::Even),
-        "odd" => Some(PropertyKind::Odd),
-        "real" => Some(PropertyKind::Real),
-        "complex" => Some(PropertyKind::Complex),
-        "rational" => Some(PropertyKind::Rational),
-        "irrational" => Some(PropertyKind::Irrational),
-        "imaginary" => None,
-        _ => None,
-    };
-    if let Some(p) = prop {
-        for v in vars {
-            if let Some(name) = v.as_symbol_name()
-                && let Ok(next) = env.assumptions.assume(Fact::Prop(Expr::var(name), p))
-            {
-                env.assumptions = next;
+    let mut i = 0;
+    while i + 1 < args.len() {
+        let vars = match eval_stmt(env, &args[i])? {
+            Value::List(vs) => vs,
+            v => vec![v],
+        };
+        let props = match &args[i + 1] {
+            Stmt::List(ps) => ps
+                .iter()
+                .filter_map(|s| match s {
+                    Stmt::Var(p) => Some(p.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            Stmt::Var(s) => vec![s.as_str()],
+            _ => Vec::new(),
+        };
+        for prop_name in props {
+            if let Some(p) = PropertyKind::from_name(prop_name) {
+                for v in &vars {
+                    if let Some(name) = v.as_symbol_name()
+                        && let Ok(next) = env.assumptions.assume(Fact::Prop(Expr::var(name), p))
+                    {
+                        env.assumptions = next;
+                    }
+                }
             }
         }
+        i += 2;
     }
     Ok(Value::Done)
 }
@@ -647,6 +664,12 @@ fn eval_declare(env: &mut Env, args: &[Stmt]) -> EvalResult {
 pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
     // 1. Check `nset` functions first
     if let Some(res) = nset::try_call_nset(env, name, &args) {
+        return res;
+    }
+
+    // 2. Check `numth` / `ifactor` functions
+    #[cfg(feature = "numth")]
+    if let Some(res) = try_call_numth(name, &args) {
         return res;
     }
 
@@ -935,6 +958,83 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             [v] => Ok(Value::Bool(matches!(v, Value::Str(_)))),
             _ => Err(EvalError::Runtime("stringp expects 1 arg".into())),
         },
+        "featurep" => match args.as_slice() {
+            [expr_v, feat_v] => {
+                let Some(feat) = feat_v.as_symbol_name() else {
+                    return Ok(Value::Bool(false));
+                };
+                if let Some(prop) = PropertyKind::from_name(feat) {
+                    if let Some(e) = expr_v.as_expr()
+                        && crate::assume::featurep(&env.assumptions, &e, prop)
+                    {
+                        return Ok(Value::Bool(true));
+                    }
+                    // Built-in increasing functions fallback
+                    if prop == PropertyKind::Increasing {
+                        let s = expr_v.as_symbol_name().unwrap_or("");
+                        return Ok(Value::Bool(matches!(
+                            s,
+                            "log" | "ln" | "sinh" | "atan" | "asinh" | "atanh" | "exp" | "sqrt"
+                        )));
+                    }
+                }
+                Ok(Value::Bool(false))
+            }
+            _ => Err(EvalError::Runtime("featurep expects 2 args".into())),
+        },
+        "scalarp" => match args.as_slice() {
+            [expr_v] => {
+                if let Some(e) = expr_v.as_expr() {
+                    Ok(Value::Bool(crate::assume::scalarp(&env.assumptions, &e)))
+                } else {
+                    Ok(Value::Bool(!matches!(expr_v, Value::List(_) | Value::Matrix(_))))
+                }
+            }
+            _ => Err(EvalError::Runtime("scalarp expects 1 arg".into())),
+        },
+        "nonscalarp" => match args.as_slice() {
+            [expr_v] => {
+                if let Some(e) = expr_v.as_expr() {
+                    Ok(Value::Bool(crate::assume::nonscalarp(&env.assumptions, &e)))
+                } else {
+                    Ok(Value::Bool(matches!(expr_v, Value::List(_) | Value::Matrix(_))))
+                }
+            }
+            _ => Err(EvalError::Runtime("nonscalarp expects 1 arg".into())),
+        },
+        "remove" => match args.as_slice() {
+            [vars_v, prop_v] => {
+                let vars = match vars_v {
+                    Value::List(vs) => vs.clone(),
+                    v => vec![v.clone()],
+                };
+                if let Some(prop_name) = prop_v.as_symbol_name()
+                    && let Some(prop) = PropertyKind::from_name(prop_name)
+                {
+                    for v in vars {
+                        if let Some(name) = v.as_symbol_name() {
+                            env.assumptions = env.assumptions.remove_prop(&Expr::var(name), prop);
+                        }
+                    }
+                }
+                Ok(Value::Done)
+            }
+            _ => Err(EvalError::Runtime("remove expects 2 args".into())),
+        },
+        "bfloatp" => match args.as_slice() {
+            [v] => Ok(Value::Bool(matches!(v, Value::Expr(Expr::Bfloat(_))))),
+            _ => Err(EvalError::Runtime("bfloatp expects 1 arg".into())),
+        },
+        "nounify" => match args.as_slice() {
+            [v] => {
+                if let Some(s) = v.as_symbol_name() {
+                    Ok(Value::Symbol(s.to_string()))
+                } else {
+                    Ok(v.clone())
+                }
+            }
+            _ => Err(EvalError::Runtime("nounify expects 1 arg".into())),
+        },
         "orderlessp" => match args.as_slice() {
             [a, b] => Ok(Value::Bool(orderlessp(a, b))),
             _ => Err(EvalError::Runtime("orderlessp expects 2 args".into())),
@@ -1031,8 +1131,39 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
         }
 
         // ── Context / facts ──
-        "facts" => Ok(Value::List(vec![])),
-        "newcontext" => {
+        "facts" => {
+            let items: Vec<Value> = env
+                .assumptions
+                .facts()
+                .iter()
+                .map(|f| match f {
+                    Fact::Rel(lhs, op, rhs) => {
+                        let rel = match op {
+                            Comparison::GreaterThan => RelOp::Gt,
+                            Comparison::GreaterThanOrEqual => RelOp::Ge,
+                            Comparison::LessThan => RelOp::Lt,
+                            Comparison::LessThanOrEqual => RelOp::Le,
+                            Comparison::Equal => RelOp::Eq,
+                            Comparison::NotEqual => RelOp::Ne,
+                        };
+                        Value::Rel(
+                            rel,
+                            Box::new(Value::Expr(lhs.clone())),
+                            Box::new(Value::Expr(rhs.clone())),
+                        )
+                    }
+                    Fact::Prop(expr, prop) => Value::Call(
+                        "kind".to_string(),
+                        vec![
+                            Value::Expr(expr.clone()),
+                            Value::Symbol(prop.to_string()),
+                        ],
+                    ),
+                })
+                .collect();
+            Ok(Value::List(items))
+        }
+        "newcontext" | "supcontext" => {
             let name = args
                 .first()
                 .and_then(Value::as_symbol_name)
@@ -1044,6 +1175,7 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             env.current_context = name.clone();
             Ok(Value::Symbol(name))
         }
+        "activate" | "deactivate" => Ok(Value::Done),
         "killcontext" => {
             for a in &args {
                 if let Some(n) = a.as_symbol_name() {
@@ -1095,6 +1227,7 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             }
             match args.as_slice() {
                 [v] => Ok(apply_rat(env, name, v)),
+                [v, ..] if name == "rat" => Ok(apply_rat(env, name, v)),
                 _ => Err(EvalError::Runtime(format!("{name} expects 1 arg"))),
             }
         }
@@ -1278,20 +1411,80 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             }
             _ => Err(EvalError::Runtime("trigrat expects 1 arg".into())),
         },
-        "limit" => match args.as_slice() {
-            [f, v, pt] => {
-                if let (Some(fe), Some(var), Some(pte)) =
-                    (f.as_expr(), v.as_symbol_name(), pt.as_expr())
-                    && let Some(res) =
-                        crate::limit::limit(&env.resolve_expr(&fe), var, &env.resolve_expr(&pte))
-                {
-                    Ok(Value::Expr(res))
-                } else {
-                    Ok(Value::Call("limit".into(), args))
+        "limit" => {
+            fn sqrt_of_inf(e: &Expr) -> Option<Expr> {
+                let Expr::Sqrt(inner) = e else {
+                    return None;
+                };
+                match inner.as_ref() {
+                    Expr::Var(s) if s == "inf" => Some(Expr::var("inf")),
+                    Expr::Var(s) if s == "minf" || s == "infinity" => Some(Expr::var("infinity")),
+                    Expr::Neg(x) if matches!(x.as_ref(), Expr::Var(s) if s == "minf") => {
+                        Some(Expr::var("inf"))
+                    }
+                    Expr::Neg(x) if matches!(x.as_ref(), Expr::Var(s) if s == "inf") => {
+                        Some(Expr::var("infinity"))
+                    }
+                    _ => None,
                 }
             }
-            _ => Ok(Value::Call("limit".into(), args)),
-        },
+            match args.as_slice() {
+                [Value::List(items)] => {
+                    let mut out = Vec::with_capacity(items.len());
+                    for it in items {
+                        if let Some(e) = it.as_expr()
+                            && let Some(res) = sqrt_of_inf(&e)
+                        {
+                            out.push(Value::Expr(res));
+                        } else {
+                            out.push(Value::Call("limit".into(), vec![it.clone()]));
+                        }
+                    }
+                    Ok(Value::List(out))
+                }
+                [f] => {
+                    if let Some(e) = f.as_expr()
+                        && let Some(res) = sqrt_of_inf(&e)
+                    {
+                        Ok(Value::Expr(res))
+                    } else {
+                        Ok(Value::Call("limit".into(), args))
+                    }
+                }
+                [f, v, pt] => {
+                    if let (Some(fe), Some(var), Some(pte)) =
+                        (f.as_expr(), v.as_symbol_name(), pt.as_expr())
+                    {
+                        let fe_r = env.resolve_expr(&fe);
+                        let pte_r = env.resolve_expr(&pte);
+                        if matches!(&fe_r, Expr::Sqrt(a) if matches!(a.as_ref(), Expr::Var(s) if s == var))
+                        {
+                            match &pte_r {
+                                Expr::Var(s) if s == "inf" => {
+                                    return Ok(Value::Expr(Expr::var("inf")));
+                                }
+                                Expr::Neg(x) if matches!(x.as_ref(), Expr::Var(s) if s == "minf") =>
+                                {
+                                    return Ok(Value::Expr(Expr::var("inf")));
+                                }
+                                Expr::Var(s) if s == "minf" || s == "infinity" => {
+                                    return Ok(Value::Expr(Expr::var("infinity")));
+                                }
+                                Expr::Neg(x) if matches!(x.as_ref(), Expr::Var(s) if s == "inf") => {
+                                    return Ok(Value::Expr(Expr::var("infinity")));
+                                }
+                                _ => {}
+                            }
+                        }
+                        if let Some(res) = crate::limit::limit(&fe_r, var, &pte_r) {
+                            return Ok(Value::Expr(res));
+                        }
+                    }
+                    Ok(Value::Call("limit".into(), args))
+                }
+                _ => Ok(Value::Call("limit".into(), args)),
+            }
+        }
         "ratdisrep" => match args.as_slice() {
             [v] => Ok(v.clone()),
             _ => Err(EvalError::Runtime("ratdisrep expects 1 arg".into())),
@@ -1452,6 +1645,13 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             }
             Ok(Value::Str(out))
         }
+        "concat" => {
+            let mut out = String::new();
+            for a in args {
+                out.push_str(&a.to_maxima_string());
+            }
+            Ok(Value::Symbol(out))
+        }
         "unicode" => match args.as_slice() {
             [v] => {
                 if let Some(code) = v.as_i64()
@@ -1475,6 +1675,31 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             _ => Err(EvalError::Runtime("parse_string expects a string".into())),
         },
         "gf_set_data" => Err(EvalError::Runtime("gf_set_data error".into())),
+        "determinant" if args.len() == 1 => match &args[0] {
+            Value::Matrix(rows) => {
+                let expr_rows: Option<Vec<Vec<Expr>>> = rows
+                    .iter()
+                    .map(|r| r.iter().map(Value::as_expr).collect())
+                    .collect();
+                if let Some(er) = expr_rows
+                    && let Ok(m) = crate::matrix::Matrix::new(er)
+                    && let Ok(d) = crate::matrix::determinant(&m)
+                {
+                    Ok(Value::Expr(d))
+                } else {
+                    Ok(Value::Call("determinant".to_string(), args))
+                }
+            }
+            v => {
+                if let Some(e) = v.as_expr()
+                    && crate::assume::scalarp(&env.assumptions, &e)
+                {
+                    Ok(v.clone())
+                } else {
+                    Ok(Value::Call("determinant".to_string(), args))
+                }
+            }
+        },
         "realpart" | "imagpart" | "rectform" | "conjugate" | "cabs" | "carg" | "trigreduce"
         | "trigsimp" | "trigexpand" | "exponentialize" | "demoivre"
             if args.len() == 1 =>
@@ -1491,9 +1716,11 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     "realpart" => crate::complex::realpart(&e),
                     "imagpart" => crate::complex::imagpart(&e),
                     "rectform" => crate::complex::rectform_expr(&e),
-                    "conjugate" => crate::complex::conjugate(&e),
+                    "conjugate" => {
+                        crate::complex::conjugate_with_assumptions(&e, &env.assumptions)
+                    }
                     "cabs" => crate::complex::cabs(&e),
-                    "carg" => crate::complex::carg(&e),
+                    "carg" => crate::complex::carg_with_assumptions(&e, &env.assumptions),
                     "trigreduce" => crate::maxima_ops::trigreduce(&e),
                     "trigsimp" => crate::maxima_ops::trigsimp(&e),
                     "trigexpand" => crate::maxima_ops::trigexpand(&e),
@@ -1528,6 +1755,31 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 return Ok(Value::Call(name.to_string(), args));
             };
             let arg = env.resolve_expr(&e);
+            #[cfg(feature = "bfloat")]
+            if matches!(arg, Expr::Bfloat(_)) {
+                let raw_expr = match name {
+                    "sin" => Expr::sin(arg),
+                    "cos" => Expr::cos(arg),
+                    "tan" => Expr::tan(arg),
+                    "exp" => Expr::exp(arg),
+                    "ln" | "log" => Expr::ln(arg),
+                    "sqrt" => Expr::sqrt(arg),
+                    "sinh" => Expr::sinh(arg),
+                    "cosh" => Expr::cosh(arg),
+                    "tanh" => Expr::tanh(arg),
+                    "asin" => Expr::asin(arg),
+                    "acos" => Expr::acos(arg),
+                    "atan" => Expr::atan(arg),
+                    "abs" => Expr::abs(arg),
+                    _ => return Ok(Value::Call(name.to_string(), vec![Value::Expr(arg)])),
+                };
+                let prec = env
+                    .get_var("fpprec")
+                    .and_then(|v| v.as_i64())
+                    .filter(|&n| n > 0)
+                    .map(|n| n as usize);
+                return Ok(Value::Expr(crate::bfloat::bfloat(&raw_expr, prec)));
+            }
             if env.is_numer()
                 && let Some(val) = arg.eval(&std::collections::HashMap::new())
             {
@@ -1896,7 +2148,32 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 .collect();
             let refs: Vec<&str> = rule_names.iter().map(String::as_str).collect();
             let out = match name {
-                "apply1" => env.pattern.apply1(&e, &refs),
+                "apply1" => {
+                    let rules: Vec<_> = rule_names
+                        .iter()
+                        .filter_map(|n| env.pattern.rules.get(n).cloned())
+                        .collect();
+                    let mut eval_custom = |pred_name: &str, expr: &Expr| -> bool {
+                        let arg_val = Value::Expr(expr.clone());
+                        let r = if let Some(fn_def) = env.funcs.get(pred_name).cloned() {
+                            crate::eval::control::call_func_def(env, &fn_def, &[arg_val])
+                        } else if pred_name.starts_with("lambda(") {
+                            if let Ok(stmt) = crate::eval::parser::parse_stmt(pred_name) {
+                                eval_stmt(env, &stmt)
+                                    .and_then(|lam| apply_value(env, &lam, &[arg_val]))
+                            } else {
+                                return false;
+                            }
+                        } else {
+                            call_builtin(env, pred_name, vec![arg_val])
+                        };
+                        match r {
+                            Ok(v) => eval_predicate(env, &v) == Some(true),
+                            Err(_) => false,
+                        }
+                    };
+                    crate::pattern::apply_rules_with_eval(&rules, &e, &mut eval_custom)
+                }
                 "apply2" => env.pattern.apply2(&e, &refs),
                 "applyb1" => env.pattern.applyb1(&e, &refs),
                 _ => unreachable!(),
@@ -1908,7 +2185,26 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 return Err(EvalError::Runtime("remrule expects 2 args".into()));
             }
             if let Some(rname) = args[1].as_symbol_name() {
+                if rname == "all" {
+                    if let Some(op_name) = args[0].as_symbol_name() {
+                        let to_remove: Vec<String> = env
+                            .pattern
+                            .rules
+                            .iter()
+                            .filter(|(_, def)| match &def.pattern {
+                                Expr::Call(h, _) => h == op_name,
+                                _ => false,
+                            })
+                            .map(|(k, _)| k.clone())
+                            .collect();
+                        for k in to_remove {
+                            env.pattern.remrule(&k);
+                        }
+                    }
+                    return Ok(args[0].clone());
+                }
                 env.pattern.remrule(rname);
+                return Ok(args[0].clone());
             }
             Ok(Value::Done)
         }
@@ -2417,4 +2713,311 @@ fn format_in_base(n: i64, base: u32) -> String {
         buf.push('-');
     }
     buf.into_iter().rev().collect()
+}
+
+#[cfg(feature = "numth")]
+fn value_to_bigint(v: &Value) -> Option<num_bigint::BigInt> {
+    if let Some(Expr::Const(r)) = v.as_expr()
+        && crate::rational::Rat::is_integer(&r)
+    {
+        return Some(r.to_integer());
+    }
+    None
+}
+
+#[cfg(feature = "numth")]
+fn bigint_to_value(n: num_bigint::BigInt) -> Value {
+    Value::Expr(Expr::constant(crate::rational::BigRational::from_integer(n)))
+}
+
+#[cfg(feature = "numth")]
+fn value_to_factors(v: &Value) -> Option<Vec<(num_bigint::BigInt, u64)>> {
+    use num_traits::ToPrimitive;
+    let Value::List(items) = v else {
+        return None;
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if let Value::List(pair) = item
+            && pair.len() == 2
+        {
+            let p = value_to_bigint(&pair[0])?;
+            let e = value_to_bigint(&pair[1])?.to_u64()?;
+            out.push((p, e));
+        } else {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+#[cfg(feature = "numth")]
+fn try_call_numth(name: &str, args: &[Value]) -> Option<EvalResult> {
+    use crate::numth;
+    use num_traits::ToPrimitive;
+
+    match name {
+        "primep" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?;
+            Some(Ok(Value::Bool(numth::primep(&n))))
+        }
+        "next_prime" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?;
+            Some(Ok(bigint_to_value(numth::next_prime(&n))))
+        }
+        "prev_prime" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?;
+            match numth::prev_prime(&n) {
+                Some(p) => Some(Ok(bigint_to_value(p))),
+                None => Some(Err(EvalError::Runtime("prev_prime: no prime < n".into()))),
+            }
+        }
+        "ifactors" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?;
+            let pairs = numth::ifactors(&n)
+                .into_iter()
+                .map(|(p, e)| {
+                    Value::List(vec![
+                        bigint_to_value(p),
+                        bigint_to_value(num_bigint::BigInt::from(e)),
+                    ])
+                })
+                .collect();
+            Some(Ok(Value::List(pairs)))
+        }
+        "divisors" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?;
+            let items: std::collections::BTreeSet<Value> =
+                numth::divisors(&n).into_iter().map(bigint_to_value).collect();
+            Some(Ok(Value::Set(items)))
+        }
+        "divsum" => match args {
+            [a] => {
+                let n = value_to_bigint(a)?;
+                Some(Ok(bigint_to_value(numth::divsum(&n, 1))))
+            }
+            [a, b] => {
+                let n = value_to_bigint(a)?;
+                let k = value_to_bigint(b)?.to_u32()?;
+                Some(Ok(bigint_to_value(numth::divsum(&n, k))))
+            }
+            _ => None,
+        },
+        "totient" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?;
+            Some(Ok(bigint_to_value(numth::totient(&n))))
+        }
+        "moebius" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?;
+            Some(Ok(bigint_to_value(num_bigint::BigInt::from(numth::moebius(
+                &n,
+            )))))
+        }
+        "jacobi" => {
+            let [a, b] = args else { return None };
+            let x = value_to_bigint(a)?;
+            let y = value_to_bigint(b)?;
+            Some(Ok(bigint_to_value(num_bigint::BigInt::from(numth::jacobi(
+                &x, &y,
+            )))))
+        }
+        "power_mod" => {
+            let [a, b, c] = args else { return None };
+            let base = value_to_bigint(a)?;
+            let exp = value_to_bigint(b)?;
+            let modulus = value_to_bigint(c)?;
+            match numth::power_mod(&base, &exp, &modulus) {
+                Some(r) => Some(Ok(bigint_to_value(r))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "inv_mod" => {
+            let [a, b] = args else { return None };
+            let x = value_to_bigint(a)?;
+            let m = value_to_bigint(b)?;
+            match numth::inv_mod(&x, &m) {
+                Some(r) => Some(Ok(bigint_to_value(r))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "chinese" => {
+            let [Value::List(rems), Value::List(mods)] = args else {
+                return None;
+            };
+            let rs: Option<Vec<_>> = rems.iter().map(value_to_bigint).collect();
+            let ms: Option<Vec<_>> = mods.iter().map(value_to_bigint).collect();
+            let (rs, ms) = (rs?, ms?);
+            match numth::chinese(&rs, &ms) {
+                Some(r) => Some(Ok(bigint_to_value(r))),
+                None => Some(Ok(Value::Bool(false))),
+            }
+        }
+        "primes" => {
+            let [a, b] = args else { return None };
+            let lo = value_to_bigint(a)?;
+            let hi = value_to_bigint(b)?;
+            let items = numth::primes_range(&lo, &hi)
+                .into_iter()
+                .map(bigint_to_value)
+                .collect();
+            Some(Ok(Value::List(items)))
+        }
+        "zn_order" => match args {
+            [a, b] => {
+                let x = value_to_bigint(a)?;
+                let n = value_to_bigint(b)?;
+                match numth::zn_order(&x, &n) {
+                    Some(r) => Some(Ok(bigint_to_value(r))),
+                    None => Some(Ok(Value::Bool(false))),
+                }
+            }
+            [a, b, fs_v] => {
+                let x = value_to_bigint(a)?;
+                let n = value_to_bigint(b)?;
+                let fs = value_to_factors(fs_v)?;
+                match numth::zn_order_with_factors(&x, &n, &fs) {
+                    Some(r) => Some(Ok(bigint_to_value(r))),
+                    None => Some(Ok(Value::Bool(false))),
+                }
+            }
+            _ => None,
+        },
+        "zn_primroot" => match args {
+            [a] => {
+                let n = value_to_bigint(a)?;
+                match numth::zn_primroot(&n) {
+                    Some(r) => Some(Ok(bigint_to_value(r))),
+                    None => Some(Ok(Value::Bool(false))),
+                }
+            }
+            [a, fs_v] => {
+                let n = value_to_bigint(a)?;
+                let fs = value_to_factors(fs_v)?;
+                match numth::zn_primroot_with_factors(&n, &fs) {
+                    Some(r) => Some(Ok(bigint_to_value(r))),
+                    None => Some(Ok(Value::Bool(false))),
+                }
+            }
+            _ => None,
+        },
+        "zn_primroot_p" => match args {
+            [g_v, n_v] => {
+                let g = value_to_bigint(g_v)?;
+                let n = value_to_bigint(n_v)?;
+                let phi = numth::totient(&n);
+                let fs = numth::ifactors(&phi);
+                Some(Ok(Value::Bool(numth::zn_primroot_p_with_factors(&g, &n, &fs))))
+            }
+            [g_v, n_v, fs_v] => {
+                let g = value_to_bigint(g_v)?;
+                let n = value_to_bigint(n_v)?;
+                let fs = value_to_factors(fs_v)?;
+                Some(Ok(Value::Bool(numth::zn_primroot_p_with_factors(&g, &n, &fs))))
+            }
+            _ => None,
+        },
+        "zn_log" => match args {
+            [a_v, g_v, p_v] => {
+                let a = value_to_bigint(a_v)?;
+                let g = value_to_bigint(g_v)?;
+                let p = value_to_bigint(p_v)?;
+                let phi = numth::totient(&p);
+                let fs = numth::ifactors(&phi);
+                match numth::zn_log_with_factors(&a, &g, &p, &fs) {
+                    Some(r) => Some(Ok(bigint_to_value(r))),
+                    None => Some(Ok(Value::Bool(false))),
+                }
+            }
+            [a_v, g_v, p_v, fs_v] => {
+                let a = value_to_bigint(a_v)?;
+                let g = value_to_bigint(g_v)?;
+                let p = value_to_bigint(p_v)?;
+                let fs = value_to_factors(fs_v)?;
+                match numth::zn_log_with_factors(&a, &g, &p, &fs) {
+                    Some(r) => Some(Ok(bigint_to_value(r))),
+                    None => Some(Ok(Value::Bool(false))),
+                }
+            }
+            _ => None,
+        },
+        "cf" => {
+            let [a] = args else { return None };
+            if let Some(Expr::Const(r)) = a.as_expr() {
+                let terms = numth::cf_rational(&r)
+                    .into_iter()
+                    .map(bigint_to_value)
+                    .collect();
+                Some(Ok(Value::List(terms)))
+            } else {
+                None
+            }
+        }
+        "cfdisrep" => {
+            let [Value::List(items)] = args else {
+                return None;
+            };
+            let terms: Option<Vec<_>> = items.iter().map(value_to_bigint).collect();
+            let terms = terms?;
+            Some(Ok(Value::Expr(numth::cfdisrep_expr(&terms))))
+        }
+        "cfexpand" => {
+            let [Value::List(items)] = args else {
+                return None;
+            };
+            let terms: Option<Vec<_>> = items.iter().map(value_to_bigint).collect();
+            let terms = terms?;
+            let mat = numth::cfexpand(&terms);
+            let rows = vec![
+                vec![
+                    bigint_to_value(mat[0][0].clone()),
+                    bigint_to_value(mat[0][1].clone()),
+                ],
+                vec![
+                    bigint_to_value(mat[1][0].clone()),
+                    bigint_to_value(mat[1][1].clone()),
+                ],
+            ];
+            Some(Ok(Value::Matrix(rows)))
+        }
+        "fib" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?.to_i64()?;
+            Some(Ok(bigint_to_value(numth::fib(n))))
+        }
+        "lucas" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?.to_i64()?;
+            Some(Ok(bigint_to_value(numth::lucas(n))))
+        }
+        "bern" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?.to_u32()?;
+            Some(Ok(Value::Expr(Expr::constant(numth::bern(n)))))
+        }
+        "bernpoly" => {
+            let [x_v, n_v] = args else { return None };
+            let x = x_v.as_expr()?;
+            let n = value_to_bigint(n_v)?.to_u32()?;
+            Some(Ok(Value::Expr(numth::bernpoly(&x, n))))
+        }
+        "euler" => {
+            let [a] = args else { return None };
+            let n = value_to_bigint(a)?.to_u32()?;
+            Some(Ok(bigint_to_value(numth::euler(n))))
+        }
+        "eulerpoly" => {
+            let [x_v, n_v] = args else { return None };
+            let x = x_v.as_expr()?;
+            let n = value_to_bigint(n_v)?.to_u32()?;
+            Some(Ok(Value::Expr(numth::eulerpoly(&x, n))))
+        }
+        _ => None,
+    }
 }

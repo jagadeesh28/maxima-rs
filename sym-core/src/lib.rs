@@ -20,6 +20,9 @@ pub mod tensor;
 #[cfg(feature = "pattern")]
 pub mod pattern;
 
+#[cfg(feature = "numth")]
+pub mod numth;
+
 pub use cancel::{CancelToken, is_cancelled, with_cancel_token};
 pub use expr::Expr;
 pub use latex::to_latex;
