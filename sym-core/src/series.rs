@@ -140,9 +140,14 @@ fn fold(e: Expr) -> Expr {
     }
 }
 
+const MAX_SERIES_COEFF_NODES: usize = 2_048;
+
 impl Series {
     /// Trim leading/trailing zero coefficients, adjusting the valuation.
     fn normalized(mut self) -> Series {
+        if crate::cancel::is_cancelled() {
+            return self;
+        }
         self.coeffs = std::mem::take(&mut self.coeffs)
             .into_iter()
             .map(fold)
@@ -229,6 +234,9 @@ impl Series {
         };
         let mut acc = Expr::int(0);
         for (i, c) in self.coeffs.iter().enumerate() {
+            if crate::cancel::is_cancelled() {
+                return acc;
+            }
             if c.is_zero() {
                 continue;
             }
@@ -296,6 +304,9 @@ impl Series {
         let n = (order - v).max(0) as usize;
         let mut coeffs = vec![Expr::int(0); n];
         for i in 0..self.coeffs.len() {
+            if crate::cancel::is_cancelled() {
+                return Series::zero(&self.var, &self.center, order);
+            }
             let ea = self.valuation + i as i64;
             for j in 0..other.coeffs.len() {
                 let eb = other.valuation + j as i64;
@@ -346,6 +357,9 @@ impl Series {
         let mut d = vec![Expr::int(0); n];
         d[0] = Expr::div(Expr::int(1), c0.clone());
         for k in 1..n {
+            if crate::cancel::is_cancelled() {
+                return None;
+            }
             let mut sum = Expr::int(0);
             for j in 1..=k {
                 sum = Expr::add(
@@ -353,7 +367,13 @@ impl Series {
                     Expr::mul(self.coeff_at(v + j as i64), d[k - j].clone()),
                 );
             }
-            d[k] = Expr::neg(Expr::mul(Expr::div(Expr::int(1), c0.clone()), sum));
+            d[k] = fold(Expr::neg(Expr::mul(
+                Expr::div(Expr::int(1), c0.clone()),
+                sum,
+            )));
+            if d[k].node_count() > MAX_SERIES_COEFF_NODES {
+                return None;
+            }
         }
         Some(
             Series {
@@ -390,6 +410,9 @@ impl Series {
         let mut base = self.clone();
         let mut e = n as u64;
         while e > 0 {
+            if crate::cancel::is_cancelled() {
+                return None;
+            }
             if e & 1 == 1 {
                 result = result.mul(&base);
             }
@@ -438,6 +461,9 @@ impl Series {
         let order = self.order.min(g.order);
         let mut acc = Series::zero(&self.var, &self.center, order);
         for (i, c) in self.coeffs.iter().enumerate() {
+            if crate::cancel::is_cancelled() {
+                return None;
+            }
             if c.is_zero() {
                 continue;
             }
@@ -1125,6 +1151,9 @@ fn pow_series_rational(g: Series, p: i64, q: i64) -> Option<Series> {
 }
 
 fn expand(expr: &Expr, var: &str, center: &Expr, order: i64) -> Option<Series> {
+    if crate::cancel::is_cancelled() || expr.node_count() > MAX_SERIES_COEFF_NODES {
+        return None;
+    }
     if !expr.variables().contains(&var.to_string()) {
         return Some(Series::constant(expr.clone(), var, center, order));
     }

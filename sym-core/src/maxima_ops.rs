@@ -476,9 +476,31 @@ fn tan_to_sin_cos(expr: &Expr, depth: usize) -> Expr {
 
 /// Canonicalize radicals, logarithms, and exponentials (`radcan`).
 pub fn radcan(expr: &Expr) -> Expr {
-    let simp = egraph_simplify(expr, true);
-    let rat = ratsimp(&simp).unwrap_or(simp);
-    egraph_simplify(&rat, true)
+    if crate::cancel::is_cancelled() {
+        return expr.clone();
+    }
+    // Step 1: fast deterministic algebraic + power/exp/log simplification
+    let s1 = crate::simp::simp(expr);
+    let r1 = ratsimp(&s1).unwrap_or(s1);
+    let s2 = crate::simp::simp(&r1);
+    if crate::cancel::is_cancelled() || s2.node_count() > 256 {
+        return s2;
+    }
+    // Step 2: tightly bounded e-graph pass (<= 2,000 nodes, <= 8 iters, <= 200ms)
+    let cfg = SaturationConfig {
+        node_limit: 2_000,
+        iter_limit: 8,
+        time_limit_secs: 0.2,
+        rule_config: RuleConfig {
+            fast_math: true,
+            ..RuleConfig::default()
+        },
+        cancel_token: None,
+    };
+    let (egraph, roots) = saturate(std::slice::from_ref(&s2), &cfg);
+    let s3 = extract_single(&egraph, roots[0]);
+    let r2 = ratsimp(&s3).unwrap_or(s3);
+    crate::simp::simp(&r2)
 }
 
 /// Convert trigonometric and hyperbolic functions into exponential form

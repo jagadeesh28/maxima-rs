@@ -41,6 +41,9 @@ pub(crate) fn try_irinte(expr: &Expr, var: &str) -> Option<Expr> {
     if let Some(r) = try_over_quad_3_2(expr, var) {
         return Some(r);
     }
+    if let Some(r) = try_over_quad_odd_half_pow(expr, var) {
+        return Some(r);
+    }
     None
 }
 
@@ -250,6 +253,19 @@ fn int_inv_sqrt_quad(q: &Quadratic, var: &str) -> Option<Expr> {
             q.b.clone(),
         )
     };
+
+    // Repeated root case: 4*a*c - b^2 == 0
+    if q.disc_neg().is_zero() {
+        let sqrt_a = sqrt_expr(q.a.clone());
+        let shifted = simplify_c(Expr::div(
+            two_ax_b.clone(),
+            simplify_c(Expr::mul(Expr::int(2), q.a.clone())),
+        ));
+        return Some(Expr::div(
+            Expr::mul(two_ax_b.clone(), Expr::ln(Expr::abs(shifted))),
+            Expr::mul(sqrt_a, Expr::abs(two_ax_b)),
+        ));
+    }
 
     // Check sign of `a` when constant.
     if let Some(a_rat) = q.const_a() {
@@ -622,6 +638,23 @@ fn try_over_quad_3_2(expr: &Expr, var: &str) -> Option<Expr> {
     }
     let d_neg = q.disc_neg(); // 4*a*c - b^2
     if d_neg.is_zero() {
+        // Repeated root: ∫ 1/R^(3/2) dx = -2*sqrt(a) / ((2*a*x + b) * abs(2*a*x + b))
+        if is_constant_wrt(num, var) {
+            let two_ax_b = Expr::add(
+                Expr::mul(Expr::int(2), Expr::mul(q.a.clone(), Expr::var(var))),
+                q.b.clone(),
+            );
+            let sqrt_a = sqrt_expr(q.a.clone());
+            let base = Expr::neg(Expr::div(
+                Expr::mul(Expr::int(2), sqrt_a),
+                Expr::mul(two_ax_b.clone(), Expr::abs(two_ax_b)),
+            ));
+            return Some(if num.is_one() {
+                base
+            } else {
+                Expr::mul(num.clone(), base)
+            });
+        }
         return None;
     }
     let coeffs = poly_coeffs_in_var(num, var)?;
@@ -650,7 +683,75 @@ fn try_over_quad_3_2(expr: &Expr, var: &str) -> Option<Expr> {
     Some(Expr::div(numer, Expr::mul(d_neg, sqrt_q)))
 }
 
-/// Integrate `k / (x * sqrt(a*x^2 + c))`.
+/// Integrate `k / (a*x^2 + b*x + c)^((2*p + 1)/2)` for integer `p` in `2..=5`
+/// using G&R 2.263 eq. 3 reduction:
+/// `I_p = 2*(2*a*x + b) / ((2*p - 1)*Δ*R^((2*p - 1)/2)) + 8*a*(p - 1)/((2*p - 1)*Δ) * I_{p-1}`
+/// where `Δ = 4*a*c - b^2 != 0`.
+fn try_over_quad_odd_half_pow(expr: &Expr, var: &str) -> Option<Expr> {
+    let (num, q_expr, p) = match expr {
+        Expr::Div(n, d) => {
+            let Expr::Pow(q, exp) = d.as_ref() else {
+                return None;
+            };
+            let r = eval_const(exp)?;
+            if r.denom() != &BigInt::from(2) {
+                return None;
+            }
+            let numer = r.numer().to_i64()?;
+            if numer < 5 || numer % 2 != 1 {
+                return None;
+            }
+            (n.as_ref(), q.as_ref(), ((numer - 1) / 2) as u32)
+        }
+        _ => return None,
+    };
+    if !is_constant_wrt(num, var) || p > 5 {
+        return None;
+    }
+    let q = extract_quadratic(q_expr, var)?;
+    if q.a.is_zero() {
+        return None;
+    }
+    let delta = q.disc_neg();
+    if delta.is_zero() {
+        return None;
+    }
+    let two_ax_b = Expr::add(
+        Expr::mul(Expr::int(2), Expr::mul(q.a.clone(), Expr::var(var))),
+        q.b.clone(),
+    );
+    // Base case p = 1: I_1 = 2*(2*a*x + b) / (Δ * sqrt(R))
+    let mut cur = Expr::div(
+        Expr::mul(Expr::int(2), two_ax_b.clone()),
+        Expr::mul(delta.clone(), Expr::sqrt(q.expr.clone())),
+    );
+    for k in 2..=p {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
+        let denom_k = Expr::mul(Expr::int(i64::from(2 * k - 1)), delta.clone());
+        let r_pow = Expr::pow(
+            q.expr.clone(),
+            Expr::constant(BigRational::new(BigInt::from(2 * k - 1), BigInt::from(2))),
+        );
+        let t1 = Expr::div(
+            Expr::mul(Expr::int(2), two_ax_b.clone()),
+            Expr::mul(denom_k.clone(), r_pow),
+        );
+        let coef = Expr::div(
+            Expr::mul(Expr::int(8 * i64::from(k - 1)), q.a.clone()),
+            denom_k,
+        );
+        cur = Expr::add(t1, Expr::mul(coef, cur));
+    }
+    Some(if num.is_one() {
+        cur
+    } else {
+        Expr::mul(num.clone(), cur)
+    })
+}
+
+/// Integrate `k / (x * sqrt(a*x^2 + b*x + c))` (full `den1den1`).
 fn try_inv_x_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
     let Expr::Div(num, den) = expr else {
         return None;
@@ -669,8 +770,35 @@ fn try_inv_x_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
         return None;
     };
     let q = extract_quadratic(q_expr, var)?;
-    if q.a.is_zero() || !q.b.is_zero() || q.c.is_zero() {
+    if q.a.is_zero() || q.c.is_zero() {
         return None;
+    }
+    if !q.b.is_zero() {
+        // Full den1den1 via substitution u = 1 / x:
+        // ∫ dx / (x * sqrt(a*x^2 + b*x + c)) = -∫ du / sqrt(c*u^2 + b*u + a)
+        let u_name = "__ir_u";
+        let u_var = Expr::var(u_name);
+        let q_u_expr = Expr::add(
+            Expr::add(
+                Expr::mul(q.c.clone(), Expr::pow(u_var.clone(), Expr::int(2))),
+                Expr::mul(q.b.clone(), u_var.clone()),
+            ),
+            q.a.clone(),
+        );
+        let q_u = Quadratic {
+            a: q.c.clone(),
+            b: q.b.clone(),
+            c: q.a.clone(),
+            expr: q_u_expr,
+        };
+        let int_u = int_inv_sqrt_quad(&q_u, u_name)?;
+        let inv_x = Expr::div(Expr::int(1), Expr::var(var));
+        let base = Expr::neg(subst_var_local(&int_u, u_name, &inv_x));
+        return Some(if num.is_one() {
+            base
+        } else {
+            Expr::mul(num.as_ref().clone(), base)
+        });
     }
     let sqrt_q = Expr::sqrt(q.expr.clone());
     let x = Expr::var(var);
@@ -700,6 +828,24 @@ fn try_inv_x_sqrt_quad(expr: &Expr, var: &str) -> Option<Expr> {
     } else {
         Expr::mul(num.as_ref().clone(), base)
     })
+}
+
+fn subst_var_local(e: &Expr, var: &str, rep: &Expr) -> Expr {
+    match e {
+        Expr::Var(v) if v == var => rep.clone(),
+        Expr::Add(a, b) => Expr::add(subst_var_local(a, var, rep), subst_var_local(b, var, rep)),
+        Expr::Sub(a, b) => Expr::sub(subst_var_local(a, var, rep), subst_var_local(b, var, rep)),
+        Expr::Mul(a, b) => Expr::mul(subst_var_local(a, var, rep), subst_var_local(b, var, rep)),
+        Expr::Div(a, b) => Expr::div(subst_var_local(a, var, rep), subst_var_local(b, var, rep)),
+        Expr::Pow(a, b) => Expr::pow(subst_var_local(a, var, rep), subst_var_local(b, var, rep)),
+        Expr::Neg(a) => Expr::neg(subst_var_local(a, var, rep)),
+        Expr::Ln(a) => Expr::ln(subst_var_local(a, var, rep)),
+        Expr::Sqrt(a) => Expr::sqrt(subst_var_local(a, var, rep)),
+        Expr::Asin(a) => Expr::asin(subst_var_local(a, var, rep)),
+        Expr::Atan(a) => Expr::atan(subst_var_local(a, var, rep)),
+        Expr::Abs(a) => Expr::abs(subst_var_local(a, var, rep)),
+        _ => e.clone(),
+    }
 }
 
 /// Chebyshev binomial differential (`chebyf` in `sin.lisp`):

@@ -460,6 +460,30 @@ fn try_fourier_improper(expr: &Expr, var: &str, full_line: bool) -> Option<Defin
         return Some(DefiniteResult::Value(val));
     }
 
+    // sin(a*x)^2 / x^2 on [0, inf) -> (pi * |a|) / 2  (full_line -> pi * |a|)
+    if let Expr::Pow(base, exp) = num.as_ref()
+        && let Some(r) = eval_const(exp)
+        && r == Rat::from_int(2)
+        && let Expr::Sin(arg) = base.as_ref()
+        && let Some(a) = match_linear_homog(arg, var)
+        && let Expr::Pow(db, de) = den.as_ref()
+        && matches!(db.as_ref(), Expr::Var(v) if v == var)
+        && eval_const(de) == Some(Rat::from_int(2))
+    {
+        let abs_a = a.abs();
+        let scale = if full_line {
+            abs_a
+        } else {
+            abs_a / BigRational::from_integer(BigInt::from(2))
+        };
+        let val = if scale.is_one() {
+            Expr::Pi
+        } else {
+            Expr::mul(Expr::constant(scale), Expr::Pi)
+        };
+        return Some(DefiniteResult::Value(val));
+    }
+
     // cos(a*x) / (x^2 + b^2)
     if let Expr::Cos(arg) = num.as_ref()
         && let Some(a) = match_linear_homog(arg, var)

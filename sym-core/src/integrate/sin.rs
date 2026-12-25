@@ -311,9 +311,33 @@ pub(crate) fn integrate_z_pow_times_exp_form(
 }
 
 #[cfg(feature = "specfn")]
+fn effective_exponent(base: &Expr, u: &Expr, outer_v: &Expr) -> Expr {
+    let vu = if outer_v.is_one() {
+        u.clone()
+    } else {
+        simplify_param(Expr::mul(outer_v.clone(), u.clone()))
+    };
+    if matches!(base, Expr::E) {
+        vu
+    } else {
+        Expr::mul(Expr::ln(base.clone()), vu)
+    }
+}
+
+#[cfg(feature = "specfn")]
 pub(crate) fn try_integrate_exp_form_expr(expr: &Expr, var: &str) -> Option<Expr> {
+    if super::is_proven_non_elementary(expr, var) {
+        return None;
+    }
     let (base, u, outer_v) = extract_exp_form(expr, var)?;
-    integrate_z_pow_times_exp_form(&Expr::int(0), &base, &u, &outer_v, expr, expr, var)
+    if let Some(res) =
+        integrate_z_pow_times_exp_form(&Expr::int(0), &base, &u, &outer_v, expr, expr, var)
+    {
+        return Some(res);
+    }
+    let u_eff = effective_exponent(&base, &u, &outer_v);
+    try_integrate_quadratic_exp(&u_eff, var)
+        .or_else(|| try_integrate_sqrt_linear_exp(&Expr::int(0), &u_eff, var))
 }
 
 fn match_linear_exp_den(expr: &Expr, var: &str) -> Option<(Expr, Expr, Expr, Expr)> {
@@ -923,10 +947,18 @@ pub(crate) fn try_integrate_product_special(expr: &Expr, var: &str) -> Option<Ex
     for (pow_side, exp_side) in [(lhs.as_ref(), rhs.as_ref()), (rhs.as_ref(), lhs.as_ref())] {
         if let Some(m) = extract_var_power(pow_side, var)
             && let Some((base, u, outer_v)) = extract_exp_form(exp_side, var)
-            && let Some(res) =
-                integrate_z_pow_times_exp_form(&m, &base, &u, &outer_v, exp_side, expr, var)
         {
-            return Some(res);
+            if let Some(res) =
+                integrate_z_pow_times_exp_form(&m, &base, &u, &outer_v, exp_side, expr, var)
+            {
+                return Some(res);
+            }
+            let u_eff = effective_exponent(&base, &u, &outer_v);
+            if let Some(res) = try_integrate_pow_quadratic_exp(&m, &u_eff, var)
+                .or_else(|| try_integrate_sqrt_linear_exp(&m, &u_eff, var))
+            {
+                return Some(res);
+            }
         }
     }
     None
@@ -1011,13 +1043,8 @@ fn try_combine_exp_product(expr: &Expr, var: &str) -> Option<Expr> {
         &exp_expr,
         var,
     )
-    .or_else(|| {
-        if m.is_zero() {
-            try_integrate_quadratic_exp(&u_combined, var)
-        } else {
-            None
-        }
-    })?;
+    .or_else(|| try_integrate_pow_quadratic_exp(&m, &u_combined, var))
+    .or_else(|| try_integrate_sqrt_linear_exp(&m, &u_combined, var))?;
 
     let mut out = core;
     for c in const_factors {
@@ -1076,6 +1103,229 @@ fn try_integrate_quadratic_exp(u: &Expr, var: &str) -> Option<Expr> {
         numer = Expr::mul(Expr::exp(c_shift), numer);
     }
     Some(Expr::div(numer, two_sqrt_a))
+}
+
+/// Extract quadratic `(a, b, c)` from `u = a*var^2 + b*var + c` with `a != 0` and `b, c` free of `var`.
+#[cfg(feature = "specfn")]
+fn extract_quad_coeffs(u: &Expr, var: &str) -> Option<(Expr, Expr, Expr)> {
+    use crate::diff::differentiate;
+    if crate::cancel::is_cancelled() || is_constant_wrt(u, var) {
+        return None;
+    }
+    let d1 = simplify_param(differentiate(u, var));
+    let d2 = simplify_param(differentiate(&d1, var));
+    if d2.is_zero() || !is_constant_wrt(&d2, var) {
+        return None;
+    }
+    let a = simplify_param(Expr::div(d2, Expr::int(2)));
+    let b = simplify_param(Expr::sub(
+        d1,
+        Expr::mul(Expr::int(2), Expr::mul(a.clone(), Expr::var(var))),
+    ));
+    if !is_constant_wrt(&b, var) {
+        return None;
+    }
+    let c = simplify_param(Expr::sub(
+        u.clone(),
+        Expr::add(
+            Expr::mul(a.clone(), Expr::pow(Expr::var(var), Expr::int(2))),
+            Expr::mul(b.clone(), Expr::var(var)),
+        ),
+    ));
+    if !is_constant_wrt(&c, var) {
+        return None;
+    }
+    Some((a, b, c))
+}
+
+/// Type 2 (`sin.lisp`): integrate `z^m * exp(a*z^2 + b*z + c)`.
+/// - `m == 0`: delegates to `try_integrate_quadratic_exp`.
+/// - `m` non-negative integer `<= 8`: exact finite binomial sum in `gamma_incomplete`.
+/// - `m` symbolic variable: emits canonical `Expr::Sum` with `binomial(m, i)`.
+#[cfg(feature = "specfn")]
+fn try_integrate_pow_quadratic_exp(m: &Expr, u: &Expr, var: &str) -> Option<Expr> {
+    use num_bigint::BigInt;
+    use num_traits::ToPrimitive;
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
+    if m.is_zero() {
+        return try_integrate_quadratic_exp(u, var);
+    }
+    let (a, b, c) = extract_quad_coeffs(u, var)?;
+    let four_a = simplify_param(Expr::mul(Expr::int(4), a.clone()));
+    let c_shift = simplify_param(Expr::sub(
+        c,
+        Expr::div(Expr::pow(b.clone(), Expr::int(2)), four_a.clone()),
+    ));
+    let lin = Expr::add(
+        Expr::mul(Expr::int(2), Expr::mul(a.clone(), Expr::var(var))),
+        b.clone(),
+    );
+    let w = Expr::neg(Expr::div(Expr::pow(lin.clone(), Expr::int(2)), four_a));
+    let exp_shift = if c_shift.is_zero() {
+        Expr::int(1)
+    } else {
+        Expr::exp(c_shift)
+    };
+
+    let build_term = |k_expr: Expr, binom: Expr, neg_b_pow: Expr| -> Expr {
+        let kp1 = Expr::add(k_expr.clone(), Expr::int(1));
+        let half = Expr::div(kp1.clone(), Expr::int(2));
+        Expr::mul(
+            Expr::mul(binom, neg_b_pow),
+            Expr::mul(
+                Expr::pow(lin.clone(), kp1),
+                Expr::mul(
+                    Expr::pow(w.clone(), Expr::neg(half.clone())),
+                    Expr::gamma_incomplete(half, w.clone()),
+                ),
+            ),
+        )
+    };
+
+    if let Some(m_rat) = eval_const_rat(m)
+        && m_rat.denom() == &BigInt::from(1)
+        && let Some(n) = m_rat.numer().to_u32()
+        && n <= 8
+    {
+        let mut binom_c = BigInt::from(1);
+        let mut sum: Option<Expr> = None;
+        for k in 0..=n {
+            let neg_b_pow = if n - k == 0 {
+                Expr::int(1)
+            } else {
+                Expr::pow(Expr::neg(b.clone()), Expr::int(i64::from(n - k)))
+            };
+            let term = build_term(
+                Expr::int(i64::from(k)),
+                Expr::constant(num_rational::BigRational::from_integer(binom_c.clone())),
+                neg_b_pow,
+            );
+            sum = Some(match sum {
+                Some(prev) => Expr::add(prev, term),
+                None => term,
+            });
+            if k < n {
+                binom_c = (&binom_c * BigInt::from(n - k)) / BigInt::from(k + 1);
+            }
+        }
+        let prefix = Expr::mul(
+            Expr::mul(Expr::frac(-1, 2), exp_shift),
+            Expr::pow(Expr::mul(Expr::int(-2), a), Expr::int(-(i64::from(n)) - 1)),
+        );
+        return Some(Expr::mul(prefix, sum?));
+    }
+
+    // Symbolic non-negative integer exponent `m = n` (handles `niceindices(...)` pairs)
+    if matches!(m, Expr::Var(_)) {
+        let idx = Expr::var("i");
+        let nm_i = Expr::sub(m.clone(), idx.clone());
+        let summand = build_term(
+            idx.clone(),
+            Expr::Call("binomial".to_string(), vec![m.clone(), idx.clone()]),
+            Expr::pow(Expr::neg(b), nm_i),
+        );
+        let prefix = Expr::mul(
+            Expr::mul(Expr::frac(-1, 2), exp_shift),
+            Expr::pow(
+                Expr::mul(Expr::int(-2), a),
+                Expr::sub(Expr::neg(m.clone()), Expr::int(1)),
+            ),
+        );
+        return Some(Expr::mul(
+            prefix,
+            Expr::sum(summand, idx, Expr::int(0), m.clone()),
+        ));
+    }
+    None
+}
+
+/// Type 3 (`sin.lisp`): integrate `z^m * exp(a*z + b*sqrt(z) + c)` by substituting
+/// `z = t^2` (`sqrt(z) = t`, `dz = 2*t dt`), yielding `2 * ∫ t^(2m+1) * exp(a*t^2 + b*t + c) dt`.
+#[cfg(feature = "specfn")]
+fn try_integrate_sqrt_linear_exp(m: &Expr, u: &Expr, var: &str) -> Option<Expr> {
+    if crate::cancel::is_cancelled() || !contains_sqrt_of(u, var) {
+        return None;
+    }
+    let t_name = "__sq_t";
+    let t_var = Expr::var(t_name);
+    let u_sub = subst_sqrt_and_var(u, var, &t_var);
+    let (a, b, _c) = extract_quad_coeffs(&u_sub, t_name)?;
+    if a.is_zero() || b.is_zero() {
+        return None;
+    }
+    let new_m = simplify_param(Expr::add(Expr::mul(Expr::int(2), m.clone()), Expr::int(1)));
+    let res_t = try_integrate_pow_quadratic_exp(&new_m, &u_sub, t_name)?;
+    Some(Expr::mul(
+        Expr::int(2),
+        subst_var_expr(&res_t, t_name, &Expr::sqrt(Expr::var(var))),
+    ))
+}
+
+#[cfg(feature = "specfn")]
+fn contains_sqrt_of(e: &Expr, var: &str) -> bool {
+    match e {
+        Expr::Sqrt(inner) => matches!(inner.as_ref(), Expr::Var(v) if v == var),
+        Expr::Pow(b, p) => {
+            matches!(b.as_ref(), Expr::Var(v) if v == var)
+                && eval_const_rat(p) == Some(num_rational::BigRational::new(1.into(), 2.into()))
+        }
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => {
+            contains_sqrt_of(a, var) || contains_sqrt_of(b, var)
+        }
+        Expr::Neg(a) => contains_sqrt_of(a, var),
+        _ => false,
+    }
+}
+
+#[cfg(feature = "specfn")]
+fn subst_sqrt_and_var(e: &Expr, var: &str, t: &Expr) -> Expr {
+    match e {
+        Expr::Sqrt(inner) if matches!(inner.as_ref(), Expr::Var(v) if v == var) => t.clone(),
+        Expr::Pow(b, p)
+            if matches!(b.as_ref(), Expr::Var(v) if v == var)
+                && eval_const_rat(p)
+                    == Some(num_rational::BigRational::new(1.into(), 2.into())) =>
+        {
+            t.clone()
+        }
+        Expr::Var(v) if v == var => Expr::pow(t.clone(), Expr::int(2)),
+        Expr::Add(a, b) => Expr::add(subst_sqrt_and_var(a, var, t), subst_sqrt_and_var(b, var, t)),
+        Expr::Sub(a, b) => Expr::sub(subst_sqrt_and_var(a, var, t), subst_sqrt_and_var(b, var, t)),
+        Expr::Mul(a, b) => Expr::mul(subst_sqrt_and_var(a, var, t), subst_sqrt_and_var(b, var, t)),
+        Expr::Div(a, b) => Expr::div(subst_sqrt_and_var(a, var, t), subst_sqrt_and_var(b, var, t)),
+        Expr::Pow(a, b) => Expr::pow(subst_sqrt_and_var(a, var, t), subst_sqrt_and_var(b, var, t)),
+        Expr::Neg(a) => Expr::neg(subst_sqrt_and_var(a, var, t)),
+        _ => e.clone(),
+    }
+}
+
+#[cfg(feature = "specfn")]
+fn subst_var_expr(e: &Expr, var: &str, rep: &Expr) -> Expr {
+    match e {
+        Expr::Var(v) if v == var => rep.clone(),
+        Expr::Add(a, b) => Expr::add(subst_var_expr(a, var, rep), subst_var_expr(b, var, rep)),
+        Expr::Sub(a, b) => Expr::sub(subst_var_expr(a, var, rep), subst_var_expr(b, var, rep)),
+        Expr::Mul(a, b) => Expr::mul(subst_var_expr(a, var, rep), subst_var_expr(b, var, rep)),
+        Expr::Div(a, b) => Expr::div(subst_var_expr(a, var, rep), subst_var_expr(b, var, rep)),
+        Expr::Pow(a, b) => Expr::pow(subst_var_expr(a, var, rep), subst_var_expr(b, var, rep)),
+        Expr::Neg(a) => Expr::neg(subst_var_expr(a, var, rep)),
+        Expr::Exp(a) => Expr::exp(subst_var_expr(a, var, rep)),
+        Expr::Ln(a) => Expr::ln(subst_var_expr(a, var, rep)),
+        Expr::Sqrt(a) => Expr::sqrt(subst_var_expr(a, var, rep)),
+        Expr::Call(n, args) => Expr::Call(
+            n.clone(),
+            args.iter().map(|a| subst_var_expr(a, var, rep)).collect(),
+        ),
+        Expr::Sum(b, i, lo, hi) => Expr::Sum(
+            Box::new(subst_var_expr(b, var, rep)),
+            i.clone(),
+            Box::new(subst_var_expr(lo, var, rep)),
+            Box::new(subst_var_expr(hi, var, rep)),
+        ),
+        _ => e.clone(),
+    }
 }
 
 /// Integrate an elementary function with a linear argument, if recognised.

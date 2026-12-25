@@ -584,6 +584,110 @@ fn pole_limit(c: &Expr, valuation: i64, dir: LimitDir) -> Option<Expr> {
     }
 }
 
+/// Fast-path direct substitution for finite limits when `expr` is visibly continuous at `point`
+/// (no division by zero, no `ln(0)`, no indeterminate `0^0`, no `inf`/`minf`/`und`/`ind`).
+fn try_direct_subst_limit(expr: &Expr, var: &str, point: &Expr) -> Option<Expr> {
+    if crate::cancel::is_cancelled() || is_pos_inf(point) || is_neg_inf(point) {
+        return None;
+    }
+    fn safe_subst(e: &Expr, var: &str, pt: &Expr, depth: usize) -> Option<Expr> {
+        if depth > 128 || crate::cancel::is_cancelled() {
+            return None;
+        }
+        match e {
+            Expr::Var(v) if v == var => Some(pt.clone()),
+            Expr::Var(_) | Expr::Const(_) | Expr::Pi | Expr::E => Some(e.clone()),
+            #[cfg(feature = "complex")]
+            Expr::I => Some(Expr::I),
+            Expr::Neg(a) => Some(Expr::neg(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Add(a, b) => Some(Expr::add(
+                safe_subst(a, var, pt, depth + 1)?,
+                safe_subst(b, var, pt, depth + 1)?,
+            )),
+            Expr::Sub(a, b) => Some(Expr::sub(
+                safe_subst(a, var, pt, depth + 1)?,
+                safe_subst(b, var, pt, depth + 1)?,
+            )),
+            Expr::Mul(a, b) => Some(Expr::mul(
+                safe_subst(a, var, pt, depth + 1)?,
+                safe_subst(b, var, pt, depth + 1)?,
+            )),
+            Expr::Div(a, b) => {
+                let na = safe_subst(a, var, pt, depth + 1)?;
+                let nb = crate::simp::simp(&safe_subst(b, var, pt, depth + 1)?);
+                if nb.is_zero() || is_inf_like(&nb) || is_ind_or_und(&nb) {
+                    return None;
+                }
+                if let Ok(r) = crate::poly::ratsimp(&nb)
+                    && r.is_zero()
+                {
+                    return None;
+                }
+                Some(Expr::div(na, nb))
+            }
+            Expr::Pow(a, b) => {
+                let na = crate::simp::simp(&safe_subst(a, var, pt, depth + 1)?);
+                let nb = crate::simp::simp(&safe_subst(b, var, pt, depth + 1)?);
+                if na.is_zero() {
+                    match &nb {
+                        Expr::Const(r) if r > &crate::rational::Rat::from_int(0) => {}
+                        _ => return None,
+                    }
+                }
+                Some(Expr::pow(na, nb))
+            }
+            Expr::Sqrt(a) => {
+                let na = crate::simp::simp(&safe_subst(a, var, pt, depth + 1)?);
+                Some(Expr::sqrt(na))
+            }
+            Expr::Sin(a) => Some(Expr::sin(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Cos(a) => Some(Expr::cos(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Tan(a) => {
+                let na = crate::simp::simp(&safe_subst(a, var, pt, depth + 1)?);
+                let c = crate::simp::simp(&Expr::cos(na.clone()));
+                if c.is_zero() {
+                    return None;
+                }
+                Some(Expr::tan(na))
+            }
+            Expr::Exp(a) => Some(Expr::exp(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Ln(a) => {
+                let na = crate::simp::simp(&safe_subst(a, var, pt, depth + 1)?);
+                if na.is_zero() {
+                    return None;
+                }
+                if let Ok(r) = crate::poly::ratsimp(&na)
+                    && r.is_zero()
+                {
+                    return None;
+                }
+                Some(Expr::ln(na))
+            }
+            Expr::Sinh(a) => Some(Expr::sinh(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Cosh(a) => Some(Expr::cosh(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Tanh(a) => Some(Expr::tanh(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Asin(a) => Some(Expr::asin(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Acos(a) => Some(Expr::acos(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Atan(a) => Some(Expr::atan(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Abs(a) => Some(Expr::abs(safe_subst(a, var, pt, depth + 1)?)),
+            Expr::Call(name, args) => {
+                let mut out = Vec::with_capacity(args.len());
+                for arg in args {
+                    out.push(safe_subst(arg, var, pt, depth + 1)?);
+                }
+                Some(Expr::Call(name.clone(), out))
+            }
+            _ => None,
+        }
+    }
+    let sub = safe_subst(expr, var, point, 0)?;
+    let simped = crate::simp::simp(&sub);
+    if is_inf_like(&simped) || is_ind_or_und(&simped) {
+        return None;
+    }
+    Some(simped)
+}
+
 fn symbolic_limit(expr: &Expr, var: &str, point: &Expr, dir: LimitDir) -> Option<Expr> {
     if is_pos_inf(point) {
         let t_name = fresh_var(expr, "__lim_t");
@@ -608,6 +712,9 @@ fn symbolic_limit(expr: &Expr, var: &str, point: &Expr, dir: LimitDir) -> Option
         } else {
             pole_limit(&s.coeff_at(s.valuation), s.valuation, LimitDir::Plus)
         };
+    }
+    if let Some(direct) = try_direct_subst_limit(expr, var, point) {
+        return Some(direct);
     }
     let s = series_expand(expr, var, point, 8)?;
     if s.valuation >= 0 {

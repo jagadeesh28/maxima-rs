@@ -558,8 +558,61 @@ thread_local! {
     static USED_NUMERIC_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+fn strip_neg_expr(e: &Expr) -> Option<Expr> {
+    let neg_one = Expr::int(-1);
+    match e {
+        Expr::Neg(a) => Some((**a).clone()),
+        Expr::Mul(a, b) if **a == neg_one => Some((**b).clone()),
+        Expr::Mul(a, b) if **b == neg_one => Some((**a).clone()),
+        _ => None,
+    }
+}
+
+fn abstract_opaque_calls(e: &Expr, table: &mut Vec<Expr>) -> Expr {
+    match e {
+        Expr::Call(name, args) => {
+            let norm_args: Vec<Expr> = args.iter().map(|a| sym_core::simp::simp(a)).collect();
+            let norm = Expr::Call(name.clone(), norm_args);
+            if let Some(idx) = table.iter().position(|t| t == &norm) {
+                Expr::var(&format!("__call_{idx}"))
+            } else {
+                let idx = table.len();
+                table.push(norm);
+                Expr::var(&format!("__call_{idx}"))
+            }
+        }
+        Expr::Add(a, b) => Expr::add(
+            abstract_opaque_calls(a, table),
+            abstract_opaque_calls(b, table),
+        ),
+        Expr::Sub(a, b) => Expr::sub(
+            abstract_opaque_calls(a, table),
+            abstract_opaque_calls(b, table),
+        ),
+        Expr::Mul(a, b) => Expr::mul(
+            abstract_opaque_calls(a, table),
+            abstract_opaque_calls(b, table),
+        ),
+        Expr::Div(a, b) => Expr::div(
+            abstract_opaque_calls(a, table),
+            abstract_opaque_calls(b, table),
+        ),
+        Expr::Pow(a, b) => Expr::pow(
+            abstract_opaque_calls(a, table),
+            abstract_opaque_calls(b, table),
+        ),
+        Expr::Neg(a) => Expr::neg(abstract_opaque_calls(a, table)),
+        _ => e.clone(),
+    }
+}
+
 fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     if actual == expected {
+        return true;
+    }
+    if let (Some(a1), Some(a2)) = (strip_neg_expr(actual), strip_neg_expr(expected))
+        && exprs_equivalent(&a1, &a2)
+    {
         return true;
     }
     match (actual, expected) {
@@ -641,10 +694,27 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
         return true;
     }
     let diff = Expr::sub(actual.clone(), expected.clone());
+    if sym_core::simp::simp(&diff).is_zero() {
+        return true;
+    }
     if let Ok(rat) = ratsimp(&diff)
         && rat.is_zero()
     {
         return true;
+    }
+    let mut call_table = Vec::new();
+    let abs_a = abstract_opaque_calls(actual, &mut call_table);
+    let abs_e = abstract_opaque_calls(expected, &mut call_table);
+    if !call_table.is_empty() {
+        let abs_diff = Expr::sub(abs_a, abs_e);
+        if sym_core::simp::simp(&abs_diff).is_zero() {
+            return true;
+        }
+        if let Ok(rat) = ratsimp(&abs_diff)
+            && rat.is_zero()
+        {
+            return true;
+        }
     }
     USED_NUMERIC_PROBE.with(|f| f.set(true));
     let vars = diff.variables();
@@ -2427,6 +2497,9 @@ fn golden_upstream_mac_parity_scoreboard() {
         "rtest_scalarp.mac",
         "rtestifactor.mac",
         "rtest_numth.mac",
+        // Phase F06 suites:
+        "rtestint.mac",
+        "rtest_integrate_special.mac",
     ];
 
     let mut total_all = 0usize;
@@ -2468,6 +2541,9 @@ fn golden_upstream_mac_parity_scoreboard() {
                 | "rtest_scalarp.mac"
                 | "rtestifactor.mac"
                 | "rtest_numth.mac"
+                | "rtest_integrate.mac"
+                | "rtestint.mac"
+                | "rtest_integrate_special.mac"
         ) {
             run_eval_suite(&p)
         } else {
