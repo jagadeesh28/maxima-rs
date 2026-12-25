@@ -17,6 +17,9 @@ use num_traits::One;
 /// Integrate a rational expression in `var` via polynomial division, Hermite
 /// reduction for repeated factors, and LRT for the square-free remainder.
 pub(crate) fn integrate_rational(expr: &Expr, var: &str) -> Option<Expr> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     let mut names = expr.variables();
     if !names.iter().any(|v| v == var) {
         return None;
@@ -127,6 +130,9 @@ fn hermite_reduce(a: &Poly, d: &Poly) -> Option<(Option<Expr>, Poly, Poly)> {
         let t_norm = t.scale(&(BigRational::one() / g_inv));
 
         while m > 1 {
+            if crate::cancel::is_cancelled() {
+                return None;
+            }
             // cur_n = (cur_n * s_norm) * f_i + (cur_n * t_norm) * f_i'
             // Let b = (cur_n * t_norm) mod f_i, a = (cur_n - b * f_i') / f_i
             let (_, b) = poly_divrem(&cur_n.mul(&t_norm), &f_i)?;

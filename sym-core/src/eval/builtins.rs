@@ -2994,10 +2994,16 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
         "integrate" => match args.as_slice() {
             [f, v] => {
                 if let (Some(fe), Some(var)) = (f.as_expr(), v.as_symbol_name()) {
-                    Ok(Value::Expr(crate::integrate::integrate(
-                        &env.resolve_expr(&fe),
+                    let resolved = env.resolve_expr(&fe);
+                    #[cfg(feature = "assume")]
+                    let res = crate::integrate::integrate_with_assumptions(
+                        &resolved,
                         var,
-                    )))
+                        Some(&env.assumptions),
+                    );
+                    #[cfg(not(feature = "assume"))]
+                    let res = crate::integrate::integrate(&resolved, var);
+                    Ok(Value::Expr(res))
                 } else {
                     Ok(Value::Call("integrate".into(), args))
                 }
@@ -3006,12 +3012,25 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 if let (Some(fe), Some(var), Some(loe), Some(hie)) =
                     (f.as_expr(), v.as_symbol_name(), lo.as_expr(), hi.as_expr())
                 {
-                    match crate::integrate::defint::defint(
-                        &env.resolve_expr(&fe),
+                    let resolved_f = env.resolve_expr(&fe);
+                    let resolved_lo = env.resolve_expr(&loe);
+                    let resolved_hi = env.resolve_expr(&hie);
+                    #[cfg(feature = "assume")]
+                    let res = crate::integrate::defint::defint_with_assumptions(
+                        &resolved_f,
                         var,
-                        &env.resolve_expr(&loe),
-                        &env.resolve_expr(&hie),
-                    ) {
+                        &resolved_lo,
+                        &resolved_hi,
+                        Some(&env.assumptions),
+                    );
+                    #[cfg(not(feature = "assume"))]
+                    let res = crate::integrate::defint::defint(
+                        &resolved_f,
+                        var,
+                        &resolved_lo,
+                        &resolved_hi,
+                    );
+                    match res {
                         crate::integrate::defint::DefiniteResult::Value(val) => {
                             Ok(Value::Expr(val))
                         }
@@ -3022,6 +3041,35 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 }
             }
             _ => Ok(Value::Call("integrate".into(), args)),
+        },
+        "risch" => match args.as_slice() {
+            [f, v] => {
+                if let (Some(fe), Some(var)) = (f.as_expr(), v.as_symbol_name()) {
+                    let resolved = env.resolve_expr(&fe);
+                    #[cfg(feature = "assume")]
+                    let res = crate::integrate::integrate_with_assumptions(
+                        &resolved,
+                        var,
+                        Some(&env.assumptions),
+                    );
+                    #[cfg(not(feature = "assume"))]
+                    let res = crate::integrate::integrate(&resolved, var);
+                    Ok(Value::Expr(res))
+                } else {
+                    Ok(Value::Call("risch".into(), args))
+                }
+            }
+            _ => Ok(Value::Call("risch".into(), args)),
+        },
+        "niceindices" => match args.as_slice() {
+            [v] => {
+                if let Some(e) = v.as_expr() {
+                    Ok(Value::Expr(niceindices_expr(&e)))
+                } else {
+                    Ok(v.clone())
+                }
+            }
+            _ => Ok(Value::Call("niceindices".into(), args)),
         },
         "sign" | "csign" | "asksign" => match args.as_slice() {
             [v] => {
@@ -5298,4 +5346,95 @@ fn gf_infolist_value(st: &crate::numth::gf::GfState) -> Value {
         bigint_to_value(num_bigint::BigInt::from(st.card.clone())),
         bigint_to_value(num_bigint::BigInt::from(st.ord.clone())),
     ])
+}
+
+/// Rename generated summation index variables to canonical `niceindicespref` order
+/// (`i, j, k, l, m, n`), avoiding any variable already free in the sum bounds or body.
+fn niceindices_expr(expr: &Expr) -> Expr {
+    fn is_generated_index(name: &str) -> bool {
+        name.starts_with("__idx_")
+            || name.starts_with("i_")
+            || (name.starts_with('i')
+                && name.len() > 1
+                && name[1..].chars().all(|c| c.is_ascii_digit()))
+    }
+    fn rename_var(e: &Expr, old: &str, new: &str) -> Expr {
+        match e {
+            Expr::Var(v) if v == old => Expr::var(new),
+            Expr::Add(a, b) => Expr::add(rename_var(a, old, new), rename_var(b, old, new)),
+            Expr::Sub(a, b) => Expr::sub(rename_var(a, old, new), rename_var(b, old, new)),
+            Expr::Mul(a, b) => Expr::mul(rename_var(a, old, new), rename_var(b, old, new)),
+            Expr::Div(a, b) => Expr::div(rename_var(a, old, new), rename_var(b, old, new)),
+            Expr::Pow(a, b) => Expr::pow(rename_var(a, old, new), rename_var(b, old, new)),
+            Expr::Neg(a) => Expr::neg(rename_var(a, old, new)),
+            Expr::Sin(a) => Expr::sin(rename_var(a, old, new)),
+            Expr::Cos(a) => Expr::cos(rename_var(a, old, new)),
+            Expr::Tan(a) => Expr::tan(rename_var(a, old, new)),
+            Expr::Exp(a) => Expr::exp(rename_var(a, old, new)),
+            Expr::Ln(a) => Expr::ln(rename_var(a, old, new)),
+            Expr::Sqrt(a) => Expr::sqrt(rename_var(a, old, new)),
+            Expr::Call(n, args) => Expr::Call(
+                n.clone(),
+                args.iter().map(|a| rename_var(a, old, new)).collect(),
+            ),
+            Expr::Sum(body, idx, lo, hi) => Expr::Sum(
+                Box::new(rename_var(body, old, new)),
+                Box::new(rename_var(idx, old, new)),
+                Box::new(rename_var(lo, old, new)),
+                Box::new(rename_var(hi, old, new)),
+            ),
+            _ => e.clone(),
+        }
+    }
+    const PREF: [&str; 6] = ["i", "j", "k", "l", "m", "n"];
+    match expr {
+        Expr::Sum(body, idx, lo, hi) => {
+            let nb = niceindices_expr(body);
+            let nlo = niceindices_expr(lo);
+            let nhi = niceindices_expr(hi);
+            if let Expr::Var(old) = idx.as_ref()
+                && is_generated_index(old)
+            {
+                let mut free = nb.variables();
+                free.extend(nlo.variables());
+                free.extend(nhi.variables());
+                if let Some(&cand) = PREF.iter().find(|&&c| !free.iter().any(|v| v == c)) {
+                    return Expr::Sum(
+                        Box::new(rename_var(&nb, old, cand)),
+                        Box::new(Expr::var(cand)),
+                        Box::new(nlo),
+                        Box::new(nhi),
+                    );
+                }
+            }
+            Expr::Sum(Box::new(nb), idx.clone(), Box::new(nlo), Box::new(nhi))
+        }
+        Expr::Add(a, b) => Expr::add(niceindices_expr(a), niceindices_expr(b)),
+        Expr::Sub(a, b) => Expr::sub(niceindices_expr(a), niceindices_expr(b)),
+        Expr::Mul(a, b) => Expr::mul(niceindices_expr(a), niceindices_expr(b)),
+        Expr::Div(a, b) => Expr::div(niceindices_expr(a), niceindices_expr(b)),
+        Expr::Pow(a, b) => Expr::pow(niceindices_expr(a), niceindices_expr(b)),
+        Expr::Neg(a) => Expr::neg(niceindices_expr(a)),
+        Expr::Call(n, args) if n == "sum" && args.len() == 4 => {
+            let nb = niceindices_expr(&args[0]);
+            let nlo = niceindices_expr(&args[2]);
+            let nhi = niceindices_expr(&args[3]);
+            if let Expr::Var(old) = &args[1]
+                && is_generated_index(old)
+            {
+                let mut free = nb.variables();
+                free.extend(nlo.variables());
+                free.extend(nhi.variables());
+                if let Some(&cand) = PREF.iter().find(|&&c| !free.iter().any(|v| v == c)) {
+                    return Expr::Call(
+                        n.clone(),
+                        vec![rename_var(&nb, old, cand), Expr::var(cand), nlo, nhi],
+                    );
+                }
+            }
+            Expr::Call(n.clone(), vec![nb, args[1].clone(), nlo, nhi])
+        }
+        Expr::Call(n, args) => Expr::Call(n.clone(), args.iter().map(niceindices_expr).collect()),
+        _ => expr.clone(),
+    }
 }

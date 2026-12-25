@@ -256,6 +256,9 @@ pub fn limit_dir_with_assumptions(
     dir: LimitDir,
     assumptions: Option<&Assumptions>,
 ) -> Option<Expr> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     if !expr.variables().iter().any(|v| v == var) {
         return Some(expr.clone());
     }
@@ -283,7 +286,7 @@ pub(super) fn limit_at_depth(
     dir: LimitDir,
     depth: usize,
 ) -> Option<Expr> {
-    if depth > 12 {
+    if crate::cancel::is_cancelled() || depth > 12 {
         return None;
     }
     if !expr.variables().iter().any(|v| v == var) {

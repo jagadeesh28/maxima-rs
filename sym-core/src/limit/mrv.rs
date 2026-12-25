@@ -28,6 +28,9 @@ pub enum MrvOrder {
 
 /// Compare the asymptotic growth rates of `f` and `g` as `var -> +inf`.
 pub fn cmp_mrv(f: &Expr, g: &Expr, var: &str, depth: usize) -> Option<MrvOrder> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     if f == g {
         return Some(MrvOrder::Equal);
     }
@@ -86,7 +89,7 @@ fn mrv_max(a: Vec<Expr>, b: Vec<Expr>, var: &str, depth: usize) -> Vec<Expr> {
 
 /// Compute the Gruntz Most Rapidly Varying (MRV) set of `expr` as `var -> +inf`.
 pub fn gruntz_mrv(expr: &Expr, var: &str, depth: usize) -> Vec<Expr> {
-    if !expr.variables().iter().any(|v| v == var) {
+    if crate::cancel::is_cancelled() || !expr.variables().iter().any(|v| v == var) {
         return Vec::new();
     }
     match expr {

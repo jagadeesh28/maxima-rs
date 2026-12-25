@@ -14,6 +14,37 @@ pub mod lrt;
 pub mod risch;
 pub mod risch_de;
 pub mod sin;
+pub mod special;
+
+use std::cell::Cell;
+
+const MAX_INTEGRATE_DEPTH: usize = 32;
+
+thread_local! {
+    static INTEGRATE_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+struct IntegrateDepthGuard;
+
+impl IntegrateDepthGuard {
+    fn enter() -> Option<Self> {
+        INTEGRATE_DEPTH.with(|d| {
+            let cur = d.get();
+            if cur >= MAX_INTEGRATE_DEPTH {
+                None
+            } else {
+                d.set(cur + 1);
+                Some(Self)
+            }
+        })
+    }
+}
+
+impl Drop for IntegrateDepthGuard {
+    fn drop(&mut self) {
+        INTEGRATE_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
 
 use crate::expr::Expr;
 use crate::poly::Poly;
@@ -230,6 +261,12 @@ pub fn integrate(expr: &Expr, var: &str) -> Expr {
     }
     #[cfg(not(feature = "assume"))]
     {
+        if crate::cancel::is_cancelled() {
+            return noun(expr, var);
+        }
+        let Some(_guard) = IntegrateDepthGuard::enter() else {
+            return noun(expr, var);
+        };
         let result = integrate_core(expr, var, None);
         if matches!(&result, Expr::Integral(f, v) if **f == *expr && **v == Expr::var(var))
             && let Some(r) = irinte::try_irinte(expr, var)
@@ -252,6 +289,12 @@ pub fn integrate_with_assumptions(
     var: &str,
     assumptions: Option<&Assumptions>,
 ) -> Expr {
+    if crate::cancel::is_cancelled() {
+        return noun(expr, var);
+    }
+    let Some(_guard) = IntegrateDepthGuard::enter() else {
+        return noun(expr, var);
+    };
     let result = integrate_core(expr, var, assumptions);
     if matches!(&result, Expr::Integral(f, v) if **f == *expr && **v == Expr::var(var))
         && let Some(r) = irinte::try_irinte(expr, var)
@@ -294,6 +337,9 @@ fn integrate_core(expr: &Expr, var: &str, assumptions: Option<&Assumptions>) -> 
             if let Some(r) = sin::integrate_elementary(expr, var) {
                 return r;
             }
+            if let Some(r) = special::try_integrate_special(expr, var) {
+                return r;
+            }
             if let Some(r) = hermite::integrate_rational(expr, var) {
                 return r;
             }
@@ -328,6 +374,9 @@ fn integrate_core(expr: &Expr, var: &str, assumptions: Option<()>) -> Expr {
         Expr::Pow(base, exp) => integrate_pow(expr, base, exp, var),
         _ => {
             if let Some(r) = sin::integrate_elementary(expr, var) {
+                return r;
+            }
+            if let Some(r) = special::try_integrate_special(expr, var) {
                 return r;
             }
             if let Some(r) = hermite::integrate_rational(expr, var) {
@@ -379,6 +428,9 @@ fn integrate_product(
     if let Some(r) = sin::integrate_elementary(expr, var) {
         return r;
     }
+    if let Some(r) = special::try_integrate_special(expr, var) {
+        return r;
+    }
     noun(expr, var)
 }
 
@@ -410,6 +462,9 @@ fn integrate_product(expr: &Expr, a: &Expr, b: &Expr, var: &str, _assumptions: O
     if let Some(r) = sin::integrate_elementary(expr, var) {
         return r;
     }
+    if let Some(r) = special::try_integrate_special(expr, var) {
+        return r;
+    }
     noun(expr, var)
 }
 
@@ -439,6 +494,9 @@ fn integrate_quotient(expr: &Expr, a: &Expr, b: &Expr, var: &str) -> Expr {
         return r;
     }
     if let Some(r) = sin::integrate_elementary(expr, var) {
+        return r;
+    }
+    if let Some(r) = special::try_integrate_special(expr, var) {
         return r;
     }
     noun(expr, var)

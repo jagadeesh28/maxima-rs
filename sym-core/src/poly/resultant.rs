@@ -404,7 +404,10 @@ pub fn is_free_of_exprs(expr: &Expr, vars: &[Expr]) -> bool {
         Expr::Matrix(rows) => rows
             .iter()
             .all(|r| r.iter().all(|c| is_free_of_exprs(c, vars))),
-        _ => true,
+        #[cfg(feature = "bfloat")]
+        Expr::Bfloat(_) => true,
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(_, args) => args.iter().all(|a| is_free_of_exprs(a, vars)),
     }
 }
 

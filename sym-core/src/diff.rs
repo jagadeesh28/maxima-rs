@@ -302,10 +302,12 @@ pub fn differentiate(expr: &Expr, var: &str) -> Expr {
         Expr::SpecialFn(kind, args) => crate::specfn::diff_special_fn(*kind, args, var),
         Expr::Call(name, args) => {
             if args.iter().all(|a| differentiate(a, var).is_zero()) {
-                Expr::int(0)
-            } else {
-                Expr::derivative(Expr::Call(name.clone(), args.clone()), Expr::var(var))
+                return Expr::int(0);
             }
+            if let Some(d) = diff_special_call(name, args, var) {
+                return d;
+            }
+            Expr::derivative(Expr::Call(name.clone(), args.clone()), Expr::var(var))
         }
     }
 }
@@ -469,6 +471,124 @@ fn smart_neg(a: Expr) -> Expr {
         *inner
     } else {
         Expr::neg(a)
+    }
+}
+
+fn sub_one_simple(e: &Expr) -> Expr {
+    match e {
+        Expr::Add(a, b) if b.is_one() => (**a).clone(),
+        Expr::Add(a, b) if a.is_one() => (**b).clone(),
+        Expr::Const(r) => Expr::constant(r - num_rational::BigRational::from_integer(1.into())),
+        _ => Expr::sub(e.clone(), Expr::int(1)),
+    }
+}
+
+/// Chain-rule derivatives for special functions represented as `Expr::Call`
+/// (ported from Maxima `gamma.lisp`, `expintegral.lisp`, `bessel.lisp`, `specfn.lisp`).
+fn diff_special_call(name: &str, args: &[Expr], var: &str) -> Option<Expr> {
+    let mul_du = |base: Expr, du: Expr| -> Expr {
+        if du.is_one() {
+            base
+        } else {
+            Expr::mul(base, du)
+        }
+    };
+    match (name, args) {
+        ("gamma_incomplete", [a, u]) if differentiate(a, var).is_zero() => {
+            let du = differentiate(u, var);
+            let am1 = sub_one_simple(a);
+            let base = Expr::neg(Expr::mul(
+                Expr::pow(u.clone(), am1),
+                Expr::exp(Expr::neg(u.clone())),
+            ));
+            Some(mul_du(base, du))
+        }
+        ("erf", [u]) => {
+            let du = differentiate(u, var);
+            let base = Expr::mul(
+                Expr::div(Expr::int(2), Expr::sqrt(Expr::Pi)),
+                Expr::exp(Expr::neg(Expr::pow(u.clone(), Expr::int(2)))),
+            );
+            Some(mul_du(base, du))
+        }
+        ("erfi", [u]) => {
+            let du = differentiate(u, var);
+            let base = Expr::mul(
+                Expr::div(Expr::int(2), Expr::sqrt(Expr::Pi)),
+                Expr::exp(Expr::pow(u.clone(), Expr::int(2))),
+            );
+            Some(mul_du(base, du))
+        }
+        ("erfc", [u]) => {
+            let du = differentiate(u, var);
+            let base = Expr::neg(Expr::mul(
+                Expr::div(Expr::int(2), Expr::sqrt(Expr::Pi)),
+                Expr::exp(Expr::neg(Expr::pow(u.clone(), Expr::int(2)))),
+            ));
+            Some(mul_du(base, du))
+        }
+        ("expintegral_ei", [u]) => {
+            let du = differentiate(u, var);
+            Some(mul_du(Expr::div(Expr::exp(u.clone()), u.clone()), du))
+        }
+        ("expintegral_e", [v, u]) if differentiate(v, var).is_zero() => {
+            let du = differentiate(u, var);
+            let vm1 = sub_one_simple(v);
+            let base = Expr::neg(Expr::Call(
+                "expintegral_e".to_string(),
+                vec![vm1, u.clone()],
+            ));
+            Some(mul_du(base, du))
+        }
+        ("expintegral_e1", [u]) => {
+            let du = differentiate(u, var);
+            let base = Expr::neg(Expr::div(Expr::exp(Expr::neg(u.clone())), u.clone()));
+            Some(mul_du(base, du))
+        }
+        ("expintegral_li", [u]) => {
+            let du = differentiate(u, var);
+            Some(mul_du(Expr::div(Expr::int(1), Expr::ln(u.clone())), du))
+        }
+        ("expintegral_si", [u]) => {
+            let du = differentiate(u, var);
+            Some(mul_du(Expr::div(Expr::sin(u.clone()), u.clone()), du))
+        }
+        ("expintegral_ci", [u]) => {
+            let du = differentiate(u, var);
+            Some(mul_du(Expr::div(Expr::cos(u.clone()), u.clone()), du))
+        }
+        ("expintegral_shi", [u]) => {
+            let du = differentiate(u, var);
+            Some(mul_du(Expr::div(Expr::sinh(u.clone()), u.clone()), du))
+        }
+        ("expintegral_chi", [u]) => {
+            let du = differentiate(u, var);
+            Some(mul_du(Expr::div(Expr::cosh(u.clone()), u.clone()), du))
+        }
+        ("lambert_w", [u]) => {
+            let du = differentiate(u, var);
+            let w = Expr::Call("lambert_w".to_string(), vec![u.clone()]);
+            let base = Expr::div(w.clone(), Expr::mul(u.clone(), Expr::add(Expr::int(1), w)));
+            Some(mul_du(base, du))
+        }
+        ("log_gamma", [u]) => {
+            let du = differentiate(u, var);
+            let base = Expr::Call("psi_0".to_string(), vec![u.clone()]);
+            Some(mul_du(base, du))
+        }
+        ("bessel_j", [n, u]) if differentiate(n, var).is_zero() => {
+            let du = differentiate(u, var);
+            let jm = Expr::Call(
+                "bessel_j".to_string(),
+                vec![Expr::sub(n.clone(), Expr::int(1)), u.clone()],
+            );
+            let jp = Expr::Call(
+                "bessel_j".to_string(),
+                vec![Expr::add(n.clone(), Expr::int(1)), u.clone()],
+            );
+            Some(mul_du(Expr::div(Expr::sub(jm, jp), Expr::int(2)), du))
+        }
+        _ => None,
     }
 }
 

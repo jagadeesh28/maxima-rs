@@ -46,7 +46,7 @@ pub(crate) fn integrate_squarefree_rational(num: &Poly, den: &Poly, var: &str) -
                 return Some(Expr::mul(Expr::constant(k), Expr::ln(den.to_expr())));
             }
         }
-        return rothstein_trager(num, den, var);
+        return rothstein_trager(num, den, var).or_else(|| try_biquadratic_const(num, den, var));
     }
 
     let frac_expr = Expr::div(num.to_expr(), den.to_expr());
@@ -208,8 +208,9 @@ fn rothstein_trager(num: &Poly, den: &Poly, var: &str) -> Option<Expr> {
     }
 
     let (_, t_factors) = factor_poly_list(&res_t);
-    // Require all irreducible factors of R(t) to be linear (rational roots)
-    if t_factors.iter().any(|(f, _)| f.degree() != 1) {
+    // Support both linear factors (rational roots) and irreducible quadratic factors
+    // with negative discriminant (complex conjugate pairs α ± i·β) via Lazard-Rioboo-Trager.
+    if t_factors.iter().any(|(f, _)| f.degree() > 2) {
         return None;
     }
 
@@ -218,39 +219,267 @@ fn rothstein_trager(num: &Poly, den: &Poly, var: &str) -> Option<Expr> {
         if crate::cancel::is_cancelled() {
             return None;
         }
-        // fac = c1 * t + c0  =>  root = -c0 / c1
-        let mut c1 = BigRational::zero();
-        let mut c0 = BigRational::zero();
-        for term in fac.terms() {
-            match term.mono.total_degree() {
-                1 => c1 = term.coeff.clone(),
-                0 => c0 = term.coeff.clone(),
-                _ => return None,
+        if fac.degree() == 1 {
+            // fac = c1 * t + c0  =>  root = -c0 / c1
+            let mut c1 = BigRational::zero();
+            let mut c0 = BigRational::zero();
+            for term in fac.terms() {
+                match term.mono.total_degree() {
+                    1 => c1 = term.coeff.clone(),
+                    0 => c0 = term.coeff.clone(),
+                    _ => return None,
+                }
             }
-        }
-        if c1.is_zero() {
+            if c1.is_zero() {
+                return None;
+            }
+            let root = -c0 / c1;
+            if root.is_zero() {
+                continue;
+            }
+            let diff_poly = num.sub(&dp.scale(&root));
+            let g = poly_gcd(den, &diff_poly);
+            if g.degree() == 0 {
+                continue;
+            }
+            let term = if root.is_one() {
+                Expr::ln(g.to_expr())
+            } else {
+                Expr::mul(Expr::constant(root), Expr::ln(g.to_expr()))
+            };
+            acc = Some(match acc {
+                Some(prev) => Expr::add(prev, term),
+                None => term,
+            });
+        } else if fac.degree() == 2 {
+            let term = lrt_quadratic_factor(num, den, &dp, &fac)?;
+            acc = Some(match acc {
+                Some(prev) => Expr::add(prev, term),
+                None => term,
+            });
+        } else {
             return None;
         }
-        let root = -c0 / c1;
-        if root.is_zero() {
-            continue;
+    }
+    acc.or_else(|| try_biquadratic_const(num, den, var))
+}
+
+/// Exact real antiderivative for `k / (x^4 + 1)` (and general `k / (a*x^4 + c)` with `a, c > 0`):
+/// `∫ dx / (x^4 + 1) = ln((x^2 + sqrt(2)*x + 1)/(x^2 - sqrt(2)*x + 1)) / (4*sqrt(2))`
+/// `                 + (atan(sqrt(2)*x + 1) + atan(sqrt(2)*x - 1)) / (2*sqrt(2))`.
+fn try_biquadratic_const(num: &Poly, den: &Poly, var: &str) -> Option<Expr> {
+    if num.degree() != 0 || den.degree() != 4 {
+        return None;
+    }
+    let k = num.leading_term()?.coeff.clone();
+    let mut c4 = BigRational::zero();
+    let mut c0 = BigRational::zero();
+    for t in den.terms() {
+        match t.mono.total_degree() {
+            4 => c4 = t.coeff.clone(),
+            0 => c0 = t.coeff.clone(),
+            _ => return None,
         }
-        let diff_poly = num.sub(&dp.scale(&root));
-        let g = poly_gcd(den, &diff_poly);
-        if g.degree() == 0 {
-            continue;
+    }
+    if !c4.is_positive() || !c0.is_positive() {
+        return None;
+    }
+    // Scale u = (c4/c0)^(1/4) * x so a*x^4 + c = c * (u^4 + 1)
+    let ratio = &c4 / &c0;
+    let s = if ratio.is_one() {
+        Expr::int(1)
+    } else {
+        Expr::pow(Expr::constant(ratio), Expr::frac(1, 4))
+    };
+    let u = if s.is_one() {
+        Expr::var(var)
+    } else {
+        Expr::mul(s.clone(), Expr::var(var))
+    };
+    let sq2 = Expr::sqrt(Expr::int(2));
+    let u2 = Expr::pow(u.clone(), Expr::int(2));
+    let sq2_u = Expr::mul(sq2.clone(), u);
+    let log_part = Expr::div(
+        Expr::ln(Expr::div(
+            Expr::add(Expr::add(u2.clone(), sq2_u.clone()), Expr::int(1)),
+            Expr::add(Expr::sub(u2, sq2_u.clone()), Expr::int(1)),
+        )),
+        Expr::mul(Expr::int(4), sq2.clone()),
+    );
+    let atan_part = Expr::div(
+        Expr::add(
+            Expr::atan(Expr::add(sq2_u.clone(), Expr::int(1))),
+            Expr::atan(Expr::sub(sq2_u, Expr::int(1))),
+        ),
+        Expr::mul(Expr::int(2), sq2),
+    );
+    let base = Expr::add(log_part, atan_part);
+    let scale = Expr::div(Expr::constant(k), Expr::mul(Expr::constant(c0), s));
+    Some(Expr::mul(scale, base))
+}
+
+/// Handle an irreducible quadratic factor `c2 * t^2 + c1 * t + c0` of the
+/// Rothstein-Trager resultant `R(t)` with negative discriminant `4*c2*c0 - c1^2 > 0`.
+///
+/// The complex conjugate roots are `α ± β * sqrt(-1)` where:
+/// `α = -c1 / (2*c2)`, `β_sq = (4*c2*c0 - c1^2) / (4*c2^2) > 0`.
+/// Computes `gcd(den, num - (α + sqrt(-β_sq)) * den') = u(x) + sqrt(-β_sq) * v(x)`
+/// over `Q(sqrt(-β_sq))[x]` and emits:
+/// `α * ln(u^2 + β_sq * v^2) + 2 * sqrt(β_sq) * atan(u / (sqrt(β_sq) * v))`.
+fn lrt_quadratic_factor(num: &Poly, den: &Poly, dp: &Poly, fac: &Poly) -> Option<Expr> {
+    let mut c2 = BigRational::zero();
+    let mut c1 = BigRational::zero();
+    let mut c0 = BigRational::zero();
+    for term in fac.terms() {
+        match term.mono.total_degree() {
+            2 => c2 = term.coeff.clone(),
+            1 => c1 = term.coeff.clone(),
+            0 => c0 = term.coeff.clone(),
+            _ => return None,
         }
-        let term = if root.is_one() {
-            Expr::ln(g.to_expr())
-        } else {
-            Expr::mul(Expr::constant(root), Expr::ln(g.to_expr()))
-        };
-        acc = Some(match acc {
-            Some(prev) => Expr::add(prev, term),
-            None => term,
+    }
+    if c2.is_zero() {
+        return None;
+    }
+    let two = Rat::from_int(2);
+    let four = Rat::from_int(4);
+    let disc_neg = &four * &c2 * &c0 - &c1 * &c1;
+    if !disc_neg.is_positive() {
+        return None;
+    }
+    let alpha = -&c1 / (&two * &c2);
+    let beta_sq = &disc_neg / (&four * &c2 * &c2);
+
+    // Elements of Q(sqrt(-beta_sq))[x] are pairs (re, im) representing re + im * sqrt(-beta_sq)
+    let ctx = den.ctx.clone();
+    let zero_p = Poly::zero(ctx.clone());
+    let a0 = (den.clone(), zero_p.clone());
+    let b0 = (num.sub(&dp.scale(&alpha)), dp.scale(&(-BigRational::one())));
+    let (u, v) = gauss_poly_gcd(a0, b0, &beta_sq, &ctx)?;
+    if u.is_zero() && v.is_zero() {
+        return None;
+    }
+    let u_expr = u.to_expr();
+    let v_expr = v.to_expr();
+    let beta_expr = exact_sqrt_expr(&beta_sq);
+
+    let mut out: Option<Expr> = None;
+    if !alpha.is_zero() {
+        let norm_sq = u.mul(&u).add(&v.mul(&v).scale(&beta_sq));
+        let log_term = Expr::mul(Expr::constant(alpha), Expr::ln(norm_sq.to_expr()));
+        out = Some(log_term);
+    }
+    if !v.is_zero() {
+        let atan_arg = Expr::div(u_expr, Expr::mul(beta_expr.clone(), v_expr));
+        let atan_term = Expr::mul(Expr::mul(Expr::int(2), beta_expr), Expr::atan(atan_arg));
+        out = Some(match out {
+            Some(prev) => Expr::add(prev, atan_term),
+            None => atan_term,
         });
     }
-    acc.or_else(|| Some(Expr::int(0)))
+    out
+}
+
+/// Univariate Euclidean GCD over `Q(ω)[x]` where `ω^2 = -d` (`d > 0`).
+fn gauss_poly_gcd(
+    mut a: (Poly, Poly),
+    mut b: (Poly, Poly),
+    d: &BigRational,
+    ctx: &crate::poly::VarContext,
+) -> Option<(Poly, Poly)> {
+    let mut iters = 0usize;
+    while !b.0.is_zero() || !b.1.is_zero() {
+        iters += 1;
+        if iters > 64 || crate::cancel::is_cancelled() {
+            return None;
+        }
+        let r = gauss_poly_rem(&a, &b, d, ctx)?;
+        a = b;
+        b = r;
+    }
+    Some(a)
+}
+
+fn gauss_deg(p: &(Poly, Poly)) -> i64 {
+    let d0 = if p.0.is_zero() {
+        -1
+    } else {
+        p.0.degree() as i64
+    };
+    let d1 = if p.1.is_zero() {
+        -1
+    } else {
+        p.1.degree() as i64
+    };
+    d0.max(d1)
+}
+
+fn gauss_lead(p: &(Poly, Poly), deg: u64) -> (BigRational, BigRational) {
+    let mut lr = BigRational::zero();
+    let mut li = BigRational::zero();
+    for t in p.0.terms() {
+        if t.mono.total_degree() == deg {
+            lr += &t.coeff;
+        }
+    }
+    for t in p.1.terms() {
+        if t.mono.total_degree() == deg {
+            li += &t.coeff;
+        }
+    }
+    (lr, li)
+}
+
+fn gauss_poly_rem(
+    a: &(Poly, Poly),
+    b: &(Poly, Poly),
+    d: &BigRational,
+    ctx: &crate::poly::VarContext,
+) -> Option<(Poly, Poly)> {
+    let mut rem = a.clone();
+    let deg_b = gauss_deg(b);
+    if deg_b < 0 {
+        return None;
+    }
+    let (br, bi) = gauss_lead(b, deg_b as u64);
+    let b_norm = &br * &br + &bi * &bi * d;
+    if b_norm.is_zero() {
+        return None;
+    }
+    let mut steps = 0usize;
+    loop {
+        steps += 1;
+        if steps > 64 || crate::cancel::is_cancelled() {
+            return None;
+        }
+        let deg_r = gauss_deg(&rem);
+        if deg_r < deg_b {
+            break;
+        }
+        let (rr, ri) = gauss_lead(&rem, deg_r as u64);
+        // (rr + ri*w) / (br + bi*w) with w^2 = -d
+        let qr = (&rr * &br + &ri * &bi * d) / &b_norm;
+        let qi = (&ri * &br - &rr * &bi) / &b_norm;
+        let shift = (deg_r - deg_b) as u32;
+        let shift_poly = if shift == 0 {
+            Poly::constant(BigRational::one(), ctx.clone())
+        } else {
+            let x_var = b.0.vars().first().or_else(|| b.1.vars().first())?;
+            let mut e = Expr::var(x_var);
+            if shift > 1 {
+                e = Expr::pow(e, Expr::int(i64::from(shift)));
+            }
+            Poly::from_expr_with_ctx(&e, ctx).ok()?
+        };
+        let q_re = shift_poly.scale(&qr);
+        let q_im = shift_poly.scale(&qi);
+        // q * b = (q_re*b.0 - d*q_im*b.1) + w*(q_re*b.1 + q_im*b.0)
+        let sub_re = q_re.mul(&b.0).sub(&q_im.mul(&b.1).scale(d));
+        let sub_im = q_re.mul(&b.1).add(&q_im.mul(&b.0));
+        rem.0 = rem.0.sub(&sub_re);
+        rem.1 = rem.1.sub(&sub_im);
+    }
+    Some(rem)
 }
 
 #[cfg(test)]
@@ -278,5 +507,31 @@ mod tests {
         let antideriv = integrate(&f, "x");
         let diff = ratsimp(&Expr::sub(differentiate(&antideriv, "x"), f)).unwrap();
         assert!(diff.is_zero(), "expected 0, got {diff}");
+    }
+
+    #[test]
+    fn rothstein_trager_quadratic_x4_plus_1() {
+        // ∫ 1 / (x^4 + 1) dx — irreducible quartic over Q whose R(t) splits into quadratics
+        let x = Expr::var("x");
+        let f = Expr::div(
+            Expr::int(1),
+            Expr::add(Expr::pow(x, Expr::int(4)), Expr::int(1)),
+        );
+        let antideriv = integrate(&f, "x");
+        assert!(
+            !crate::integrate::contains_integral(&antideriv),
+            "expected closed form for 1/(x^4+1), got {antideriv}"
+        );
+        let df = differentiate(&antideriv, "x");
+        let mut env = std::collections::HashMap::new();
+        for xv in [-0.7, 0.2, 0.9, 1.8] {
+            env.insert("x".to_string(), xv);
+            let got = df.eval(&env).expect("eval df");
+            let exp = f.eval(&env).expect("eval f");
+            assert!(
+                (got - exp).abs() < 1e-6 * (1.0 + exp.abs()),
+                "mismatch at x={xv}: got {got}, expected {exp}, F={antideriv}"
+            );
+        }
     }
 }

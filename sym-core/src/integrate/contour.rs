@@ -24,17 +24,30 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Bound {
     Zero,
+    One,
     Inf,
     Minf,
     TwoPi,
+    PiOver2,
+    NegPiOver2,
     Other,
 }
 
 fn classify_bound(e: &Expr) -> Bound {
     match e {
         Expr::Const(r) if r.is_zero() => Bound::Zero,
+        Expr::Const(r) if r.is_one() => Bound::One,
         Expr::Var(v) if v == "inf" => Bound::Inf,
         Expr::Var(v) if v == "minf" => Bound::Minf,
+        Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(v) if v == "inf") => Bound::Minf,
+        Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(v) if v == "minf") => Bound::Inf,
+        Expr::Neg(inner) if matches!(classify_bound(inner), Bound::PiOver2) => Bound::NegPiOver2,
+        Expr::Div(n, d)
+            if matches!(n.as_ref(), Expr::Pi)
+                && matches!(d.as_ref(), Expr::Const(r) if *r == Rat::from_int(2)) =>
+        {
+            Bound::PiOver2
+        }
         Expr::Mul(a, b) => {
             let is_two_pi = (matches!(a.as_ref(), Expr::Const(r) if *r == Rat::from_int(2))
                 && matches!(b.as_ref(), Expr::Pi))
@@ -119,6 +132,9 @@ pub(crate) fn try_contour_defint(
             if let Some(r) = try_fourier_improper(expr, var, false) {
                 return Some(r);
             }
+            if let Some(r) = try_mellin_fresnel_trig(expr, var) {
+                return Some(r);
+            }
             // Even rational function on [0, inf) = (1/2) * ∫_{-inf}^{inf}
             if is_even_expr(expr, var)
                 && let Some(DefiniteResult::Value(v)) = try_rational_uhp_residue(expr, var)
@@ -127,6 +143,26 @@ pub(crate) fn try_contour_defint(
                     v,
                     Expr::int(2),
                 ))));
+            }
+        }
+        (Bound::Zero, Bound::One) => {
+            if let Some(r) = try_log_zero_to_one(expr, var) {
+                return Some(r);
+            }
+        }
+        (Bound::One, Bound::Inf) => {
+            if let Some(r) = try_log_one_to_inf(expr, var) {
+                return Some(r);
+            }
+        }
+        (Bound::Zero, Bound::PiOver2) => {
+            if let Some(r) = try_beta_trig_integral(expr, var, false) {
+                return Some(r);
+            }
+        }
+        (Bound::NegPiOver2, Bound::PiOver2) => {
+            if let Some(r) = try_beta_trig_integral(expr, var, true) {
+                return Some(r);
             }
         }
         (Bound::Zero, Bound::TwoPi) => {
@@ -658,6 +694,207 @@ fn eval_poly_at_imag_sqrt(
     Some((re, im))
 }
 
+/// Mellin / Fresnel trig improper integrals on `[0, inf)`:
+/// - `∫_0^inf cos(a * x^p) dx = gamma(1/p) * cos(%pi / (2*p)) / (p * a^(1/p))` (`a > 0, p > 1`)
+/// - `∫_0^inf sin(a * x^p) dx = gamma(1/p) * sin(%pi / (2*p)) / (p * a^(1/p))` (`a > 0, p > 1`)
+fn try_mellin_fresnel_trig(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let (is_cos, arg) = match expr {
+        Expr::Cos(u) => (true, u.as_ref()),
+        Expr::Sin(u) => (false, u.as_ref()),
+        _ => return None,
+    };
+    let (a, p) = match_a_x_pow_rat(arg, var)?;
+    if !a.is_positive() || p <= BigRational::one() {
+        return None;
+    }
+    let inv_p = BigRational::one() / &p;
+    let inv_p_expr = Expr::constant(inv_p.clone());
+    let gamma_term = Expr::Call("gamma".to_string(), vec![inv_p_expr.clone()]);
+    let angle = Expr::div(Expr::Pi, Expr::constant(Rat::from_int(2) * &p));
+    let trig_term = if is_cos {
+        Expr::cos(angle)
+    } else {
+        Expr::sin(angle)
+    };
+    let denom = Expr::mul(Expr::constant(p), Expr::pow(Expr::constant(a), inv_p_expr));
+    Some(DefiniteResult::Value(Expr::div(
+        Expr::mul(gamma_term, trig_term),
+        denom,
+    )))
+}
+
+fn match_a_x_pow_rat(e: &Expr, var: &str) -> Option<(BigRational, BigRational)> {
+    match e {
+        Expr::Pow(b, exp) if matches!(b.as_ref(), Expr::Var(v) if v == var) => {
+            Some((BigRational::one(), eval_const(exp)?))
+        }
+        Expr::Mul(l, r) => {
+            if let Some(a) = eval_const(l)
+                && let Expr::Pow(b, exp) = r.as_ref()
+                && matches!(b.as_ref(), Expr::Var(v) if v == var)
+            {
+                return Some((a, eval_const(exp)?));
+            }
+            if let Some(a) = eval_const(r)
+                && let Expr::Pow(b, exp) = l.as_ref()
+                && matches!(b.as_ref(), Expr::Var(v) if v == var)
+            {
+                return Some((a, eval_const(exp)?));
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Logarithmic Gamma integrals on `[0, 1]`:
+/// `∫_0^1 x^m * (-ln(x))^k dx = gamma(k + 1) / (m + 1)^(k + 1)` (`m > -1, k > -1`).
+fn try_log_zero_to_one(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let (m, k) = if let Some(k) = match_neg_ln_pow(expr, var) {
+        (BigRational::zero(), k)
+    } else if let Expr::Mul(l, r) = expr {
+        if let Some(m) = match_var_pow_rat(l, var)
+            && let Some(k) = match_neg_ln_pow(r, var)
+        {
+            (m, k)
+        } else if let Some(m) = match_var_pow_rat(r, var)
+            && let Some(k) = match_neg_ln_pow(l, var)
+        {
+            (m, k)
+        } else {
+            return None;
+        }
+    } else {
+        return None;
+    };
+    let mp1 = &m + BigRational::one();
+    let kp1 = &k + BigRational::one();
+    if !mp1.is_positive() || !kp1.is_positive() {
+        return None;
+    }
+    let num = gamma_rat_expr(&kp1);
+    let den = Expr::pow(Expr::constant(mp1), Expr::constant(kp1));
+    Some(DefiniteResult::Value(simplify_c(Expr::div(num, den))))
+}
+
+/// Logarithmic Gamma integrals on `[1, inf)`:
+/// `∫_1^inf ln(x)^k / x^m dx = gamma(k + 1) / (m - 1)^(k + 1)` (`m > 1, k > -1`).
+fn try_log_one_to_inf(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let Expr::Div(num, den) = expr else {
+        return None;
+    };
+    let k = match_ln_pow(num, var)?;
+    let m = match_var_pow_rat(den, var)?;
+    let mm1 = &m - BigRational::one();
+    let kp1 = &k + BigRational::one();
+    if !mm1.is_positive() || !kp1.is_positive() {
+        return None;
+    }
+    let g = gamma_rat_expr(&kp1);
+    let d = Expr::pow(Expr::constant(mm1), Expr::constant(kp1));
+    Some(DefiniteResult::Value(simplify_c(Expr::div(g, d))))
+}
+
+fn match_var_pow_rat(e: &Expr, var: &str) -> Option<BigRational> {
+    match e {
+        Expr::Var(v) if v == var => Some(BigRational::one()),
+        Expr::Pow(b, exp) if matches!(b.as_ref(), Expr::Var(v) if v == var) => eval_const(exp),
+        _ => None,
+    }
+}
+
+fn match_neg_ln_pow(e: &Expr, var: &str) -> Option<BigRational> {
+    match e {
+        Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Ln(u) if matches!(u.as_ref(), Expr::Var(v) if v == var)) => {
+            Some(BigRational::one())
+        }
+        Expr::Pow(base, exp) if matches!(base.as_ref(), Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Ln(u) if matches!(u.as_ref(), Expr::Var(v) if v == var))) => {
+            eval_const(exp)
+        }
+        _ => None,
+    }
+}
+
+fn match_ln_pow(e: &Expr, var: &str) -> Option<BigRational> {
+    match e {
+        Expr::Ln(u) if matches!(u.as_ref(), Expr::Var(v) if v == var) => Some(BigRational::one()),
+        Expr::Pow(base, exp) if matches!(base.as_ref(), Expr::Ln(u) if matches!(u.as_ref(), Expr::Var(v) if v == var)) => {
+            eval_const(exp)
+        }
+        _ => None,
+    }
+}
+
+fn gamma_rat_expr(r: &BigRational) -> Expr {
+    if Rat::is_integer(r)
+        && r.is_positive()
+        && let Some(n) = r.numer().to_u32()
+        && n <= 20
+    {
+        return Expr::constant(BigRational::from_integer(factorial_bigint(n - 1)));
+    }
+    Expr::Call("gamma".to_string(), vec![Expr::constant(r.clone())])
+}
+
+/// Beta / trigonometric power integrals on `[0, %pi/2]` and `[-%pi/2, %pi/2]`:
+/// `∫_0^(%pi/2) cos(x)^p * sin(x)^q dx = beta((p+1)/2, (q+1)/2) / 2` (`p > -1, q > -1`).
+fn try_beta_trig_integral(expr: &Expr, var: &str, symmetric: bool) -> Option<DefiniteResult> {
+    let (p, q) = match_cos_sin_pow(expr, var)?;
+    let a = (&p + BigRational::one()) / Rat::from_int(2);
+    let b = (&q + BigRational::one()) / Rat::from_int(2);
+    if !a.is_positive() || !b.is_positive() {
+        return None;
+    }
+    if symmetric {
+        if Rat::is_integer(&q)
+            && let Some(qi) = q.numer().to_i64()
+            && qi.rem_euclid(2) == 1
+        {
+            return Some(DefiniteResult::Value(Expr::int(0)));
+        }
+        return Some(DefiniteResult::Value(Expr::Call(
+            "beta".to_string(),
+            vec![Expr::constant(a), Expr::constant(b)],
+        )));
+    }
+    Some(DefiniteResult::Value(Expr::div(
+        Expr::Call(
+            "beta".to_string(),
+            vec![Expr::constant(a), Expr::constant(b)],
+        ),
+        Expr::int(2),
+    )))
+}
+
+fn match_cos_sin_pow(e: &Expr, var: &str) -> Option<(BigRational, BigRational)> {
+    match e {
+        Expr::Cos(u) if matches!(u.as_ref(), Expr::Var(v) if v == var) => {
+            Some((BigRational::one(), BigRational::zero()))
+        }
+        Expr::Sin(u) if matches!(u.as_ref(), Expr::Var(v) if v == var) => {
+            Some((BigRational::zero(), BigRational::one()))
+        }
+        Expr::Pow(b, exp) => {
+            let r = eval_const(exp)?;
+            match b.as_ref() {
+                Expr::Cos(u) if matches!(u.as_ref(), Expr::Var(v) if v == var) => {
+                    Some((r, BigRational::zero()))
+                }
+                Expr::Sin(u) if matches!(u.as_ref(), Expr::Var(v) if v == var) => {
+                    Some((BigRational::zero(), r))
+                }
+                _ => None,
+            }
+        }
+        Expr::Mul(l, r) => {
+            let (p1, q1) = match_cos_sin_pow(l, var)?;
+            let (p2, q2) = match_cos_sin_pow(r, var)?;
+            Some((p1 + p2, q1 + q2))
+        }
+        _ => None,
+    }
+}
+
 /// Unit-circle integrals on `[0, 2π]`:
 /// `∫_0^(2π) 1 / (a + b*cos(θ)) dθ = 2π / sqrt(a^2 - b^2)` (and likewise for `sin`)
 /// for rational `a > |b| >= 0`.
@@ -726,17 +963,19 @@ pub(crate) fn count_tan_half_jumps(f: &Expr, var: &str, lo: f64, hi: f64) -> i64
         return 0;
     }
     let pi = std::f64::consts::PI;
-    // tan(x/2) has poles at x = (2k + 1) * pi
-    let k_min = ((lo / pi - 1.0) / 2.0).floor() as i64 - 1;
-    let k_max = ((hi / pi - 1.0) / 2.0).ceil() as i64 + 1;
-    let mut count = 0i64;
-    for k in k_min..=k_max {
-        let pole = (2 * k + 1) as f64 * pi;
-        if pole > lo + 1e-12 && pole < hi - 1e-12 {
-            count += 1;
-        }
+    // O(1) count of odd multiples of pi strictly inside (lo + 1e-12, hi - 1e-12).
+    let lo_eps = lo + 1e-12;
+    let hi_eps = hi - 1e-12;
+    if lo_eps >= hi_eps {
+        return 0;
     }
-    count
+    let k_min = ((lo_eps / pi - 1.0) / 2.0).ceil() as i64;
+    let k_max = ((hi_eps / pi - 1.0) / 2.0).floor() as i64;
+    if k_min > k_max {
+        0
+    } else {
+        k_max.saturating_sub(k_min).saturating_add(1)
+    }
 }
 
 fn contains_atan_tan_half(e: &Expr, var: &str) -> bool {

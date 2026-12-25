@@ -562,6 +562,78 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     if actual == expected {
         return true;
     }
+    match (actual, expected) {
+        (Expr::Integral(f1, v1), Expr::Integral(f2, v2))
+        | (Expr::Derivative(f1, v1), Expr::Derivative(f2, v2)) => {
+            return exprs_equivalent(f1, f2) && exprs_equivalent(v1, v2);
+        }
+        (Expr::Integral(f1, v1), Expr::Call(n, cargs))
+        | (Expr::Call(n, cargs), Expr::Integral(f1, v1))
+            if n == "integrate" && cargs.len() == 2 =>
+        {
+            return exprs_equivalent(f1, &cargs[0]) && exprs_equivalent(v1, &cargs[1]);
+        }
+        (Expr::Derivative(f1, v1), Expr::Call(n, cargs))
+        | (Expr::Call(n, cargs), Expr::Derivative(f1, v1))
+            if n == "diff" && cargs.len() == 2 =>
+        {
+            return exprs_equivalent(f1, &cargs[0]) && exprs_equivalent(v1, &cargs[1]);
+        }
+        (Expr::Call(n1, a1), Expr::Call(n2, a2)) if n1 == n2 && a1.len() == a2.len() => {
+            if a1
+                .iter()
+                .zip(a2.iter())
+                .all(|(x, y)| exprs_equivalent(x, y))
+            {
+                return true;
+            }
+        }
+        (Expr::Neg(a1), Expr::Neg(a2)) => {
+            if exprs_equivalent(a1, a2) {
+                return true;
+            }
+        }
+        (Expr::Mul(a1, b1), Expr::Mul(a2, b2)) => {
+            if (exprs_equivalent(a1, a2) && exprs_equivalent(b1, b2))
+                || (exprs_equivalent(a1, b2) && exprs_equivalent(b1, a2))
+            {
+                return true;
+            }
+        }
+        (Expr::Div(a1, b1), Expr::Div(a2, b2)) => {
+            if exprs_equivalent(a1, a2) && exprs_equivalent(b1, b2) {
+                return true;
+            }
+        }
+        (Expr::Div(num1, b1), Expr::Neg(inner2))
+            if matches!(num1.as_ref(), Expr::Neg(_))
+                && matches!(inner2.as_ref(), Expr::Div(_, _)) =>
+        {
+            if let (Expr::Neg(a1), Expr::Div(a2, b2)) = (num1.as_ref(), inner2.as_ref())
+                && exprs_equivalent(a1, a2)
+                && exprs_equivalent(b1, b2)
+            {
+                return true;
+            }
+        }
+        (Expr::Neg(inner1), Expr::Div(num2, b2))
+            if matches!(inner1.as_ref(), Expr::Div(_, _))
+                && matches!(num2.as_ref(), Expr::Neg(_)) =>
+        {
+            if let (Expr::Div(a1, b1), Expr::Neg(a2)) = (inner1.as_ref(), num2.as_ref())
+                && exprs_equivalent(a1, a2)
+                && exprs_equivalent(b1, b2)
+            {
+                return true;
+            }
+        }
+        (Expr::Pow(a1, b1), Expr::Pow(a2, b2)) => {
+            if exprs_equivalent(a1, a2) && exprs_equivalent(b1, b2) {
+                return true;
+            }
+        }
+        _ => {}
+    }
     if let (Expr::Add(a1, a2), Expr::Add(e1, e2)) = (actual, expected)
         && ((exprs_equivalent(a1, e1) && exprs_equivalent(a2, e2))
             || (exprs_equivalent(a1, e2) && exprs_equivalent(a2, e1)))
@@ -2594,6 +2666,28 @@ fn eval_values_equivalent(
                     .zip(s2.iter())
                     .all(|(x, y)| eval_values_equivalent(x, y))
         }
+        (Value::Expr(Expr::Integral(f1, v1)), Value::Call(n, cargs))
+        | (Value::Call(n, cargs), Value::Expr(Expr::Integral(f1, v1)))
+            if n == "integrate" && cargs.len() == 2 =>
+        {
+            cargs[0]
+                .as_expr()
+                .is_some_and(|f2| exprs_equivalent(f1, &f2))
+                && cargs[1]
+                    .as_expr()
+                    .is_some_and(|v2| exprs_equivalent(v1, &v2))
+        }
+        (Value::Expr(Expr::Derivative(f1, v1)), Value::Call(n, cargs))
+        | (Value::Call(n, cargs), Value::Expr(Expr::Derivative(f1, v1)))
+            if n == "diff" && cargs.len() == 2 =>
+        {
+            cargs[0]
+                .as_expr()
+                .is_some_and(|f2| exprs_equivalent(f1, &f2))
+                && cargs[1]
+                    .as_expr()
+                    .is_some_and(|v2| exprs_equivalent(v1, &v2))
+        }
         (a, b) => {
             if let (Some(ae), Some(be)) = (a.as_expr(), b.as_expr()) {
                 return exprs_equivalent(&ae, &be);
@@ -2612,12 +2706,21 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
     let mut stats = SuiteStats::default();
     let mut session = sym_core::eval::Session::new();
 
+    let trace_slow = std::env::var("TRACE_SLOW").is_ok();
     for (idx, pair) in stmts.chunks_exact(2).enumerate() {
         let inp = &pair[0];
         let exp = &pair[1];
         stats.total_pairs += 1;
 
-        let actual = match eval_with_deadline(&mut session, inp) {
+        let t0 = trace_slow.then(std::time::Instant::now);
+        let actual_res = eval_with_deadline(&mut session, inp);
+        if let Some(start) = t0 {
+            let ms = start.elapsed().as_millis();
+            if ms > 1000 {
+                eprintln!("  SLOW #{} ({ms}ms): {inp}", idx + 1);
+            }
+        }
+        let actual = match actual_res {
             Ok(v) => v,
             Err(sym_core::eval::EvalError::Unsupported(reason)) => {
                 stats.unsupported += 1;
@@ -3001,30 +3104,37 @@ fn phase_f06_parity_gates() {
         "G-F06 cannot pass without the upstream suites"
     );
 
-    // (suite, minimum Total Pass Rate = passed / total_pairs)
+    // (suite, minimum Total Pass Rate = passed / total_pairs, optional Supported min)
     let gates = [
-        ("rtest_integrate.mac", 70.0),
-        ("rtestint.mac", 65.0),
-        ("rtest_integrate_special.mac", 55.0),
+        ("rtest_integrate.mac", 70.0, Some(85.0)),
+        ("rtestint.mac", 65.0, None),
+        ("rtest_integrate_special.mac", 55.0, None),
     ];
     let only = std::env::var("SUITE").ok();
     let mut failures = Vec::new();
-    for (name, min) in gates {
+    for (name, min, sup_min) in gates {
         if only.as_deref().is_some_and(|s| s != name) {
             continue;
         }
         let st = run_eval_suite(&dir.join(name));
         assert!(st.total_pairs > 0, "{name}: no pairs loaded");
         let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
+        let supported = st.total_pairs.saturating_sub(st.unsupported).max(1);
+        let sup_rate = st.passed as f64 * 100.0 / supported as f64;
         println!(
-            "F06 {name}: {}/{} ({rate:.1}%), need {min}%",
-            st.passed, st.total_pairs
+            "F06 {name}: {}/{} ({rate:.1}% total, {sup_rate:.1}% supported, {} unsupported), need {min}%",
+            st.passed, st.total_pairs, st.unsupported
         );
         for (i, inp, exp, got) in &st.mismatch_samples {
             println!("  #{i}: `{inp}` expected `{exp}` got `{got}`");
         }
         if rate < min {
             failures.push(format!("{name} {rate:.1}% < {min}%"));
+        }
+        if let Some(sm) = sup_min
+            && sup_rate < sm
+        {
+            failures.push(format!("{name} supported {sup_rate:.1}% < {sm}%"));
         }
     }
     assert!(failures.is_empty(), "G-F06 failed: {failures:#?}");

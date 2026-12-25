@@ -35,11 +35,20 @@ fn point_f64(p: &Expr) -> Option<f64> {
         Expr::Const(r) => Some(Rat::to_f64(r)),
         Expr::Var(n) if n.as_str() == "inf" => Some(f64::INFINITY),
         Expr::Var(n) if n.as_str() == "minf" => Some(f64::NEG_INFINITY),
+        Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(n) if n.as_str() == "inf") => {
+            Some(f64::NEG_INFINITY)
+        }
+        Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(n) if n.as_str() == "minf") => {
+            Some(f64::INFINITY)
+        }
         _ => None,
     }
 }
 
 fn rational_poles(expr: &Expr, var: &str) -> Option<(Vec<BigRational>, Vec<f64>)> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     let mut names = expr.variables();
     names.sort();
     let mut ctx = VarContext::new();
@@ -76,18 +85,27 @@ fn rational_poles(expr: &Expr, var: &str) -> Option<(Vec<BigRational>, Vec<f64>)
 }
 
 fn has_transcendental_pole(expr: &Expr, var: &str, lo: f64, hi: f64) -> bool {
+    if crate::cancel::is_cancelled() {
+        return false;
+    }
     match expr {
         Expr::Tan(arg) => {
             if matches!(arg.as_ref(), Expr::Var(v) if v == var) {
+                if !lo.is_finite() || !hi.is_finite() {
+                    return true;
+                }
                 let pi = std::f64::consts::PI;
                 let k_min = ((lo - pi / 2.0) / pi).ceil() as i64;
                 let k_max = ((hi - pi / 2.0) / pi).floor() as i64;
                 if k_min <= k_max {
-                    for k in k_min..=k_max {
+                    for k in k_min..=k_min.saturating_add(2).min(k_max) {
                         let pole = (k as f64 + 0.5) * pi;
                         if pole > lo && pole < hi {
                             return true;
                         }
+                    }
+                    if k_max - k_min > 2 {
+                        return true;
                     }
                 }
             }
@@ -252,11 +270,17 @@ fn defint_impl(
     b: &Expr,
     #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
 ) -> DefiniteResult {
+    if crate::cancel::is_cancelled() {
+        return DefiniteResult::Unevaluated;
+    }
     if has_interior_pole(expr, var, a, b) {
         return DefiniteResult::Divergent;
     }
     if let Some(contour_res) = super::contour::try_contour_defint(expr, var, a, b) {
         return contour_res;
+    }
+    if crate::cancel::is_cancelled() {
+        return DefiniteResult::Unevaluated;
     }
     #[cfg(feature = "assume")]
     let mut f = super::integrate_with_assumptions(expr, var, assumptions);
@@ -286,6 +310,9 @@ fn defint_impl(
         _ => LimitDir::Both,
     };
 
+    if crate::cancel::is_cancelled() {
+        return DefiniteResult::Unevaluated;
+    }
     #[cfg(feature = "assume")]
     let ub_opt = crate::limit::limit_dir_with_assumptions(&f, var, b, dir_b, assumptions);
     #[cfg(not(feature = "assume"))]

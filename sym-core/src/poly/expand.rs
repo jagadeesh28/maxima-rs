@@ -5,6 +5,9 @@ use crate::expr::Expr;
 use crate::rational::Rat;
 use num_traits::ToPrimitive;
 
+const MAX_EXPAND_POW: u32 = 16;
+const MAX_EXPAND_NODES: usize = 4_096;
+
 /// Expand `expr` into a fully distributed polynomial form when possible.
 ///
 /// Products over sums and non-negative integer powers are expanded and identical
@@ -14,6 +17,9 @@ use num_traits::ToPrimitive;
 /// The result is a plain [`Expr`] and is **not** passed through e-graph
 /// extraction, so expansion is never undone by cost-based simplification.
 pub fn expand(expr: &Expr) -> Expr {
+    if crate::cancel::is_cancelled() || expr.node_count() > MAX_EXPAND_NODES {
+        return expr.clone();
+    }
     match Poly::from_expr(expr) {
         Ok(poly) => poly.to_expr(),
         Err(_) => structural_expand(expr),
@@ -21,6 +27,9 @@ pub fn expand(expr: &Expr) -> Expr {
 }
 
 fn structural_expand(expr: &Expr) -> Expr {
+    if crate::cancel::is_cancelled() || expr.node_count() > MAX_EXPAND_NODES {
+        return expr.clone();
+    }
     match expr {
         Expr::Add(a, b) => Expr::add(structural_expand(a), structural_expand(b)),
         Expr::Sub(a, b) => Expr::sub(structural_expand(a), structural_expand(b)),
@@ -52,13 +61,21 @@ fn structural_expand(expr: &Expr) -> Expr {
 }
 
 fn expand_pow(base: Expr, exp: &Expr) -> Expr {
-    if let Some(n) = integer_exponent(exp) {
+    if crate::cancel::is_cancelled() {
+        return Expr::pow(base, exp.clone());
+    }
+    if let Some(n) = integer_exponent(exp)
+        && n <= MAX_EXPAND_POW
+    {
         return match n {
             0 => Expr::int(1),
             1 => base,
             _ => {
                 let mut acc = base.clone();
                 for _ in 1..n {
+                    if crate::cancel::is_cancelled() || acc.node_count() > MAX_EXPAND_NODES {
+                        return Expr::pow(base, exp.clone());
+                    }
                     acc = distribute(acc, base.clone());
                 }
                 acc
@@ -77,6 +94,9 @@ fn integer_exponent(exp: &Expr) -> Option<u32> {
 }
 
 fn distribute(a: Expr, b: Expr) -> Expr {
+    if crate::cancel::is_cancelled() || a.node_count() + b.node_count() > MAX_EXPAND_NODES {
+        return Expr::mul(a, b);
+    }
     match (&a, &b) {
         (Expr::Add(x, y), _) => {
             let (x, y) = ((**x).clone(), (**y).clone());

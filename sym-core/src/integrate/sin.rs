@@ -269,14 +269,7 @@ pub(crate) fn integrate_z_pow_times_exp_form(
             return Some(Expr::mul(Expr::int(2), sum));
         }
     }
-    if r == Expr::frac(1, 2) {
-        if eval_const_rat(m).is_some() {
-            return None;
-        }
-    } else if eval_const_rat(&r).is_none()
-        && (!d.is_zero()
-            || eval_const_rat(m).is_some_and(|v| v.denom() != &num_bigint::BigInt::from(1)))
-    {
+    if r == Expr::frac(1, 2) && eval_const_rat(m).is_some() {
         return None;
     }
 
@@ -921,6 +914,9 @@ pub(crate) fn try_integrate_product_special(expr: &Expr, var: &str) -> Option<Ex
     if crate::cancel::is_cancelled() || super::is_proven_non_elementary(expr, var) {
         return None;
     }
+    if let Some(r) = try_combine_exp_product(expr, var) {
+        return Some(r);
+    }
     let Expr::Mul(lhs, rhs) = expr else {
         return None;
     };
@@ -934,6 +930,152 @@ pub(crate) fn try_integrate_product_special(expr: &Expr, var: &str) -> Option<Ex
         }
     }
     None
+}
+
+/// Flatten an `Expr::Mul` tree into factors.
+#[cfg(feature = "specfn")]
+fn flatten_mul_factors<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+    if let Expr::Mul(a, b) = e {
+        flatten_mul_factors(a, out);
+        flatten_mul_factors(b, out);
+    } else {
+        out.push(e);
+    }
+}
+
+/// Universal product-of-exponentials combiner:
+/// Collapses `C * z^m * prod_i b_i^(v_i * u_i(z))` into
+/// `C * z^m * exp(sum_i v_i * ln(b_i) * u_i(z))` and dispatches to
+/// `integrate_z_pow_times_exp_form` (or quadratic `erfi` form when `m = 0`).
+#[cfg(feature = "specfn")]
+fn try_combine_exp_product(expr: &Expr, var: &str) -> Option<Expr> {
+    if !matches!(expr, Expr::Mul(_, _)) {
+        return None;
+    }
+    let mut factors = Vec::new();
+    flatten_mul_factors(expr, &mut factors);
+
+    let mut const_factors: Vec<Expr> = Vec::new();
+    let mut m_acc: Option<Expr> = None;
+    let mut exp_count = 0usize;
+    let mut u_acc: Option<Expr> = None;
+
+    for fac in factors {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
+        if is_constant_wrt(fac, var) {
+            const_factors.push(fac.clone());
+            continue;
+        }
+        if let Some(p) = extract_var_power(fac, var) {
+            m_acc = Some(match m_acc {
+                Some(prev) => simplify_param(Expr::add(prev, p)),
+                None => p,
+            });
+            continue;
+        }
+        if let Some((base, u, outer_v)) = extract_exp_form(fac, var) {
+            exp_count += 1;
+            let vu = if outer_v.is_one() {
+                u
+            } else {
+                simplify_param(Expr::mul(outer_v, u))
+            };
+            let term = if matches!(base, Expr::E) {
+                vu
+            } else {
+                Expr::mul(Expr::ln(base), vu)
+            };
+            u_acc = Some(match u_acc {
+                Some(prev) => Expr::add(prev, term),
+                None => term,
+            });
+            continue;
+        }
+        return None;
+    }
+
+    if exp_count < 2 {
+        return None;
+    }
+    let u_combined = simplify_param(u_acc?);
+    let m = m_acc.unwrap_or_else(|| Expr::int(0));
+    let exp_expr = Expr::exp(u_combined.clone());
+    let core = integrate_z_pow_times_exp_form(
+        &m,
+        &Expr::E,
+        &u_combined,
+        &Expr::int(1),
+        &exp_expr,
+        &exp_expr,
+        var,
+    )
+    .or_else(|| {
+        if m.is_zero() {
+            try_integrate_quadratic_exp(&u_combined, var)
+        } else {
+            None
+        }
+    })?;
+
+    let mut out = core;
+    for c in const_factors {
+        if !c.is_one() {
+            out = Expr::mul(c, out);
+        }
+    }
+    Some(out)
+}
+
+/// Integrate `exp(a*z^2 + b*z + c)` using `erfi`:
+/// `sqrt(%pi) * exp(c - b^2/(4a)) * erfi((2az + b)/(2*sqrt(a))) / (2*sqrt(a))`.
+#[cfg(feature = "specfn")]
+fn try_integrate_quadratic_exp(u: &Expr, var: &str) -> Option<Expr> {
+    use crate::diff::differentiate;
+    if crate::cancel::is_cancelled() || is_constant_wrt(u, var) {
+        return None;
+    }
+    let d1 = simplify_param(differentiate(u, var));
+    let d2 = simplify_param(differentiate(&d1, var));
+    if d2.is_zero() || !is_constant_wrt(&d2, var) {
+        return None;
+    }
+    let a = simplify_param(Expr::div(d2, Expr::int(2)));
+    let b = simplify_param(Expr::sub(
+        d1,
+        Expr::mul(Expr::int(2), Expr::mul(a.clone(), Expr::var(var))),
+    ));
+    if !is_constant_wrt(&b, var) {
+        return None;
+    }
+    let c = simplify_param(Expr::sub(
+        u.clone(),
+        Expr::add(
+            Expr::mul(a.clone(), Expr::pow(Expr::var(var), Expr::int(2))),
+            Expr::mul(b.clone(), Expr::var(var)),
+        ),
+    ));
+    if !is_constant_wrt(&c, var) {
+        return None;
+    }
+    let four_a = simplify_param(Expr::mul(Expr::int(4), a.clone()));
+    let c_shift = simplify_param(Expr::sub(
+        c,
+        Expr::div(Expr::pow(b.clone(), Expr::int(2)), four_a),
+    ));
+    let two_sqrt_a = Expr::mul(Expr::int(2), Expr::sqrt(a.clone()));
+    let lin = simplify_param(Expr::add(
+        Expr::mul(Expr::int(2), Expr::mul(a, Expr::var(var))),
+        b,
+    ));
+    let erfi_arg = Expr::div(lin, two_sqrt_a.clone());
+    let erfi_call = Expr::Call("erfi".to_string(), vec![erfi_arg]);
+    let mut numer = Expr::mul(Expr::sqrt(Expr::Pi), erfi_call);
+    if !c_shift.is_zero() {
+        numer = Expr::mul(Expr::exp(c_shift), numer);
+    }
+    Some(Expr::div(numer, two_sqrt_a))
 }
 
 /// Integrate an elementary function with a linear argument, if recognised.
