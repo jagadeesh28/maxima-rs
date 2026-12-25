@@ -219,6 +219,11 @@ impl<'a> Parser<'a> {
                 _ => return Err(self.syntax_err("Invalid := target")),
             });
         }
+        if self.starts_with("::") && !self.starts_with("::=") {
+            self.pos += 2;
+            let rhs = self.parse_expr()?;
+            return Ok(Stmt::Call(Box::new(Stmt::Var("::".into())), vec![lhs, rhs]));
+        }
         if self.starts_with(":") && !self.starts_with("::") {
             self.pos += 1;
             let rhs = self.parse_expr()?;
@@ -765,6 +770,9 @@ impl<'a> Parser<'a> {
                     'r' => out.push('\r'),
                     other => out.push(other),
                 }
+            } else if ch == '\r' && self.rest().starts_with('\n') {
+                // Normalize CRLF in multi-line Maxima string literals to LF (CLHS read-char).
+                continue;
             } else if ch == '"' {
                 return Ok(out);
             } else {
@@ -825,12 +833,14 @@ impl<'a> Parser<'a> {
         }
         // Exponent `e`/`E`/`b`/`B`/`d`/`D`/`f`/`F`/`s`/`S` (Maxima float exponents)
         let mut has_exp = false;
+        let mut is_bfloat = false;
         if n < bytes.len()
             && matches!(
                 bytes[n],
                 b'e' | b'E' | b'b' | b'B' | b'd' | b'D' | b'f' | b'F' | b's' | b'S'
             )
         {
+            is_bfloat = matches!(bytes[n], b'b' | b'B');
             let mut ep = n + 1;
             if ep < bytes.len() && matches!(bytes[ep], b'+' | b'-') {
                 ep += 1;
@@ -845,6 +855,10 @@ impl<'a> Parser<'a> {
         }
         let raw = &self.src[start..n];
         self.pos = n;
+
+        if has_exp && is_bfloat {
+            return Some(Stmt::BfloatLit(raw.to_string()));
+        }
 
         // If `ibase != 10` and it's a plain integer without trailing dot or exponent:
         if !has_dot && !has_frac && !has_exp && self.ibase != 10 {

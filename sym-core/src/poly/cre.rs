@@ -76,10 +76,8 @@ impl Cre {
 
 fn collect_vars(expr: &Expr, out: &mut Vec<String>) {
     match expr {
-        Expr::Var(name) => {
-            if !out.contains(name) {
-                out.push(name.clone());
-            }
+        Expr::Var(name) if !out.contains(name) => {
+            out.push(name.clone());
         }
         Expr::Const(_) | Expr::Pi | Expr::E | Expr::Tensor(_, _) => {}
         #[cfg(feature = "complex")]
@@ -176,7 +174,10 @@ pub fn ratcoef(expr: &Expr, var: &str, exp: i64) -> Expr {
 /// Return `[coeff_of_var, remainder]` for linear extraction (`bothcoef`).
 pub fn bothcoef(expr: &Expr, var: &str) -> (Expr, Expr) {
     let c = ratcoef(expr, var, 1);
-    let rem = crate::simp::simp(&Expr::sub(expr.clone(), Expr::mul(c.clone(), Expr::var(var))));
+    let rem = crate::simp::simp(&Expr::sub(
+        expr.clone(),
+        Expr::mul(c.clone(), Expr::var(var)),
+    ));
     (c, rem)
 }
 
@@ -343,9 +344,14 @@ pub fn ratsubst(new_expr: &Expr, old_expr: &Expr, target: &Expr) -> Expr {
             ),
             Expr::Pow(a, b) => {
                 // Handle x^(k*m) when substituting x^k
-                if let (Expr::Pow(ob, oe), Expr::Const(ce_r), Expr::Const(oe_r)) =
-                    (old_e, b.as_ref(), match old_e { Expr::Pow(_, oe) => oe.as_ref(), _ => old_e })
-                    && a == ob
+                if let (Expr::Pow(ob, oe), Expr::Const(ce_r), Expr::Const(oe_r)) = (
+                    old_e,
+                    b.as_ref(),
+                    match old_e {
+                        Expr::Pow(_, oe) => oe.as_ref(),
+                        _ => old_e,
+                    },
+                ) && a == ob
                     && ce_r.denom().is_one()
                     && oe_r.denom().is_one()
                     && let (Some(ce), Some(oe_i)) = (ce_r.numer().to_i64(), oe_r.numer().to_i64())
@@ -382,7 +388,9 @@ pub fn ratsubst(new_expr: &Expr, old_expr: &Expr, target: &Expr) -> Expr {
             Expr::Tanh(a) => Expr::tanh(go(new_e, old_e, a, depth + 1)),
             Expr::Call(name, args) => Expr::Call(
                 name.clone(),
-                args.iter().map(|a| go(new_e, old_e, a, depth + 1)).collect(),
+                args.iter()
+                    .map(|a| go(new_e, old_e, a, depth + 1))
+                    .collect(),
             ),
             other => other.clone(),
         }

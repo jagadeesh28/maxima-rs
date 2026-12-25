@@ -42,6 +42,22 @@ pub fn try_eval_special_form(
     args: &[Stmt],
 ) -> Result<Option<Value>, EvalError> {
     match name {
+        "with_default_2d_display" => {
+            env.push_frame();
+            env.bind_local("display2d", Value::Bool(true));
+            let mut last = Value::Done;
+            for a in args {
+                match eval_stmt(env, a) {
+                    Ok(v) => last = v,
+                    Err(e) => {
+                        env.pop_frame();
+                        return Err(e);
+                    }
+                }
+            }
+            env.pop_frame();
+            Ok(Some(last))
+        }
         "errcatch" => {
             if args.len() != 1 {
                 return Err(EvalError::Runtime("errcatch expects 1 argument".into()));
@@ -86,6 +102,17 @@ pub fn try_eval_special_form(
             }
             Ok(Some(rhs_val))
         }
+        "catch" => {
+            let mut last = Value::Done;
+            for a in args {
+                match eval_stmt(env, a) {
+                    Ok(v) => last = v,
+                    Err(EvalError::Throw(thrown)) => return Ok(Some(thrown)),
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(Some(last))
+        }
         "kill" => {
             for a in args {
                 if let Stmt::Var(n) = a {
@@ -95,15 +122,21 @@ pub fn try_eval_special_form(
             Ok(Some(Value::Done))
         }
         "reset" => {
-            env.reset_flags();
             if args.is_empty() {
+                env.reset_flags();
                 Ok(Some(Value::List(vec![])))
             } else {
-                let names = args
-                    .iter()
-                    .map(|a| Value::Symbol(a.to_maxima_string()))
-                    .collect();
-                Ok(Some(Value::List(names)))
+                let mut reset_names = Vec::new();
+                for a in args {
+                    if let Stmt::Var(n) = a
+                        && let Some(def) = Env::defmvar_default(n)
+                    {
+                        env.globals.remove(n);
+                        env.set_var(n, def);
+                        reset_names.push(Value::Symbol(n.clone()));
+                    }
+                }
+                Ok(Some(Value::List(reset_names)))
             }
         }
         "local" => {
@@ -412,11 +445,7 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
     }
     if do_ratsimp && let Some(e) = val.as_expr() {
         if active_alg || !env.tellrat.is_empty() {
-            val = Value::Expr(crate::poly::algebraic_ratsimp(
-                &e,
-                &env.tellrat,
-                active_alg,
-            ));
+            val = Value::Expr(crate::poly::algebraic_ratsimp(&e, &env.tellrat, active_alg));
         } else if let Ok(r) = crate::poly::ratsimp(&e) {
             val = Value::Expr(r);
         }
@@ -426,9 +455,7 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
     }
     if do_bfloat
         && let Some(e) = val.as_expr()
-        && let Some(f) = env
-            .resolve_expr(&e)
-            .eval(&std::collections::HashMap::new())
+        && let Some(f) = env.resolve_expr(&e).eval(&std::collections::HashMap::new())
         && f.is_finite()
         && let Some(r) = crate::parser::parse_exact_rational(&format!("{f}"))
     {
@@ -488,26 +515,11 @@ fn eval_expr_derivatives(env: &Env, expr: &Expr) -> Expr {
             cur
         }
         Expr::Neg(a) => Expr::neg(eval_expr_derivatives(env, a)),
-        Expr::Add(a, b) => Expr::add(
-            eval_expr_derivatives(env, a),
-            eval_expr_derivatives(env, b),
-        ),
-        Expr::Sub(a, b) => Expr::sub(
-            eval_expr_derivatives(env, a),
-            eval_expr_derivatives(env, b),
-        ),
-        Expr::Mul(a, b) => Expr::mul(
-            eval_expr_derivatives(env, a),
-            eval_expr_derivatives(env, b),
-        ),
-        Expr::Div(a, b) => Expr::div(
-            eval_expr_derivatives(env, a),
-            eval_expr_derivatives(env, b),
-        ),
-        Expr::Pow(a, b) => Expr::pow(
-            eval_expr_derivatives(env, a),
-            eval_expr_derivatives(env, b),
-        ),
+        Expr::Add(a, b) => Expr::add(eval_expr_derivatives(env, a), eval_expr_derivatives(env, b)),
+        Expr::Sub(a, b) => Expr::sub(eval_expr_derivatives(env, a), eval_expr_derivatives(env, b)),
+        Expr::Mul(a, b) => Expr::mul(eval_expr_derivatives(env, a), eval_expr_derivatives(env, b)),
+        Expr::Div(a, b) => Expr::div(eval_expr_derivatives(env, a), eval_expr_derivatives(env, b)),
+        Expr::Pow(a, b) => Expr::pow(eval_expr_derivatives(env, a), eval_expr_derivatives(env, b)),
         other => other.clone(),
     }
 }
@@ -988,6 +1000,13 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
         "print" => Ok(args.last().cloned().unwrap_or(Value::Done)),
         "string" => match args.as_slice() {
             [v] => {
+                #[cfg(feature = "bfloat")]
+                if let Value::Expr(Expr::Bfloat(bf)) = v {
+                    return Ok(Value::Str(bf.to_maxima_string_formatted(
+                        env.get_fpprintprec(),
+                        env.get_bftrunc(),
+                    )));
+                }
                 if env.obase != 10
                     && let Some(n) = v.as_i64()
                 {
@@ -1203,7 +1222,9 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                         return Ok(Value::Expr(Expr::Const(r)));
                     }
                 }
-                Err(EvalError::Runtime("random expects a positive number".into()))
+                Err(EvalError::Runtime(
+                    "random expects a positive number".into(),
+                ))
             }
             _ => Err(EvalError::Runtime("random expects 1 arg".into())),
         },
@@ -1222,18 +1243,15 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 if let (Some(ea), Some(eb)) = (a.as_expr(), b.as_expr()) {
                     let ea = crate::simp::simp_with_ctx(&env.resolve_expr(&ea), &env.simp_ctx());
                     let eb = crate::simp::simp_with_ctx(&env.resolve_expr(&eb), &env.simp_ctx());
-                    if let (Ok(pa), Ok(pb)) =
-                        (crate::poly::Poly::from_expr(&ea), crate::poly::Poly::from_expr(&eb))
-                        && let Some((q, r)) = crate::poly::gcd::poly_divrem(&pa, &pb)
+                    if let (Ok(pa), Ok(pb)) = (
+                        crate::poly::Poly::from_expr(&ea),
+                        crate::poly::Poly::from_expr(&eb),
+                    ) && let Some((q, r)) = crate::poly::gcd::poly_divrem(&pa, &pb)
                     {
-                        let qv = Value::Expr(crate::simp::simp_with_ctx(
-                            &q.to_expr(),
-                            &env.simp_ctx(),
-                        ));
-                        let rv = Value::Expr(crate::simp::simp_with_ctx(
-                            &r.to_expr(),
-                            &env.simp_ctx(),
-                        ));
+                        let qv =
+                            Value::Expr(crate::simp::simp_with_ctx(&q.to_expr(), &env.simp_ctx()));
+                        let rv =
+                            Value::Expr(crate::simp::simp_with_ctx(&r.to_expr(), &env.simp_ctx()));
                         return match name {
                             "remainder" => Ok(rv),
                             "quotient" => Ok(qv),
@@ -1375,7 +1393,10 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             _ => Err(EvalError::Runtime("remove expects 2 args".into())),
         },
         "bfloatp" => match args.as_slice() {
+            #[cfg(feature = "bfloat")]
             [v] => Ok(Value::Bool(matches!(v, Value::Expr(Expr::Bfloat(_))))),
+            #[cfg(not(feature = "bfloat"))]
+            [_] => Ok(Value::Bool(false)),
             _ => Err(EvalError::Runtime("bfloatp expects 1 arg".into())),
         },
         "nounify" => match args.as_slice() {
@@ -1708,9 +1729,10 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 }
                 let ea_p = subst_i_to_marker(&ea);
                 let eb_p = subst_i_to_marker(&eb);
-                if let (Ok(pa), Ok(pb)) =
-                    (crate::poly::Poly::from_expr(&ea_p), crate::poly::Poly::from_expr(&eb_p))
-                {
+                if let (Ok(pa), Ok(pb)) = (
+                    crate::poly::Poly::from_expr(&ea_p),
+                    crate::poly::Poly::from_expr(&eb_p),
+                ) {
                     let g = crate::poly::maxima_poly_gcd(&pa, &pb, env.gcd_alg);
                     let g_expr = subst_marker_to_i(&g.to_expr());
                     return Ok(Value::Expr(crate::simp::simp_with_ctx(
@@ -1731,9 +1753,10 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 };
                 let ea = crate::simp::simp_with_ctx(&env.resolve_expr(&ea), &env.simp_ctx());
                 let eb = crate::simp::simp_with_ctx(&env.resolve_expr(&eb), &env.simp_ctx());
-                if let (Ok(pa), Ok(pb)) =
-                    (crate::poly::Poly::from_expr(&ea), crate::poly::Poly::from_expr(&eb))
-                {
+                if let (Ok(pa), Ok(pb)) = (
+                    crate::poly::Poly::from_expr(&ea),
+                    crate::poly::Poly::from_expr(&eb),
+                ) {
                     let r = crate::poly::resultant(&pa, &pb, var);
                     return Ok(Value::Expr(crate::simp::simp_with_ctx(
                         &r.to_expr(),
@@ -1751,9 +1774,10 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 else {
                     return Ok(Value::Call("bezout".to_string(), args));
                 };
-                if let (Ok(pa), Ok(pb)) =
-                    (crate::poly::Poly::from_expr(&ea), crate::poly::Poly::from_expr(&eb))
-                {
+                if let (Ok(pa), Ok(pb)) = (
+                    crate::poly::Poly::from_expr(&ea),
+                    crate::poly::Poly::from_expr(&eb),
+                ) {
                     let m = crate::poly::bezout_matrix(&pa, &pb, var);
                     let rows = m
                         .into_iter()
@@ -2382,6 +2406,138 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             }
             _ => Err(EvalError::Runtime("factor expects 1 arg".into())),
         },
+        "throw" => match args.as_slice() {
+            [v] => Err(EvalError::Throw(v.clone())),
+            _ => Err(EvalError::Runtime("throw expects 1 arg".into())),
+        },
+        "::" => match args.as_slice() {
+            [lhs, rhs] => match (lhs, rhs) {
+                (Value::List(ls), Value::List(rs)) => {
+                    let mut out = Vec::new();
+                    for (lv, rv) in ls.iter().zip(rs.iter()) {
+                        if let Some(name) = lv.as_symbol_name() {
+                            env.set_var(name, rv.clone());
+                        }
+                        out.push(rv.clone());
+                    }
+                    Ok(Value::List(out))
+                }
+                (lv, rv) => {
+                    if let Some(name) = lv.as_symbol_name() {
+                        env.set_var(name, rv.clone());
+                    }
+                    Ok(rv.clone())
+                }
+            },
+            _ => Err(EvalError::Runtime(":: expects 2 args".into())),
+        },
+        "arrayinfo" => match args.as_slice() {
+            [v] => {
+                let Some(name) = v.as_symbol_name() else {
+                    return Ok(Value::Call("arrayinfo".to_string(), args));
+                };
+                let mut keys: Vec<Vec<Value>> = env
+                    .arrays
+                    .keys()
+                    .filter(|(n, _)| n == name)
+                    .map(|(_, k)| k.clone())
+                    .collect();
+                keys.sort_by_key(|k| k.iter().map(Value::to_maxima_string).collect::<Vec<_>>());
+                let arity = keys.first().map(|k| k.len() as i64).unwrap_or(1);
+                let mut out = vec![Value::Symbol("hashed".into()), Value::int(arity)];
+                for k in keys {
+                    out.push(Value::List(k));
+                }
+                Ok(Value::List(out))
+            }
+            _ => Err(EvalError::Runtime("arrayinfo expects 1 arg".into())),
+        },
+        "declare_index_properties" => match args.as_slice() {
+            [sym_v, Value::List(props)] => {
+                if let Some(name) = sym_v.as_symbol_name() {
+                    let ps: Vec<String> = props
+                        .iter()
+                        .filter_map(|p| p.as_symbol_name().map(str::to_string))
+                        .collect();
+                    env.index_properties.insert(name.to_string(), ps);
+                }
+                Ok(Value::Done)
+            }
+            _ => Err(EvalError::Runtime(
+                "declare_index_properties expects (symbol, list)".into(),
+            )),
+        },
+        "get_index_properties" => match args.as_slice() {
+            [sym_v] => {
+                let props = sym_v
+                    .as_symbol_name()
+                    .and_then(|n| env.index_properties.get(n))
+                    .cloned()
+                    .unwrap_or_default();
+                Ok(Value::List(props.into_iter().map(Value::Symbol).collect()))
+            }
+            _ => Err(EvalError::Runtime(
+                "get_index_properties expects 1 arg".into(),
+            )),
+        },
+        "remove_index_properties" => match args.as_slice() {
+            [sym_v] => {
+                if let Some(name) = sym_v.as_symbol_name() {
+                    env.index_properties.remove(name);
+                }
+                Ok(Value::Done)
+            }
+            _ => Err(EvalError::Runtime(
+                "remove_index_properties expects 1 arg".into(),
+            )),
+        },
+        "box" => Ok(Value::Call("box".to_string(), args)),
+        "printf" => {
+            if args.len() >= 2
+                && matches!(args[0], Value::Bool(false))
+                && let Value::Str(ref fmt) = args[1]
+            {
+                if fmt == "~m" && args.len() >= 3 {
+                    return Ok(Value::Str(super::display2d::format_2d(env, &args[2])));
+                }
+                let mut out = String::new();
+                let mut arg_idx = 2usize;
+                let mut chars = fmt.chars();
+                while let Some(ch) = chars.next() {
+                    if ch == '~'
+                        && let Some(spec) = chars.next()
+                    {
+                        match spec {
+                            '%' => out.push('\n'),
+                            '~' => out.push('~'),
+                            'm' => {
+                                if let Some(v) = args.get(arg_idx) {
+                                    out.push_str(&super::display2d::format_2d(env, v));
+                                    arg_idx += 1;
+                                }
+                            }
+                            'a' | 's' | 'd' => {
+                                if let Some(v) = args.get(arg_idx) {
+                                    match v {
+                                        Value::Str(s) => out.push_str(s),
+                                        other => out.push_str(&other.to_maxima_string()),
+                                    }
+                                    arg_idx += 1;
+                                }
+                            }
+                            other => {
+                                out.push('~');
+                                out.push(other);
+                            }
+                        }
+                    } else {
+                        out.push(ch);
+                    }
+                }
+                return Ok(Value::Str(out));
+            }
+            Ok(Value::Done)
+        }
         "ldisplay" | "ldisp" => Ok(Value::Done),
         "sqfr" => match args.as_slice() {
             [v] => {
@@ -2410,9 +2566,10 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 };
                 let ea = crate::simp::simp_with_ctx(&env.resolve_expr(&ea), &env.simp_ctx());
                 let eb = crate::simp::simp_with_ctx(&env.resolve_expr(&eb), &env.simp_ctx());
-                if let (Ok(pa), Ok(pb)) =
-                    (crate::poly::Poly::from_expr(&ea), crate::poly::Poly::from_expr(&eb))
-                {
+                if let (Ok(pa), Ok(pb)) = (
+                    crate::poly::Poly::from_expr(&ea),
+                    crate::poly::Poly::from_expr(&eb),
+                ) {
                     let g = crate::poly::maxima_poly_gcd(&pa, &pb, crate::poly::GcdAlgorithm::Ez);
                     let qa = crate::poly::poly_div_exact(&pa, &g).unwrap_or(pa);
                     let qb = crate::poly::poly_div_exact(&pb, &g).unwrap_or(pb);
@@ -2569,12 +2726,18 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                             if let (Expr::Const(r), Expr::Ln(arg)) = (c.as_ref(), l.as_ref())
                                 && num_traits::One::is_one(r.denom())
                             {
-                                return Expr::ln(Expr::pow((**arg).clone(), Expr::Const(r.clone())));
+                                return Expr::ln(Expr::pow(
+                                    (**arg).clone(),
+                                    Expr::Const(r.clone()),
+                                ));
                             }
                             if let (Expr::Ln(arg), Expr::Const(r)) = (c.as_ref(), l.as_ref())
                                 && num_traits::One::is_one(r.denom())
                             {
-                                return Expr::ln(Expr::pow((**arg).clone(), Expr::Const(r.clone())));
+                                return Expr::ln(Expr::pow(
+                                    (**arg).clone(),
+                                    Expr::Const(r.clone()),
+                                ));
                             }
                             e
                         }
@@ -2638,8 +2801,7 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                                     _ => None,
                                 }
                             };
-                            if let (Some((u, n1, d1)), Some((w, n2, d2))) =
-                                (as_root(a), as_root(b))
+                            if let (Some((u, n1, d1)), Some((w, n2, d2))) = (as_root(a), as_root(b))
                                 && d1 == d2
                             {
                                 let inner = Expr::mul(
@@ -2685,8 +2847,10 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             _ => Err(EvalError::Runtime("rootscontract expects 1 arg".into())),
         },
         "depends" => {
-            if args.len() % 2 != 0 {
-                return Err(EvalError::Runtime("depends expects pairs of arguments".into()));
+            if !args.len().is_multiple_of(2) {
+                return Err(EvalError::Runtime(
+                    "depends expects pairs of arguments".into(),
+                ));
             }
             let mut out = Vec::new();
             for pair in args.chunks_exact(2) {
@@ -2732,10 +2896,7 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     .iter()
                     .filter_map(|v| v.as_symbol_name().map(str::to_string))
                     .collect();
-                let partials: Vec<Expr> = args[1..]
-                    .iter()
-                    .filter_map(|v| v.as_expr())
-                    .collect();
+                let partials: Vec<Expr> = args[1..].iter().filter_map(|v| v.as_expr()).collect();
                 env.gradefs.insert(fname.clone(), (params, partials));
             }
             Ok(args[0].clone())

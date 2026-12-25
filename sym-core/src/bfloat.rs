@@ -143,6 +143,66 @@ impl BfloatWrapper {
         s.replace('e', "b")
     }
 
+    /// Format matching Maxima's `fpformat` with `fpprintprec` (round-half-to-even) and `bftrunc`.
+    pub fn to_maxima_string_formatted(&self, fpprintprec: usize, bftrunc: bool) -> String {
+        let sig_digits = if fpprintprec == 0 {
+            self.prec
+        } else {
+            fpprintprec.min(self.prec).max(2)
+        };
+        let ctx = Context::<dashu_float::round::mode::HalfEven>::new(sig_digits);
+        let rounded = ctx.add(self.value.repr(), DBig::ZERO.repr()).value();
+        let s = format!("{rounded:e}");
+        let (sign, rest) = if let Some(stripped) = s.strip_prefix('-') {
+            ("-", stripped)
+        } else {
+            ("", s.as_str())
+        };
+        let Some((mant, exp_str)) = rest.split_once('e') else {
+            return format!("{sign}{rest}b0");
+        };
+        let mut exp: i64 = exp_str.parse().unwrap_or(0);
+        let (int_part, frac_part) = mant.split_once('.').unwrap_or((mant, ""));
+        let mut digits: String = format!("{int_part}{frac_part}");
+        // Adjust exponent for normalized single leading digit d.ddd...
+        if int_part.len() > 1 {
+            exp += (int_part.len() - 1) as i64;
+        }
+        // Strip leading zeros for non-zero numbers
+        while digits.len() > 1 && digits.starts_with('0') {
+            digits.remove(0);
+            exp -= 1;
+        }
+        let is_zero = digits.chars().all(|c| c == '0');
+        if is_zero {
+            let frac = if bftrunc {
+                "0".to_string()
+            } else {
+                "0".repeat(sig_digits.saturating_sub(1).max(1))
+            };
+            return format!("{sign}0.{frac}b0");
+        }
+        // Truncate or pad to sig_digits
+        if digits.len() > sig_digits {
+            digits.truncate(sig_digits);
+        } else if digits.len() < sig_digits {
+            digits.push_str(&"0".repeat(sig_digits - digits.len()));
+        }
+        let lead = &digits[..1];
+        let mut frac = digits[1..].to_string();
+        if bftrunc {
+            while frac.len() > 1 && frac.ends_with('0') {
+                frac.pop();
+            }
+            if frac.is_empty() {
+                frac.push('0');
+            }
+        } else if frac.is_empty() {
+            frac.push('0');
+        }
+        format!("{sign}{lead}.{frac}b{exp}")
+    }
+
     /// Format in LaTeX.
     pub fn to_latex(&self) -> String {
         let s = format!("{:e}", self.value);

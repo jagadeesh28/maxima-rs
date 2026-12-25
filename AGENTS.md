@@ -6,7 +6,7 @@ Read this file first before modifying any code. Completed P0–F02 module tables
 
 ## 1. Prime Directive & Mandatory Reading Order
 
-1. **Active Workstream (Phase F05):** `G-F03` (9/9) and `G-F04` (7/7) are **closed**. Proceed with [docs/instructions/old/further_plan-05.md](docs/instructions/old/further_plan-05.md) (Canonical Rational Expressions, Algebraic Number Fields & Multivariate Factoring).
+1. **Active Workstream (Phase F06):** `G-F03` (9/9), `G-F04` (7/7), and `G-F05` (6/6) are **closed**. Proceed with [docs/instructions/old/further_plan-06.md](docs/instructions/old/further_plan-06.md) (Full Transcendental Risch, Irrational Integrals & Contour Definite Integration).
 2. **Master Plan & Phase Cards:** Consult [docs/instructions/complete_1to1_parity_plan.md](docs/instructions/complete_1to1_parity_plan.md) and the active phase card (`docs/instructions/old/further_plan-03.md` through `further_plan-10.md`). Execute phases strictly in order.
 3. **Completed Reference:** See [docs/code_completed/code_completed.md](docs/code_completed/code_completed.md) for the P0–F02 completed module map and historical phase gates.
 4. **Live Parity & ADRs:** Check `docs/audits/PARITY_SCOREBOARD.md` and governing ADRs (`docs/adr/0001-*.md` through `docs/adr/0016-*.md`).

@@ -14,6 +14,8 @@ use crate::expr::Expr;
 pub enum Stmt {
     /// Numeric literal (exact rational via `Expr::Const`).
     Number(Expr),
+    /// BigFloat literal (`1.0b0`, `5.0b-1`, etc.).
+    BfloatLit(String),
     /// String literal.
     Str(String),
     /// Boolean literal (`true` / `false`).
@@ -106,6 +108,7 @@ impl Stmt {
     pub fn to_maxima_string(&self) -> String {
         match self {
             Stmt::Number(e) => crate::eval::value::expr_to_maxima_string(e),
+            Stmt::BfloatLit(s) => s.clone(),
             Stmt::Str(s) => format!("\"{s}\""),
             Stmt::Bool(b) => if *b { "true" } else { "false" }.to_string(),
             Stmt::Var(s) | Stmt::LispVar(s) => s.clone(),
@@ -345,6 +348,16 @@ pub struct Env {
     pub gradefs: BTreeMap<String, (Vec<String>, Vec<Expr>)>,
     /// Flag: `rootsconmode` (`false`, `true`, `all`).
     pub rootsconmode: String,
+    /// Flag: `fpprec` (default `16`).
+    pub fpprec: usize,
+    /// Flag: `fpprintprec` (default `0`).
+    pub fpprintprec: usize,
+    /// Flag: `bftrunc` (default `true`).
+    pub bftrunc: bool,
+    /// Flag: `linel` (default `79`).
+    pub linel: usize,
+    /// Declared index properties (`declare_index_properties`).
+    pub index_properties: BTreeMap<String, Vec<String>>,
     /// User pattern matching engine (`matcom.lisp` / `matrun.lisp`).
     pub pattern: crate::pattern::PatternEngine,
     /// Original RHS `Stmt`s for `defrule` so replacements can evaluate (`[aa]`, `concat`, `if`).
@@ -361,6 +374,51 @@ impl Default for Env {
 
 impl Env {
     pub const MAX_DEPTH: usize = 256;
+
+    pub fn get_fpprec(&self) -> usize {
+        for frame in self.stack.iter().rev() {
+            if let Some(v) = frame.vars.get("fpprec")
+                && let Some(n) = v.as_i64()
+                && n >= 1
+            {
+                return n as usize;
+            }
+        }
+        self.fpprec
+    }
+
+    pub fn get_fpprintprec(&self) -> usize {
+        for frame in self.stack.iter().rev() {
+            if let Some(v) = frame.vars.get("fpprintprec")
+                && let Some(n) = v.as_i64()
+                && n >= 0
+            {
+                return n as usize;
+            }
+        }
+        self.fpprintprec
+    }
+
+    pub fn get_bftrunc(&self) -> bool {
+        for frame in self.stack.iter().rev() {
+            if let Some(Value::Bool(b)) = frame.vars.get("bftrunc") {
+                return *b;
+            }
+        }
+        self.bftrunc
+    }
+
+    pub fn get_linel(&self) -> usize {
+        for frame in self.stack.iter().rev() {
+            if let Some(v) = frame.vars.get("linel")
+                && let Some(n) = v.as_i64()
+                && n >= 1
+            {
+                return n as usize;
+            }
+        }
+        self.linel
+    }
 
     /// Generate a deterministic pseudo-random `u64` (SplitMix64, per-`Env` state).
     pub fn next_random_u64(&mut self) -> u64 {
@@ -416,6 +474,11 @@ impl Env {
             dependencies: BTreeMap::new(),
             gradefs: BTreeMap::new(),
             rootsconmode: "true".to_string(),
+            fpprec: 16,
+            fpprintprec: 0,
+            bftrunc: true,
+            linel: 79,
+            index_properties: BTreeMap::new(),
             pattern: crate::pattern::PatternEngine::new(),
             rule_rhs_stmts: BTreeMap::new(),
             depth: 0,
@@ -529,12 +592,96 @@ impl Env {
                 return Some(v.clone());
             }
         }
-        self.globals.get(name).cloned()
+        self.globals
+            .get(name)
+            .cloned()
+            .or_else(|| Self::defmvar_default(name))
+    }
+
+    /// Registry of Maxima `DEFMVAR` default values for `reset(...)`.
+    pub fn defmvar_default(name: &str) -> Option<Value> {
+        match name {
+            "verbose" => Some(Value::Bool(false)),
+            "exptsubst" => Some(Value::Bool(false)),
+            "partswitch" => Some(Value::Bool(false)),
+            "inflag" => Some(Value::Bool(false)),
+            "derivsubst" => Some(Value::Bool(false)),
+            "opsubst" => Some(Value::Bool(true)),
+            "demoivre" => Some(Value::Bool(false)),
+            "nointegrate" => Some(Value::Bool(false)),
+            "tlimswitch" => Some(Value::Bool(true)),
+            "limsubst" => Some(Value::Bool(false)),
+            "packagefile" => Some(Value::Bool(false)),
+            "factlim" => Some(Value::int(100_000)),
+            "cflength" => Some(Value::int(1)),
+            "taylordepth" => Some(Value::int(3)),
+            "maxtaydiff" => Some(Value::int(4)),
+            "lhospitallim" => Some(Value::int(4)),
+            "linel" => Some(Value::int(79)),
+            "radexpand" => Some(Value::Bool(true)),
+            "domain" => Some(Value::Symbol("real".into())),
+            "display2d" => Some(Value::Bool(true)),
+            "doallmxops" => Some(Value::Bool(true)),
+            "doscmxops" => Some(Value::Bool(true)),
+            "fpprec" => Some(Value::int(16)),
+            "fpprintprec" => Some(Value::int(0)),
+            "bftrunc" => Some(Value::Bool(true)),
+            "algebraic" => Some(Value::Bool(false)),
+            "numer" => Some(Value::Bool(false)),
+            "triginverses" => Some(Value::Bool(true)),
+            "halfangles" => Some(Value::Bool(false)),
+            "%piargs" => Some(Value::Bool(true)),
+            "%iargs" => Some(Value::Bool(true)),
+            "trigsign" => Some(Value::Bool(true)),
+            "logarc" => Some(Value::Bool(false)),
+            "maperror" => Some(Value::Bool(true)),
+            "prederror" => Some(Value::Bool(false)),
+            "listarith" => Some(Value::Bool(true)),
+            "simp" => Some(Value::Bool(true)),
+            _ => None,
+        }
     }
 
     /// Bind a variable in the innermost scope if already present there, otherwise global.
     pub fn set_var(&mut self, name: &str, val: Value) {
+        // Respect local `block([...])` bindings before mutating global flag fields.
+        for frame in self.stack.iter_mut().rev() {
+            if frame.vars.contains_key(name) {
+                frame.vars.insert(name.to_string(), val);
+                return;
+            }
+        }
         match name {
+            "fpprec" => {
+                if let Some(n) = val.as_i64()
+                    && n >= 1
+                {
+                    self.fpprec = n as usize;
+                    return;
+                }
+            }
+            "fpprintprec" => {
+                if let Some(n) = val.as_i64()
+                    && n >= 0
+                {
+                    self.fpprintprec = n as usize;
+                    return;
+                }
+            }
+            "bftrunc" => {
+                if let Value::Bool(b) = val {
+                    self.bftrunc = b;
+                    return;
+                }
+            }
+            "linel" => {
+                if let Some(n) = val.as_i64()
+                    && n >= 1
+                {
+                    self.linel = n as usize;
+                    return;
+                }
+            }
             "maperror" => {
                 if let Value::Bool(b) = val {
                     self.maperror = b;
@@ -734,6 +881,7 @@ impl Env {
         self.dependencies.clear();
         self.gradefs.clear();
         self.tellrat.clear();
+        self.index_properties.clear();
         self.pattern = crate::pattern::PatternEngine::new();
         self.rule_rhs_stmts.clear();
         self.assumptions = Assumptions::new();
@@ -767,9 +915,10 @@ impl Env {
             }
             "arrays" => {
                 self.arrays.clear();
-        self.dependencies.clear();
-        self.gradefs.clear();
-        self.tellrat.clear();
+                self.dependencies.clear();
+                self.gradefs.clear();
+                self.tellrat.clear();
+                self.index_properties.clear();
                 self.pattern = crate::pattern::PatternEngine::new();
                 self.rule_rhs_stmts.clear();
                 self.array_func_specs.clear();
@@ -816,6 +965,7 @@ impl Env {
         self.algebraic = false;
         self.gcd_alg = crate::poly::GcdAlgorithm::Ez;
         self.tellrat.clear();
+        self.index_properties.clear();
     }
 
     /// Build a [`crate::simp::SimpContext`] reflecting the current evaluator flags and assumptions.

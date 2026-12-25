@@ -8,6 +8,7 @@
 
 pub mod builtins;
 pub mod control;
+pub mod display2d;
 pub mod env;
 pub mod nset;
 pub mod parser;

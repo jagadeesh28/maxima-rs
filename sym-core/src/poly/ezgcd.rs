@@ -467,8 +467,15 @@ mod tests {
     fn modular_univariate_gcd_matches_exact() {
         let x = Expr::var("x");
         // (2x^2 - 1)(x + 3) and (2x^2 - 1)(x - 5)
-        let common = Expr::sub(Expr::mul(Expr::int(2), Expr::pow(x.clone(), Expr::int(2))), Expr::int(1));
-        let a = Poly::from_expr(&Expr::mul(common.clone(), Expr::add(x.clone(), Expr::int(3)))).unwrap();
+        let common = Expr::sub(
+            Expr::mul(Expr::int(2), Expr::pow(x.clone(), Expr::int(2))),
+            Expr::int(1),
+        );
+        let a = Poly::from_expr(&Expr::mul(
+            common.clone(),
+            Expr::add(x.clone(), Expr::int(3)),
+        ))
+        .unwrap();
         let b = Poly::from_expr(&Expr::mul(common.clone(), Expr::sub(x, Expr::int(5)))).unwrap();
         let g = maxima_poly_gcd(&a, &b, GcdAlgorithm::Ez);
         assert_eq!(g.to_expr(), Poly::from_expr(&common).unwrap().to_expr());
@@ -477,14 +484,30 @@ mod tests {
     #[test]
     fn maxima_poly_gcd_preserves_integer_and_rational_content() {
         let x = Expr::var("x");
-        let a = Poly::from_expr(&Expr::mul(Expr::mul(Expr::int(2), x.clone()), Expr::sub(Expr::mul(Expr::int(3), x.clone()), Expr::int(1)))).unwrap();
-        let b = Poly::from_expr(&Expr::mul(Expr::mul(Expr::int(6), x.clone()), Expr::sub(Expr::mul(Expr::int(3), x.clone()), Expr::int(1)))).unwrap();
-        for alg in [GcdAlgorithm::Ez, GcdAlgorithm::Subres, GcdAlgorithm::Red, GcdAlgorithm::Spmod] {
+        let a = Poly::from_expr(&Expr::mul(
+            Expr::mul(Expr::int(2), x.clone()),
+            Expr::sub(Expr::mul(Expr::int(3), x.clone()), Expr::int(1)),
+        ))
+        .unwrap();
+        let b = Poly::from_expr(&Expr::mul(
+            Expr::mul(Expr::int(6), x.clone()),
+            Expr::sub(Expr::mul(Expr::int(3), x.clone()), Expr::int(1)),
+        ))
+        .unwrap();
+        for alg in [
+            GcdAlgorithm::Ez,
+            GcdAlgorithm::Subres,
+            GcdAlgorithm::Red,
+            GcdAlgorithm::Spmod,
+        ] {
             let g = maxima_poly_gcd(&a, &b, alg);
             assert_eq!(g.to_expr(), a.to_expr());
         }
         assert_eq!(
-            rational_gcd(&BigRational::new(3.into(), 2.into()), &BigRational::new((-1).into(), 2.into())),
+            rational_gcd(
+                &BigRational::new(3.into(), 2.into()),
+                &BigRational::new((-1).into(), 2.into())
+            ),
             BigRational::new(1.into(), 2.into())
         );
     }

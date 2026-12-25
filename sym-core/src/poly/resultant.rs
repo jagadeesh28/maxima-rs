@@ -335,7 +335,9 @@ pub fn bezout_matrix(a: &Poly, b: &Poly, var: &str) -> Vec<Vec<Poly>> {
     let fc = split_by_var(&f, var_idx);
     let gc = split_by_var(&g, var_idx);
     let coeff = |v: &[Poly], idx: usize| -> Poly {
-        v.get(idx).cloned().unwrap_or_else(|| Poly::zero(ctx.clone()))
+        v.get(idx)
+            .cloned()
+            .unwrap_or_else(|| Poly::zero(ctx.clone()))
     };
     let mut mat = vec![vec![Poly::zero(ctx.clone()); n]; n];
     for i in 0..n {
@@ -412,11 +414,26 @@ pub fn is_constant_expr(expr: &Expr) -> bool {
         Expr::Const(_) | Expr::Pi | Expr::E => true,
         #[cfg(feature = "complex")]
         Expr::I => true,
-        Expr::Neg(a) | Expr::Sqrt(a) | Expr::Abs(a) | Expr::Exp(a) | Expr::Ln(a)
-        | Expr::Sin(a) | Expr::Cos(a) | Expr::Tan(a) | Expr::Asin(a) | Expr::Acos(a)
-        | Expr::Atan(a) | Expr::Sinh(a) | Expr::Cosh(a) | Expr::Tanh(a) => is_constant_expr(a),
-        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b)
-        | Expr::Pow(a, b) | Expr::Atan2(a, b) => is_constant_expr(a) && is_constant_expr(b),
+        Expr::Neg(a)
+        | Expr::Sqrt(a)
+        | Expr::Abs(a)
+        | Expr::Exp(a)
+        | Expr::Ln(a)
+        | Expr::Sin(a)
+        | Expr::Cos(a)
+        | Expr::Tan(a)
+        | Expr::Asin(a)
+        | Expr::Acos(a)
+        | Expr::Atan(a)
+        | Expr::Sinh(a)
+        | Expr::Cosh(a)
+        | Expr::Tanh(a) => is_constant_expr(a),
+        Expr::Add(a, b)
+        | Expr::Sub(a, b)
+        | Expr::Mul(a, b)
+        | Expr::Div(a, b)
+        | Expr::Pow(a, b)
+        | Expr::Atan2(a, b) => is_constant_expr(a) && is_constant_expr(b),
         _ => false,
     }
 }
@@ -508,8 +525,8 @@ mod tests {
     #[test]
     fn resultant_zero_for_common_root() {
         let x = Expr::var("x");
-        let a = Poly::from_expr(&Expr::sub(Expr::pow(x.clone(), Expr::int(2)), Expr::int(1)))
-            .unwrap();
+        let a =
+            Poly::from_expr(&Expr::sub(Expr::pow(x.clone(), Expr::int(2)), Expr::int(1))).unwrap();
         let b = Poly::from_expr(&Expr::sub(x, Expr::int(1))).unwrap();
         assert!(resultant(&a, &b, "x").is_zero());
     }
@@ -518,11 +535,14 @@ mod tests {
     fn resultant_numeric_coprime() {
         // res(x^2 - 1, x - 2) = 2^2 - 1 = 3
         let x = Expr::var("x");
-        let a = Poly::from_expr(&Expr::sub(Expr::pow(x.clone(), Expr::int(2)), Expr::int(1)))
-            .unwrap();
+        let a =
+            Poly::from_expr(&Expr::sub(Expr::pow(x.clone(), Expr::int(2)), Expr::int(1))).unwrap();
         let b = Poly::from_expr(&Expr::sub(x, Expr::int(2))).unwrap();
         let r = resultant(&a, &b, "x");
-        assert_eq!(r.constant_value(), Some(BigRational::from_integer(BigInt::from(3))));
+        assert_eq!(
+            r.constant_value(),
+            Some(BigRational::from_integer(BigInt::from(3)))
+        );
     }
 
     #[test]
@@ -531,14 +551,20 @@ mod tests {
         let y = Expr::var("y");
         let vars = vec![x.clone()];
         assert!(polynomialp_with(
-            &Expr::add(Expr::int(1), Expr::mul(x.clone(), Expr::add(Expr::sqrt(Expr::int(5)), x.clone()))),
+            &Expr::add(
+                Expr::int(1),
+                Expr::mul(x.clone(), Expr::add(Expr::sqrt(Expr::int(5)), x.clone()))
+            ),
             &vars,
             |e| is_free_of_exprs(e, &vars),
             is_nonneg_int_expr,
         ));
         assert!(!polynomialp_with(
-            &Expr::add(Expr::int(1), Expr::mul(x.clone(), Expr::add(Expr::sqrt(Expr::int(5)), x.clone()))),
-            &[y.clone()],
+            &Expr::add(
+                Expr::int(1),
+                Expr::mul(x.clone(), Expr::add(Expr::sqrt(Expr::int(5)), x.clone()))
+            ),
+            std::slice::from_ref(&y),
             is_constant_expr,
             is_nonneg_int_expr,
         ));

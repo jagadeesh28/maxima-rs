@@ -19,6 +19,8 @@ use crate::rational::Rat;
 pub enum EvalError {
     #[error("evaluation cancelled")]
     Cancelled,
+    #[error("throw")]
+    Throw(Value),
     #[error("recursion depth limit ({}) exceeded", Env::MAX_DEPTH)]
     RecursionLimit,
     #[error("parse error: {0}")]
@@ -166,6 +168,20 @@ pub fn eval_stmt(env: &mut Env, stmt: &Stmt) -> EvalResult {
 fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
     match stmt {
         Stmt::Number(e) => Ok(Value::Expr(e.clone())),
+        Stmt::BfloatLit(raw) => {
+            #[cfg(feature = "bfloat")]
+            {
+                let prec = env.get_fpprec();
+                if let Ok(bf) = crate::bfloat::BfloatWrapper::parse(raw, prec) {
+                    return Ok(Value::Expr(Expr::Bfloat(bf)));
+                }
+            }
+            let normalized = raw.replace(['b', 'B'], "e");
+            if let Some(r) = crate::parser::parse_exact_rational(&normalized) {
+                return Ok(Value::Expr(Expr::Const(r)));
+            }
+            Ok(Value::Symbol(raw.clone()))
+        }
         Stmt::Str(s) => Ok(Value::Str(s.clone())),
         Stmt::Bool(b) => Ok(Value::Bool(*b)),
         Stmt::LispVar(name) => Err(EvalError::Unsupported(format!("lisp:{name}"))),
@@ -1098,6 +1114,20 @@ pub fn apply_value(env: &mut Env, callee: &Value, args: &[Value]) -> EvalResult 
 pub fn eval_quoted(env: &Env, stmt: &Stmt) -> Value {
     match stmt {
         Stmt::Number(e) => Value::Expr(e.clone()),
+        Stmt::BfloatLit(raw) => {
+            #[cfg(feature = "bfloat")]
+            {
+                let prec = env.get_fpprec();
+                if let Ok(bf) = crate::bfloat::BfloatWrapper::parse(raw, prec) {
+                    return Value::Expr(Expr::Bfloat(bf));
+                }
+            }
+            let normalized = raw.replace(['b', 'B'], "e");
+            if let Some(r) = crate::parser::parse_exact_rational(&normalized) {
+                return Value::Expr(Expr::Const(r));
+            }
+            Value::Symbol(raw.clone())
+        }
         Stmt::Str(s) => Value::Str(s.clone()),
         Stmt::Bool(b) => Value::Bool(*b),
         Stmt::Var(s) => match s.as_str() {
@@ -1143,6 +1173,10 @@ pub fn eval_quoted(env: &Env, stmt: &Stmt) -> Value {
             Value::Quoted(Box::new(stmt.clone()))
         }
         Stmt::Call(callee, args) => {
+            if let Stmt::LispVar(name) = callee.as_ref() {
+                let qargs = args.iter().map(|a| eval_quoted(env, a)).collect();
+                return Value::Call(name.clone(), qargs);
+            }
             if let Stmt::Var(name) = callee.as_ref() {
                 // Support quoted `"and"()`, `"or"()`, `"not"()` from `rtest_boolean.mac`!
                 match name.as_str() {
@@ -1174,6 +1208,13 @@ pub fn eval_quoted(env: &Env, stmt: &Stmt) -> Value {
                 }
                 let qargs = args.iter().map(|a| eval_quoted(env, a)).collect();
                 return Value::Call(name.clone(), qargs);
+            }
+            Value::Quoted(Box::new(stmt.clone()))
+        }
+        Stmt::Subscript(base, subs) => {
+            if let Stmt::Var(name) = base.as_ref() {
+                let s: Vec<Value> = subs.iter().map(|x| eval_quoted(env, x)).collect();
+                return Value::SubscriptedFn(name.clone(), s);
             }
             Value::Quoted(Box::new(stmt.clone()))
         }
@@ -1627,8 +1668,59 @@ pub fn eval_binary(env: &Env, op: BinOp, l: Value, r: Value) -> EvalResult {
         )));
     };
 
-    // Exact rational folding for constants
+    // BigFloat folding when either operand is a bfloat
+    #[cfg(feature = "bfloat")]
+    {
+        let bf_pair: Option<(crate::bfloat::BfloatWrapper, crate::bfloat::BfloatWrapper)> =
+            match (&le, &re) {
+                (Expr::Bfloat(a), Expr::Bfloat(b)) => Some((a.clone(), b.clone())),
+                (Expr::Bfloat(a), Expr::Const(b)) => {
+                    crate::bfloat::BfloatWrapper::from_rational(b, a.prec)
+                        .ok()
+                        .map(|bb| (a.clone(), bb))
+                }
+                (Expr::Const(a), Expr::Bfloat(b)) => {
+                    crate::bfloat::BfloatWrapper::from_rational(a, b.prec)
+                        .ok()
+                        .map(|ba| (ba, b.clone()))
+                }
+                _ => None,
+            };
+        if let Some((a, b)) = bf_pair {
+            let res = match op {
+                BinOp::Add => Some(a.add(&b)),
+                BinOp::Sub => Some(a.sub(&b)),
+                BinOp::Mul => Some(a.mul(&b)),
+                BinOp::Div => a.div(&b).ok(),
+                BinOp::Pow => a.pow(&b).ok(),
+                _ => None,
+            };
+            if let Some(bf) = res {
+                return Ok(Value::Expr(Expr::Bfloat(bf)));
+            }
+        }
+    }
+
+    // Exact rational folding for constants (use f64 fast path when `numer: true` to avoid blowup)
     if let (Expr::Const(a), Expr::Const(b)) = (&le, &re) {
+        if env.is_numer()
+            && let (Some(af), Some(bf)) = (a.to_f64(), b.to_f64())
+        {
+            let rf = match op {
+                BinOp::Add => Some(af + bf),
+                BinOp::Sub => Some(af - bf),
+                BinOp::Mul => Some(af * bf),
+                BinOp::Div if bf != 0.0 => Some(af / bf),
+                BinOp::Pow => Some(af.powf(bf)),
+                _ => None,
+            };
+            if let Some(res) = rf
+                && res.is_finite()
+                && let Some(r) = crate::parser::parse_exact_rational(&format!("{res}"))
+            {
+                return Ok(Value::Expr(Expr::Const(r)));
+            }
+        }
         let folded = match op {
             BinOp::Add => Some(a + b),
             BinOp::Sub => Some(a - b),

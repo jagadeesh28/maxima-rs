@@ -491,7 +491,10 @@ fn rationalize_radical_div(expr: &Expr) -> Option<Expr> {
         }
         let scale = &c_num / &denom;
         let term1 = Expr::Const(&scale * &a);
-        let term2 = Expr::mul(Expr::Const(-&scale * &b_signed), Expr::sqrt(Expr::Const(d_rat)));
+        let term2 = Expr::mul(
+            Expr::Const(-&scale * &b_signed),
+            Expr::sqrt(Expr::Const(d_rat)),
+        );
         return Some(crate::simp::simp(&Expr::add(term1, term2)));
     }
     if let (Some((b, d)), Some(a)) = (extract_sqrt_int(&u), expr_to_bigrat(&v)) {
@@ -563,8 +566,10 @@ mod tests {
         db.add_poly("x", minpoly).unwrap();
 
         let x2 = algebraic_ratsimp(&Expr::pow(x.clone(), Expr::int(2)), &db, true);
-        let expected_x2 =
-            crate::simp::simp(&Expr::sub(Expr::mul(Expr::int(-5), x.clone()), Expr::int(1)));
+        let expected_x2 = crate::simp::simp(&Expr::sub(
+            Expr::mul(Expr::int(-5), x.clone()),
+            Expr::int(1),
+        ));
         assert_eq!(x2, expected_x2);
 
         let inv = algebraic_ratsimp(
@@ -585,18 +590,22 @@ mod tests {
     #[test]
     fn algebraic_rationalizes_sqrt_and_i() {
         let db = TellratDb::new();
-        let r = algebraic_ratsimp(&Expr::div(Expr::int(2), Expr::sqrt(Expr::int(2))), &db, true);
-        assert_eq!(r, Expr::sqrt(Expr::int(2)));
-
-        let r2 = algebraic_ratsimp(
-            &Expr::div(Expr::int(1), Expr::add(Expr::int(1), Expr::sqrt(Expr::int(2)))),
+        let r = algebraic_ratsimp(
+            &Expr::div(Expr::int(2), Expr::sqrt(Expr::int(2))),
             &db,
             true,
         );
-        assert_eq!(
-            r2,
-            Expr::add(Expr::sqrt(Expr::int(2)), Expr::int(-1))
+        assert_eq!(r, Expr::sqrt(Expr::int(2)));
+
+        let r2 = algebraic_ratsimp(
+            &Expr::div(
+                Expr::int(1),
+                Expr::add(Expr::int(1), Expr::sqrt(Expr::int(2))),
+            ),
+            &db,
+            true,
         );
+        assert_eq!(r2, Expr::add(Expr::sqrt(Expr::int(2)), Expr::int(-1)));
 
         #[cfg(feature = "complex")]
         {
