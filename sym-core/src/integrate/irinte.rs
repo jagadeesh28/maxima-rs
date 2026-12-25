@@ -377,17 +377,20 @@ fn int_inv_sqrt_quad(
 
     // When assumptions prove a > 0 and 4*a*c - b^2 > 0, emit Maxima's canonical asinh form.
     #[cfg(feature = "assume")]
-    if let Some(asm) = assumptions
-        && asm.csign(&q.a) == crate::assume::Sign::Pos
-        && asm.csign(&q.disc_neg()) == crate::assume::Sign::Pos
-    {
-        let sqrt_a = Expr::sqrt(q.a.clone());
-        let sqrt_d = Expr::sqrt(q.disc_neg());
-        let arg = Expr::div(two_ax_b, sqrt_d);
-        return Some(Expr::div(
-            Expr::Call("asinh".to_string(), vec![arg]),
-            sqrt_a,
-        ));
+    if let Some(asm) = assumptions {
+        let a_simp = crate::simp::simp(&q.a);
+        let d_simp = crate::simp::simp(&q.disc_neg());
+        if asm.csign(&a_simp) == crate::assume::Sign::Pos
+            && asm.csign(&d_simp) == crate::assume::Sign::Pos
+        {
+            let sqrt_a = Expr::sqrt(q.a.clone());
+            let sqrt_d = Expr::sqrt(d_simp);
+            let arg = Expr::div(two_ax_b, sqrt_d);
+            return Some(Expr::div(
+                Expr::Call("asinh".to_string(), vec![arg]),
+                sqrt_a,
+            ));
+        }
     }
 
     // Symbolic nonzero `a`: logarithmic form valid on the principal branch.
@@ -897,7 +900,7 @@ fn try_sqrt_quad_over_x_pow(
         return None;
     };
     let q = extract_quadratic(q_expr, var)?;
-    if q.a.is_zero() || q.c.is_zero() {
+    if q.a.is_zero() {
         return None;
     }
     let sqrt_q = Expr::sqrt(q.expr.clone());
@@ -907,6 +910,57 @@ fn try_sqrt_quad_over_x_pow(
         #[cfg(feature = "assume")]
         assumptions,
     )?;
+    // Special case c = 0: R = a*x^2 + b*x, no 1/(x*sqrt(R)) term needed!
+    if q.c.is_zero() {
+        let int_z_sqrt_over_x = || -> Expr {
+            let mut res = sqrt_q.clone();
+            if !q.b.is_zero() {
+                res = Expr::add(
+                    res,
+                    Expr::mul(simplify_c(Expr::div(q.b.clone(), Expr::int(2))), i0.clone()),
+                );
+            }
+            res
+        };
+        let int_z_sqrt_over_x2 = || -> Expr {
+            Expr::add(
+                Expr::neg(Expr::div(
+                    Expr::mul(Expr::int(2), sqrt_q.clone()),
+                    Expr::var(var),
+                )),
+                Expr::mul(q.a.clone(), i0.clone()),
+            )
+        };
+        return match (is_3_2, x_pow) {
+            (false, 1) => Some(int_z_sqrt_over_x()),
+            (false, 2) => Some(int_z_sqrt_over_x2()),
+            (true, 1) => {
+                // (a*x^2 + b*x)*sqrt(R)/x = (a*x + b)*sqrt(R)
+                let poly_part = Expr::add(Expr::mul(q.a.clone(), Expr::var(var)), q.b.clone());
+                try_poly_sqrt_quad(
+                    &Expr::mul(poly_part, sqrt_q),
+                    var,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                )
+            }
+            (true, 2) => {
+                // (a*x^2 + b*x)*sqrt(R)/x^2 = a*sqrt(R) + b*sqrt(R)/x
+                let j0 = try_poly_sqrt_quad(
+                    &sqrt_q,
+                    var,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                )?;
+                let mut res = Expr::mul(q.a.clone(), j0);
+                if !q.b.is_zero() {
+                    res = Expr::add(res, Expr::mul(q.b.clone(), int_z_sqrt_over_x()));
+                }
+                Some(res)
+            }
+            _ => None,
+        };
+    }
     let i_x_sqrt = try_inv_x_sqrt_quad(
         &Expr::div(Expr::int(1), Expr::mul(Expr::var(var), sqrt_q.clone())),
         var,

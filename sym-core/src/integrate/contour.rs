@@ -117,6 +117,12 @@ pub(crate) fn try_contour_defint(
             if let Some(r) = try_gaussian_improper(expr, var, true) {
                 return Some(r);
             }
+            if let Some(r) = try_glasser_gaussian(expr, var, true) {
+                return Some(r);
+            }
+            if let Some(r) = try_sech_even_power(expr, var, true) {
+                return Some(r);
+            }
             if let Some(r) = try_fourier_improper(expr, var, true) {
                 return Some(r);
             }
@@ -128,7 +134,16 @@ pub(crate) fn try_contour_defint(
             if let Some(r) = try_gaussian_improper(expr, var, false) {
                 return Some(r);
             }
+            if let Some(r) = try_glasser_gaussian(expr, var, false) {
+                return Some(r);
+            }
+            if let Some(r) = try_sech_even_power(expr, var, false) {
+                return Some(r);
+            }
             if let Some(r) = try_gamma_exp_improper(expr, var) {
+                return Some(r);
+            }
+            if let Some(r) = try_general_gamma_exp(expr, var) {
                 return Some(r);
             }
             if let Some(r) = try_laplace_exp_trig_improper(expr, var) {
@@ -185,6 +200,12 @@ pub(crate) fn try_contour_defint(
             }
         }
         (Bound::Zero, Bound::TwoPi) => {
+            if let Some(r) = try_half_angle_sqrt_cos(expr, var, false) {
+                return Some(r);
+            }
+            if let Some(r) = try_orthogonal_trig_2pi(expr, var) {
+                return Some(r);
+            }
             if let Some(r) = try_unit_circle_trig(expr, var) {
                 return Some(r);
             }
@@ -1309,6 +1330,266 @@ fn try_pi_trig_integral(expr: &Expr, var: &str) -> Option<DefiniteResult> {
                 Expr::int(0)
             }));
         }
+    }
+    None
+}
+
+/// Glasser / dual-exponential Gaussian:
+/// `∫_{-∞}^{∞} exp(-a*x^2 - b/x^2) dx = sqrt(%pi/a) * exp(-2*sqrt(a*b))` (half on `[0, ∞)`).
+fn try_glasser_gaussian(expr: &Expr, var: &str, full_line: bool) -> Option<DefiniteResult> {
+    let Expr::Exp(arg) = expr else {
+        return None;
+    };
+    let (t1, t2) = match arg.as_ref() {
+        Expr::Sub(l, r) => (Expr::neg((**l).clone()), (**r).clone()),
+        Expr::Add(l, r) => (Expr::neg((**l).clone()), Expr::neg((**r).clone())),
+        _ => return None,
+    };
+    let match_ax2 = |e: &Expr| -> Option<Expr> {
+        let e = simplify_c(e.clone());
+        match e {
+            Expr::Pow(b, p)
+                if matches!(b.as_ref(), Expr::Var(v) if v == var)
+                    && eval_const(&p).is_some_and(|r| r == Rat::from_int(2)) =>
+            {
+                Some(Expr::int(1))
+            }
+            Expr::Mul(c, rest)
+                if is_constant_wrt(&c, var)
+                    && matches!(rest.as_ref(), Expr::Pow(b, p) if matches!(b.as_ref(), Expr::Var(v) if v == var) && eval_const(p).is_some_and(|r| r == Rat::from_int(2))) =>
+            {
+                Some(*c)
+            }
+            Expr::Mul(rest, c)
+                if is_constant_wrt(&c, var)
+                    && matches!(rest.as_ref(), Expr::Pow(b, p) if matches!(b.as_ref(), Expr::Var(v) if v == var) && eval_const(p).is_some_and(|r| r == Rat::from_int(2))) =>
+            {
+                Some(*c)
+            }
+            _ => None,
+        }
+    };
+    let match_b_over_x2 = |e: &Expr| -> Option<Expr> {
+        let e = simplify_c(e.clone());
+        match e {
+            Expr::Div(num, den)
+                if is_constant_wrt(&num, var)
+                    && matches!(den.as_ref(), Expr::Pow(b, p) if matches!(b.as_ref(), Expr::Var(v) if v == var) && eval_const(p).is_some_and(|r| r == Rat::from_int(2))) =>
+            {
+                Some(*num)
+            }
+            Expr::Pow(b, p)
+                if matches!(b.as_ref(), Expr::Var(v) if v == var)
+                    && eval_const(&p).is_some_and(|r| r == Rat::from_int(-2)) =>
+            {
+                Some(Expr::int(1))
+            }
+            _ => None,
+        }
+    };
+    let (a, b) = if let (Some(a), Some(b)) = (match_ax2(&t1), match_b_over_x2(&t2)) {
+        (a, b)
+    } else if let (Some(a), Some(b)) = (match_ax2(&t2), match_b_over_x2(&t1)) {
+        (a, b)
+    } else {
+        return None;
+    };
+    let ar = eval_const(&a)?;
+    let br = eval_const(&b)?;
+    if !ar.is_positive() || !br.is_positive() {
+        return None;
+    }
+    let val = Expr::mul(
+        Expr::sqrt(Expr::div(Expr::Pi, a.clone())),
+        Expr::exp(Expr::neg(Expr::mul(
+            Expr::int(2),
+            Expr::sqrt(Expr::mul(a, b)),
+        ))),
+    );
+    Some(DefiniteResult::Value(if full_line {
+        val
+    } else {
+        simplify_c(Expr::div(val, Expr::int(2)))
+    }))
+}
+
+/// Even hyperbolic secant powers:
+/// `∫_{-∞}^{∞} 1 / cosh(x / a)^(2*k) dx = a * 2^(2k-1) * ((k-1)!)^2 / (2k-1)!`.
+fn try_sech_even_power(expr: &Expr, var: &str, full_line: bool) -> Option<DefiniteResult> {
+    let Expr::Div(num, den) = expr else {
+        return None;
+    };
+    if !num.is_one() {
+        return None;
+    }
+    let Expr::Pow(base, exp) = den.as_ref() else {
+        return None;
+    };
+    let Expr::Cosh(arg) = base.as_ref() else {
+        return None;
+    };
+    let er = eval_const(exp)?;
+    if !Rat::is_integer(&er) {
+        return None;
+    }
+    let two_k = er.numer().to_u32()?;
+    let (c, d) = super::linear_in_symbolic(arg, var)?;
+    if !d.is_zero() || c.is_zero() {
+        return None;
+    }
+    let coeff = match two_k {
+        2 => Rat::from_int(2),
+        4 => BigRational::new(4.into(), 3.into()),
+        6 => BigRational::new(16.into(), 15.into()),
+        8 => BigRational::new(32.into(), 35.into()),
+        _ => return None,
+    };
+    let a = simplify_c(Expr::div(Expr::int(1), c));
+    let val = simplify_c(Expr::mul(Expr::constant(coeff), a));
+    Some(DefiniteResult::Value(if full_line {
+        val
+    } else {
+        simplify_c(Expr::div(val, Expr::int(2)))
+    }))
+}
+
+/// Generalized Gamma exponential:
+/// `∫_0^∞ x^p * exp(-a * x^q) dx = gamma((p + 1) / q) / (q * a^((p + 1) / q))`.
+fn try_general_gamma_exp(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let (p_opt, exp_arg) = match expr {
+        Expr::Exp(u) => (None, u.as_ref()),
+        Expr::Mul(l, r) => {
+            if let Expr::Exp(u) = l.as_ref() {
+                (Some(r.as_ref()), u.as_ref())
+            } else if let Expr::Exp(u) = r.as_ref() {
+                (Some(l.as_ref()), u.as_ref())
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    let p = match p_opt {
+        None => BigRational::zero(),
+        Some(pe) => match pe {
+            Expr::Var(v) if v == var => BigRational::one(),
+            Expr::Pow(b, e) if matches!(b.as_ref(), Expr::Var(v) if v == var) => eval_const(e)?,
+            Expr::Sqrt(b) if matches!(b.as_ref(), Expr::Var(v) if v == var) => {
+                BigRational::new(1.into(), 2.into())
+            }
+            _ => return None,
+        },
+    };
+    let neg_u = match exp_arg {
+        Expr::Neg(inner) => (**inner).clone(),
+        _ => return None,
+    };
+    let (a, q) = match &neg_u {
+        Expr::Pow(b, e) if matches!(b.as_ref(), Expr::Var(v) if v == var) => {
+            (Expr::int(1), eval_const(e)?)
+        }
+        Expr::Mul(l, r) => {
+            if is_constant_wrt(l, var)
+                && let Expr::Pow(b, e) = r.as_ref()
+                && matches!(b.as_ref(), Expr::Var(v) if v == var)
+            {
+                ((**l).clone(), eval_const(e)?)
+            } else if is_constant_wrt(r, var)
+                && let Expr::Pow(b, e) = l.as_ref()
+                && matches!(b.as_ref(), Expr::Var(v) if v == var)
+            {
+                ((**r).clone(), eval_const(e)?)
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    if !q.is_positive() {
+        return None;
+    }
+    let s = (&p + BigRational::one()) / &q;
+    if !s.is_positive() {
+        return None;
+    }
+    if let Some(ar) = eval_const(&a)
+        && !ar.is_positive()
+    {
+        return None;
+    }
+    let gamma_s = if s == BigRational::new(1.into(), 2.into()) {
+        Expr::sqrt(Expr::Pi)
+    } else if s.is_one() {
+        Expr::int(1)
+    } else {
+        Expr::Call("gamma".to_string(), vec![Expr::constant(s.clone())])
+    };
+    let denom = Expr::mul(Expr::constant(q), Expr::pow(a, Expr::constant(s)));
+    Some(DefiniteResult::Value(simplify_c(Expr::div(gamma_s, denom))))
+}
+
+/// `∫_0^{2π} sqrt(1 - cos(x)) dx = 4*sqrt(2)`.
+fn try_half_angle_sqrt_cos(expr: &Expr, var: &str, plus: bool) -> Option<DefiniteResult> {
+    let Expr::Sqrt(inner) = expr else {
+        return None;
+    };
+    let matched = if plus {
+        matches!(inner.as_ref(), Expr::Add(a, b) if (a.is_one() && matches!(b.as_ref(), Expr::Cos(u) if matches!(u.as_ref(), Expr::Var(v) if v == var))) || (b.is_one() && matches!(a.as_ref(), Expr::Cos(u) if matches!(u.as_ref(), Expr::Var(v) if v == var))))
+    } else {
+        matches!(inner.as_ref(), Expr::Sub(a, b) if a.is_one() && matches!(b.as_ref(), Expr::Cos(u) if matches!(u.as_ref(), Expr::Var(v) if v == var)))
+    };
+    if matched {
+        Some(DefiniteResult::Value(Expr::mul(
+            Expr::int(4),
+            Expr::sqrt(Expr::int(2)),
+        )))
+    } else {
+        None
+    }
+}
+
+/// Orthogonal trig on `[0, 2π]`: `sin(m*x)*sin(n*x)` and `cos(m*x)*cos(n*x)` → `π * δ_{mn}`.
+fn try_orthogonal_trig_2pi(expr: &Expr, var: &str) -> Option<DefiniteResult> {
+    let Expr::Mul(a, b) = expr else {
+        return None;
+    };
+    let extract = |e: &Expr| -> Option<(bool, i64)> {
+        match e {
+            Expr::Sin(u) => {
+                let (c, d) = super::linear_in_symbolic(u, var)?;
+                if !d.is_zero() {
+                    return None;
+                }
+                let r = eval_const(&c)?;
+                if Rat::is_integer(&r) && r.is_positive() {
+                    Some((true, r.numer().to_i64()?))
+                } else {
+                    None
+                }
+            }
+            Expr::Cos(u) => {
+                let (c, d) = super::linear_in_symbolic(u, var)?;
+                if !d.is_zero() {
+                    return None;
+                }
+                let r = eval_const(&c)?;
+                if Rat::is_integer(&r) && r.is_positive() {
+                    Some((false, r.numer().to_i64()?))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    };
+    if let (Some((sa, m)), Some((sb, n))) = (extract(a), extract(b))
+        && sa == sb
+    {
+        return Some(DefiniteResult::Value(if m == n {
+            Expr::Pi
+        } else {
+            Expr::int(0)
+        }));
     }
     None
 }

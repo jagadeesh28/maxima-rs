@@ -160,7 +160,10 @@ pub(crate) fn integrate_z_pow_times_exp_form(
     full: &Expr,
     var: &str,
 ) -> Option<Expr> {
-    if crate::cancel::is_cancelled() || super::is_proven_non_elementary(full, var) {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
+    if super::is_proven_non_elementary(full, var) && full.variables().iter().all(|v| v == var) {
         return None;
     }
     let (c, r, d) = extract_power_exponent(u, var)?;
@@ -326,7 +329,10 @@ fn effective_exponent(base: &Expr, u: &Expr, outer_v: &Expr) -> Expr {
 
 #[cfg(feature = "specfn")]
 pub(crate) fn try_integrate_exp_form_expr(expr: &Expr, var: &str) -> Option<Expr> {
-    if super::is_proven_non_elementary(expr, var) {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
+    if super::is_proven_non_elementary(expr, var) && expr.variables().iter().all(|v| v == var) {
         return None;
     }
     let (base, u, outer_v) = extract_exp_form(expr, var)?;
@@ -688,7 +694,11 @@ fn try_integrate_exp_quad_half_pow(f: &Expr, h: &Expr, var: &str) -> Option<Expr
 pub(crate) fn try_u_sub(expr: &Expr, var: &str) -> Option<Expr> {
     use crate::diff::differentiate;
     use crate::poly::ratsimp;
-    if crate::cancel::is_cancelled() || super::is_proven_non_elementary(expr, var) {
+    #[cfg(not(feature = "specfn"))]
+    if super::is_proven_non_elementary(expr, var) {
+        return None;
+    }
+    if crate::cancel::is_cancelled() {
         return None;
     }
     match expr {
@@ -980,7 +990,7 @@ pub(crate) fn try_u_sub(expr: &Expr, var: &str) -> Option<Expr> {
 
 #[cfg(feature = "specfn")]
 pub(crate) fn try_integrate_product_special(expr: &Expr, var: &str) -> Option<Expr> {
-    if crate::cancel::is_cancelled() || super::is_proven_non_elementary(expr, var) {
+    if crate::cancel::is_cancelled() {
         return None;
     }
     if let Some(r) = try_combine_exp_product(expr, var) {

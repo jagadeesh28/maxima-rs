@@ -16,6 +16,133 @@ use crate::eval::nset;
 use crate::eval::value::{BoolOp, RelOp, Value, ordergreatp, orderlessp};
 use crate::expr::Expr;
 
+fn apply_integrate_flags(expr: &Expr, gamma_expand: bool, erf_rep: Option<&str>) -> Expr {
+    if crate::cancel::is_cancelled() {
+        return expr.clone();
+    }
+    let strip_neg = |e: &Expr| -> Option<Expr> {
+        match e {
+            Expr::Neg(inner) => Some((**inner).clone()),
+            Expr::Mul(a, b) if matches!(a.as_ref(), Expr::Const(r) if *r == crate::rational::Rat::from_int(-1)) => {
+                Some((**b).clone())
+            }
+            Expr::Mul(a, b) if matches!(b.as_ref(), Expr::Const(r) if *r == crate::rational::Rat::from_int(-1)) => {
+                Some((**a).clone())
+            }
+            _ => None,
+        }
+    };
+    let rewrite_gamma = |a: &Expr, z: &Expr| -> Option<Expr> {
+        if gamma_expand {
+            if a.is_zero()
+                && let Some(u) = strip_neg(z)
+            {
+                return Some(Expr::neg(Expr::Call("expintegral_ei".to_string(), vec![u])));
+            }
+            if a.is_one() {
+                return Some(Expr::exp(Expr::neg(z.clone())));
+            }
+            if matches!(a, Expr::Const(r) if *r == crate::rational::Rat::from_int(2)) {
+                return Some(Expr::mul(
+                    Expr::add(z.clone(), Expr::int(1)),
+                    Expr::exp(Expr::neg(z.clone())),
+                ));
+            }
+        }
+        let half = num_rational::BigRational::new(1.into(), 2.into());
+        if matches!(a, Expr::Const(r) if *r == half)
+            && erf_rep == Some("erfi")
+            && let Some(u) = strip_neg(z)
+        {
+            let w = Expr::sqrt(u);
+            #[cfg(feature = "complex")]
+            let erfi_term = Expr::mul(Expr::i(), Expr::Call("erfi".to_string(), vec![w]));
+            #[cfg(not(feature = "complex"))]
+            let erfi_term = Expr::Call("erfi".to_string(), vec![w]);
+            return Some(Expr::mul(
+                Expr::sqrt(Expr::Pi),
+                Expr::sub(Expr::int(1), erfi_term),
+            ));
+        }
+        if gamma_expand && matches!(a, Expr::Const(r) if *r == half) {
+            return Some(Expr::mul(
+                Expr::sqrt(Expr::Pi),
+                Expr::Call("erfc".to_string(), vec![Expr::sqrt(z.clone())]),
+            ));
+        }
+        None
+    };
+
+    match expr {
+        Expr::Add(a, b) => Expr::add(
+            apply_integrate_flags(a, gamma_expand, erf_rep),
+            apply_integrate_flags(b, gamma_expand, erf_rep),
+        ),
+        Expr::Sub(a, b) => Expr::sub(
+            apply_integrate_flags(a, gamma_expand, erf_rep),
+            apply_integrate_flags(b, gamma_expand, erf_rep),
+        ),
+        Expr::Mul(a, b) => Expr::mul(
+            apply_integrate_flags(a, gamma_expand, erf_rep),
+            apply_integrate_flags(b, gamma_expand, erf_rep),
+        ),
+        Expr::Div(a, b) => Expr::div(
+            apply_integrate_flags(a, gamma_expand, erf_rep),
+            apply_integrate_flags(b, gamma_expand, erf_rep),
+        ),
+        Expr::Pow(a, b) => Expr::pow(
+            apply_integrate_flags(a, gamma_expand, erf_rep),
+            apply_integrate_flags(b, gamma_expand, erf_rep),
+        ),
+        Expr::Neg(a) => Expr::neg(apply_integrate_flags(a, gamma_expand, erf_rep)),
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(crate::specfn::SpecialFnKind::GammaIncomplete, args) if args.len() == 2 => {
+            let a = apply_integrate_flags(&args[0], gamma_expand, erf_rep);
+            let z = apply_integrate_flags(&args[1], gamma_expand, erf_rep);
+            rewrite_gamma(&a, &z).unwrap_or_else(|| {
+                Expr::SpecialFn(crate::specfn::SpecialFnKind::GammaIncomplete, vec![a, z])
+            })
+        }
+        Expr::Call(name, args) if name == "gamma_incomplete" && args.len() == 2 => {
+            let a = apply_integrate_flags(&args[0], gamma_expand, erf_rep);
+            let z = apply_integrate_flags(&args[1], gamma_expand, erf_rep);
+            rewrite_gamma(&a, &z).unwrap_or_else(|| Expr::Call(name.clone(), vec![a, z]))
+        }
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(crate::specfn::SpecialFnKind::Erf, args)
+            if args.len() == 1 && erf_rep == Some("erfi") =>
+        {
+            let u = apply_integrate_flags(&args[0], gamma_expand, erf_rep);
+            #[cfg(feature = "complex")]
+            {
+                Expr::neg(Expr::mul(
+                    Expr::i(),
+                    Expr::Call("erfi".to_string(), vec![Expr::mul(Expr::i(), u)]),
+                ))
+            }
+            #[cfg(not(feature = "complex"))]
+            {
+                Expr::SpecialFn(crate::specfn::SpecialFnKind::Erf, vec![u])
+            }
+        }
+        Expr::Call(name, args) if name == "erf" && args.len() == 1 && erf_rep == Some("erfi") => {
+            let u = apply_integrate_flags(&args[0], gamma_expand, erf_rep);
+            #[cfg(feature = "complex")]
+            {
+                Expr::neg(Expr::mul(
+                    Expr::i(),
+                    Expr::Call("erfi".to_string(), vec![Expr::mul(Expr::i(), u)]),
+                ))
+            }
+            #[cfg(not(feature = "complex"))]
+            {
+                Expr::Call(name.clone(), vec![u])
+            }
+        }
+        _ => expr.clone(),
+    }
+}
+
 fn stmt_to_pattern_expr(env: &mut Env, stmt: &Stmt) -> Result<Expr, EvalError> {
     let val = eval_stmt(env, stmt)?;
     Ok(value_to_pattern_expr(&val).unwrap_or_else(|| Expr::var(&stmt.to_maxima_string())))
@@ -3003,6 +3130,13 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     );
                     #[cfg(not(feature = "assume"))]
                     let res = crate::integrate::integrate(&resolved, var);
+                    let gamma_expand = env.effective_gamma_expand();
+                    let erf_rep = env.effective_erf_representation();
+                    let res = if gamma_expand || erf_rep.is_some() {
+                        apply_integrate_flags(&res, gamma_expand, erf_rep.as_deref())
+                    } else {
+                        res
+                    };
                     Ok(Value::Expr(res))
                 } else {
                     Ok(Value::Call("integrate".into(), args))
@@ -3054,6 +3188,13 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     );
                     #[cfg(not(feature = "assume"))]
                     let res = crate::integrate::integrate(&resolved, var);
+                    let gamma_expand = env.effective_gamma_expand();
+                    let erf_rep = env.effective_erf_representation();
+                    let res = if gamma_expand || erf_rep.is_some() {
+                        apply_integrate_flags(&res, gamma_expand, erf_rep.as_deref())
+                    } else {
+                        res
+                    };
                     Ok(Value::Expr(res))
                 } else {
                     Ok(Value::Call("risch".into(), args))

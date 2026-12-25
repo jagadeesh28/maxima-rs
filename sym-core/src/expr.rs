@@ -720,12 +720,42 @@ impl Expr {
                 // Tensor cannot be evaluated to a scalar natively right now
                 None
             }
-            Expr::Derivative(_, _)
-            | Expr::Integral(_, _)
-            | Expr::Sum(_, _, _, _)
-            | Expr::Matrix(_) => {
-                // Symbolic operators and matrices cannot be evaluated directly
-                None
+            Expr::Derivative(_, _) | Expr::Integral(_, _) | Expr::Matrix(_) => None,
+            Expr::Sum(body, idx, lo, hi) => {
+                let Expr::Var(idx_name) = idx.as_ref() else {
+                    return None;
+                };
+                let lo_v = lo.eval(env)?;
+                let hi_v = hi.eval(env)?;
+                if !lo_v.is_finite()
+                    || !hi_v.is_finite()
+                    || (lo_v - lo_v.round()).abs() > 1e-9
+                    || (hi_v - hi_v.round()).abs() > 1e-9
+                {
+                    return None;
+                }
+                let lo_i = lo_v.round() as i64;
+                let hi_i = hi_v.round() as i64;
+                if hi_i < lo_i {
+                    return Some(0.0);
+                }
+                if hi_i - lo_i > 64 {
+                    return None;
+                }
+                let mut local_env = env.clone();
+                let mut acc = 0.0_f64;
+                for k in lo_i..=hi_i {
+                    if crate::cancel::is_cancelled() {
+                        return None;
+                    }
+                    local_env.insert(idx_name.clone(), k as f64);
+                    let term = body.eval(&local_env)?;
+                    if !term.is_finite() {
+                        return None;
+                    }
+                    acc += term;
+                }
+                Some(acc)
             }
             #[cfg(feature = "specfn")]
             Expr::SpecialFn(kind, args) => kind
@@ -736,6 +766,29 @@ impl Expr {
                 ("asinh", [a]) => Some(a.eval(env)?.asinh()),
                 ("acosh", [a]) => Some(a.eval(env)?.acosh()),
                 ("atanh", [a]) => Some(a.eval(env)?.atanh()),
+                ("binomial", [n_e, k_e]) => {
+                    let n = n_e.eval(env)?;
+                    let k = k_e.eval(env)?;
+                    if !n.is_finite() || !k.is_finite() {
+                        return None;
+                    }
+                    if (k - k.round()).abs() <= 1e-9 {
+                        let ki = k.round() as i64;
+                        if ki < 0 {
+                            return Some(0.0);
+                        }
+                        if ki > 64 {
+                            return None;
+                        }
+                        let mut res = 1.0_f64;
+                        for j in 0..ki {
+                            res *= (n - j as f64) / ((j + 1) as f64);
+                        }
+                        Some(res)
+                    } else {
+                        None
+                    }
+                }
                 _ => None,
             },
         }

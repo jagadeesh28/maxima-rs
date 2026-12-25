@@ -336,6 +336,10 @@ pub struct Env {
     pub triginverses: crate::simp::TrigInversesMode,
     /// Flag: `algebraic` (default `false`) — rationalize radicals/`%i` in denominators.
     pub algebraic: bool,
+    /// Flag: `gamma_expand` (default `false`) — expand `gamma_incomplete(n, z)` for small integer `n`.
+    pub gamma_expand: bool,
+    /// Flag: `erf_representation` (default `None`; accepts `erf`, `erfi`, `erfc`).
+    pub erf_representation: Option<String>,
     /// Flag: `gcd` algorithm (`ez`, `subres`, `red`, `spmod`).
     pub gcd_alg: crate::poly::GcdAlgorithm,
     /// Per-session `tellrat` minimal polynomial database (zero global mutable state).
@@ -468,6 +472,8 @@ impl Env {
             logexpand: crate::simp::LogExpandMode::True,
             triginverses: crate::simp::TrigInversesMode::True,
             algebraic: false,
+            gamma_expand: false,
+            erf_representation: None,
             gcd_alg: crate::poly::GcdAlgorithm::Ez,
             tellrat: crate::poly::TellratDb::new(),
             rng_state: 0x9e37_79b9_7f4a_7c15,
@@ -627,6 +633,8 @@ impl Env {
             "fpprintprec" => Some(Value::int(0)),
             "bftrunc" => Some(Value::Bool(true)),
             "algebraic" => Some(Value::Bool(false)),
+            "gamma_expand" => Some(Value::Bool(false)),
+            "erf_representation" => Some(Value::Bool(false)),
             "numer" => Some(Value::Bool(false)),
             "triginverses" => Some(Value::Bool(true)),
             "halfangles" => Some(Value::Bool(false)),
@@ -771,6 +779,23 @@ impl Env {
                     return;
                 }
             }
+            "gamma_expand" => {
+                if let Value::Bool(b) = val {
+                    self.gamma_expand = b;
+                    return;
+                }
+            }
+            "erf_representation" => match val {
+                Value::Bool(false) => {
+                    self.erf_representation = None;
+                    return;
+                }
+                Value::Symbol(ref s) if matches!(s.as_str(), "erf" | "erfi" | "erfc") => {
+                    self.erf_representation = Some(s.clone());
+                    return;
+                }
+                _ => {}
+            },
             "gcd" => {
                 if let Value::Symbol(ref s) = val
                     && let Some(alg) = crate::poly::GcdAlgorithm::from_name(s)
@@ -963,9 +988,39 @@ impl Env {
         self.logexpand = crate::simp::LogExpandMode::True;
         self.triginverses = crate::simp::TrigInversesMode::True;
         self.algebraic = false;
+        self.gamma_expand = false;
+        self.erf_representation = None;
         self.gcd_alg = crate::poly::GcdAlgorithm::Ez;
         self.tellrat.clear();
         self.index_properties.clear();
+    }
+
+    /// Effective `gamma_expand` flag respecting scoped `ev(...)` / `block(...)` frames.
+    pub fn effective_gamma_expand(&self) -> bool {
+        let mut val = self.gamma_expand;
+        for frame in &self.stack {
+            if let Some(Value::Bool(b)) = frame.vars.get("gamma_expand") {
+                val = *b;
+            }
+        }
+        val
+    }
+
+    /// Effective `erf_representation` flag respecting scoped `ev(...)` / `block(...)` frames.
+    pub fn effective_erf_representation(&self) -> Option<String> {
+        let mut val = self.erf_representation.clone();
+        for frame in &self.stack {
+            if let Some(v) = frame.vars.get("erf_representation") {
+                match v {
+                    Value::Bool(false) => val = None,
+                    Value::Symbol(s) if matches!(s.as_str(), "erf" | "erfi" | "erfc") => {
+                        val = Some(s.clone());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        val
     }
 
     /// Build a [`crate::simp::SimpContext`] reflecting the current evaluator flags and assumptions.

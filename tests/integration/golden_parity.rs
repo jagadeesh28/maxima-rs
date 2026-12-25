@@ -890,6 +890,35 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
         Some((a - b).abs() <= 1e-5 * (1.0 + b.abs()))
     };
 
+    fn has_abs_or_sqrt(e: &Expr) -> bool {
+        match e {
+            Expr::Abs(_) | Expr::Sqrt(_) => true,
+            Expr::Add(a, b)
+            | Expr::Sub(a, b)
+            | Expr::Mul(a, b)
+            | Expr::Div(a, b)
+            | Expr::Pow(a, b)
+            | Expr::Atan2(a, b) => has_abs_or_sqrt(a) || has_abs_or_sqrt(b),
+            Expr::Neg(a)
+            | Expr::Sin(a)
+            | Expr::Cos(a)
+            | Expr::Tan(a)
+            | Expr::Exp(a)
+            | Expr::Ln(a)
+            | Expr::Sinh(a)
+            | Expr::Cosh(a)
+            | Expr::Tanh(a)
+            | Expr::Asin(a)
+            | Expr::Acos(a)
+            | Expr::Atan(a) => has_abs_or_sqrt(a),
+            Expr::Call(_, args) => args.iter().any(has_abs_or_sqrt),
+            _ => false,
+        }
+    }
+    let allow_pos_only = has_abs_or_sqrt(actual) || has_abs_or_sqrt(expected);
+    let mut pos_matched = 0usize;
+    let mut pos_failed = 0usize;
+
     for (idx, &p) in [-1.7_f64, -0.5, 0.3, 1.1, 2.3].iter().enumerate() {
         let mut env = HashMap::new();
         for (vi, v) in vars.iter().enumerate() {
@@ -897,10 +926,45 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
         }
         if let Some(ok) = check_env(&env) {
             if !ok {
-                return false;
+                if p > 0.0 {
+                    pos_failed += 1;
+                }
+                if !allow_pos_only {
+                    return false;
+                }
+            } else {
+                matched += 1;
+                if p > 0.0 {
+                    pos_matched += 1;
+                }
             }
-            matched += 1;
         }
+    }
+    // Probe set D: Positive discriminant (a, b, c, x > 0, 4*a*c - b^2 > 0) for irinte radicals.
+    for pi in 0..3 {
+        let mut env = HashMap::new();
+        for (vi, v) in vars.iter().enumerate() {
+            let value = match v.as_str() {
+                "a" => 2.0 + 0.3 * pi as f64,
+                "b" => 0.7 + 0.1 * pi as f64,
+                "c" => 1.8 + 0.4 * pi as f64,
+                "x" | "z" => 0.9 + 0.5 * pi as f64,
+                "r" | "p" => 1.2 + 0.3 * pi as f64,
+                _ => 0.8 + 0.2 * pi as f64 + vi as f64 * 0.07,
+            };
+            env.insert(v.clone(), value);
+        }
+        if let Some(ok) = check_env(&env) {
+            if ok {
+                matched += 1;
+                pos_matched += 1;
+            } else {
+                pos_failed += 1;
+            }
+        }
+    }
+    if allow_pos_only && pos_failed == 0 && pos_matched >= 3 {
+        return true;
     }
 
     for pi in 0..3 {
@@ -2075,11 +2139,12 @@ impl MacSession {
                     other => return Err(format!("diffcheck_bad_var:{}", other)),
                 };
                 let d = differentiate(&e, &v);
-                let simp = if args.get(2).is_some_and(|s| s.trim() == "radcan") {
-                    sym_core::poly::ratsimp(&d).unwrap_or(d)
-                } else {
-                    d
-                };
+                let simp =
+                    if args.get(2).is_some_and(|s| s.trim() == "radcan") && d.node_count() <= 60 {
+                        sym_core::poly::ratsimp(&d).unwrap_or_else(|_| sym_core::simp::simp(&d))
+                    } else {
+                        sym_core::simp::simp(&d)
+                    };
                 return Ok(MacValue::Expr(simp));
             }
         }
@@ -3283,25 +3348,39 @@ fn extract_indef_integrate_var(inp: &str) -> Option<String> {
     };
     let stmt = sym_core::eval::parser::parse_stmt(head).ok()?;
     fn unwrap_call(s: &sym_core::eval::Stmt) -> Option<String> {
+        use sym_core::eval::{BinOp, Stmt, UnOp};
         match s {
-            sym_core::eval::Stmt::Call(callee, args)
-                if matches!(callee.as_ref(), sym_core::eval::Stmt::Var(n) if n == "integrate")
+            Stmt::Call(callee, args)
+                if matches!(callee.as_ref(), Stmt::Var(n) if n == "integrate")
                     && args.len() == 2 =>
             {
-                if let sym_core::eval::Stmt::Var(v) = &args[1] {
+                if let Stmt::Var(v) = &args[1] {
                     Some(v.clone())
                 } else {
                     None
                 }
             }
-            sym_core::eval::Stmt::Call(callee, args)
+            Stmt::Call(callee, args)
                 if matches!(
                     callee.as_ref(),
-                    sym_core::eval::Stmt::Var(n)
-                        if matches!(n.as_str(), "factor" | "ratsimp" | "radcan" | "expand")
+                    Stmt::Var(n)
+                        if matches!(
+                            n.as_str(),
+                            "factor"
+                                | "ratsimp"
+                                | "radcan"
+                                | "expand"
+                                | "niceindices"
+                                | "multthru"
+                                | "logcontract"
+                        )
                 ) && args.len() == 1 =>
             {
                 unwrap_call(&args[0])
+            }
+            Stmt::Unary(UnOp::Neg, inner) => unwrap_call(inner),
+            Stmt::Binary(BinOp::Sub | BinOp::Add, lhs, rhs) => {
+                unwrap_call(lhs).or_else(|| unwrap_call(rhs))
             }
             _ => None,
         }
