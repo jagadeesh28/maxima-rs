@@ -6,7 +6,7 @@ Read this file first before modifying any code. Completed P0–F02 module tables
 
 ## 1. Prime Directive & Mandatory Reading Order
 
-1. **Active Workstream (Phase F07):** `G-F03` (9/9), `G-F04` (7/7), `G-F05` (6/6), and `G-F06` (3/3: `rtest_integrate` 756/887 = 85.2%, `rtestint` 248/356 = 69.7%, `rtest_integrate_special` 50/53 = 94.3%) are **closed**. Proceed with [docs/instructions/old/further_plan-07.md](docs/instructions/old/further_plan-07.md) (Full Gruntz/Tlimit Limits, Multivariate Puiseux Series, Padé & Symbolic Sums).
+1. **Active Workstream (Phase F08):** `G-F03` (9/9), `G-F04` (7/7), `G-F05` (6/6), `G-F06` (3/3: `rtest_integrate` 756/887 = 85.2%, `rtestint` 248/356 = 69.7%, `rtest_integrate_special` 50/53 = 94.3%; current scoreboard: 754/887 = 85.0%, 248/356 = 69.7%, 50/53 = 94.3%), and `G-F07` (6/6: `rtest_limit` 217/289 = 75.1%, `rtest_limit_gruntz` 78/103 = 75.7%, `rtest_limit_wester` 12/16 = 75.0%, `rtest_taylor` 171/242 = 70.7%, `rtest_powerseries` 49/73 = 67.1%, `rtestsum` 216/343 = 63.0%) are **closed**. Proceed with [docs/instructions/old/further_plan-08.md](docs/instructions/old/further_plan-08.md) (Special Functions, Elliptic, ExpIntegral, Hypergeometric (`hgfred`/`specint`) & Laplace/ILT).
 2. **Master Plan & Phase Cards:** Consult [docs/instructions/complete_1to1_parity_plan.md](docs/instructions/complete_1to1_parity_plan.md) and the active phase card (`docs/instructions/old/further_plan-03.md` through `further_plan-10.md`). Execute phases strictly in order.
 3. **Completed Reference:** See [docs/code_completed/code_completed.md](docs/code_completed/code_completed.md) for the P0–F02 completed module map and historical phase gates.
 4. **Live Parity & ADRs:** Check `docs/audits/PARITY_SCOREBOARD.md` and governing ADRs (`docs/adr/0001-*.md` through `docs/adr/0016-*.md`).
@@ -29,6 +29,9 @@ Read this file first before modifying any code. Completed P0–F02 module tables
 | `sym-core/src/simp/` | Canonical n-ary simplifier (`mod.rs`, `great.rs`, `power.rs`, `trig.rs`, `denest.rs`) | Unified `SimpFlags`, strict `cmp_great` equality, `exp(ln(0))` guard, `radexpand`/`domain`, trig `%piargs`/`%iargs`/`triginverses` |
 | `sym-core/src/pattern/` | Pattern matching & user rules (`matchdeclare.rs`, `rules.rs`) | Custom `matchdeclare` predicates, `tellsimp`/`tellsimpafter`/`defmatch`/`defrule`/`remrule`, `is_cancelled()` polling |
 | `sym-core/src/eval/` | Pure-Rust Maxima evaluator (`env.rs`, `control.rs`, `builtins.rs`, `parser.rs`) | Frame unwind safety, `Env::simp_ctx()` flag propagation, `listarith` threading, `round`/`truncate`, `Expr::Call`, zero `.unwrap()` |
+| `sym-core/src/limit/` | Gruntz/MRV & Taylor limits (`mod.rs`, `mrv.rs`, `tlimit.rs`) | Completed in `G-F07` (6/6); `tlimit`/`gruntz` drivers, directional rules, pure symbolic Stirling ratios |
+| `sym-core/src/series/` | Taylor, Puiseux, Padé & powerseries (`mod.rs`, `puiseux.rs`, `pade.rs`, `powerseries.rs`) | Completed in `G-F07`; ODE-recurrence Jacobi elliptic series, `asymp` Puiseux, exact/symbolic Padé |
+| `sym-core/src/sum/` | Symbolic summation & products (`mod.rs`, `simpsum.rs`, `gosper.rs`) | Completed in `G-F07`; Faulhaber/geometric/zeta/telescoping/Gosper `nusum` (unconditional `pub mod sum`) |
 | `sym-core/src/complex/mod.rs` | Complex evaluation & `rectform` (`rpart.lisp`) | Direct complex `f64` fast-path for `float(rectform(..))`, `is_cancelled()` polling, node-count cap |
 | `tests/integration/golden_parity.rs` | Upstream `.mac` parity harness & gates | 9-suite `phase_f03_parity_gates` with `SUITE=` filter, `eval_with_deadline`, fail-closed `total_pairs == 0` |
 
@@ -57,6 +60,7 @@ SUITE=<suite> cargo test --test golden_parity phase_f03_parity_gates -- --nocapt
 # Active phase gates & scoreboard regeneration
 cargo test --test golden_parity phase_f02_parity_gates -- --nocapture
 cargo test --test golden_parity phase_f03_parity_gates -- --nocapture
+cargo test --test golden_parity phase_f07_parity_gates -- --nocapture
 cargo test --test golden_parity golden_upstream_mac_parity_scoreboard -- --nocapture
 
 # WebUI JS syntax & CSS class integrity (zero undefined classes allowed)

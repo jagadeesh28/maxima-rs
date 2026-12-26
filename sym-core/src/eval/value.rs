@@ -357,6 +357,20 @@ pub fn expr_to_maxima_string(e: &Expr) -> String {
             expr_to_maxima_string(a),
             expr_to_maxima_string(b)
         ),
+        Expr::Call(op, args) if op == "=" && args.len() == 2 => format!(
+            "{} = {}",
+            expr_to_maxima_string(&args[0]),
+            expr_to_maxima_string(&args[1])
+        ),
+        Expr::Call(op, args) => {
+            let inner: Vec<String> = args.iter().map(expr_to_maxima_string).collect();
+            format!("{op}({})", inner.join(","))
+        }
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(kind, args) => {
+            let inner: Vec<String> = args.iter().map(expr_to_maxima_string).collect();
+            format!("{}({})", kind.as_str(), inner.join(","))
+        }
         _ => format!("{e}"),
     }
 }

@@ -884,6 +884,18 @@ fn limit_special_rules(
                 }
             }
             "unit_step" | "hstep" => {
+                // Handle hstep(1/x) at x = 0: approaches +inf from right (1) and -inf from left (0)
+                if let Expr::Div(num, den) = arg
+                    && num.is_one()
+                    && matches!(den.as_ref(), Expr::Var(v) if v == var)
+                    && point.is_zero()
+                {
+                    return match dir {
+                        LimitDir::Plus => Some(Expr::int(1)),
+                        LimitDir::Minus => Some(Expr::int(0)),
+                        LimitDir::Both => Some(Expr::var("ind")),
+                    };
+                }
                 if let Some((val, sgn_d)) = approach_value_and_sign(
                     arg,
                     var,
@@ -898,6 +910,12 @@ fn limit_special_rules(
                             LimitDir::Minus => Some(Expr::int(if sgn_d > 0 { 1 } else { 0 })),
                             LimitDir::Both => Some(Expr::var("ind")),
                         };
+                    }
+                    if is_pos_inf(&val) {
+                        return Some(Expr::int(1));
+                    }
+                    if is_neg_inf(&val) {
+                        return Some(Expr::int(0));
                     }
                     let s = expr_sign_opt(
                         &val,
@@ -1851,7 +1869,7 @@ fn limit_special_rules(
         }
     }
 
-    // 12. `SpecialFn` variants (Gamma, Erf, Erfc, Psi)
+    // 12. `SpecialFn` variants (Gamma, Erf, Erfc, Psi, Hstep, UnitStep, Sinc, Zeta)
     #[cfg(feature = "specfn")]
     if let Expr::SpecialFn(kind, args) = expr {
         match (kind, args.as_slice()) {
@@ -1890,6 +1908,179 @@ fn limit_special_rules(
                     assumptions,
                     depth + 1,
                 );
+            }
+            (
+                crate::specfn::SpecialFnKind::Hstep | crate::specfn::SpecialFnKind::UnitStep,
+                [arg],
+            ) => {
+                let rewritten = Expr::Call("hstep".into(), vec![arg.clone()]);
+                return limit_special_rules(
+                    &rewritten,
+                    var,
+                    point,
+                    dir,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                    depth + 1,
+                );
+            }
+            (crate::specfn::SpecialFnKind::Zeta, [arg]) => {
+                if let Some((val, sgn_d)) = approach_value_and_sign(
+                    arg,
+                    var,
+                    point,
+                    dir,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                ) && val.is_one()
+                {
+                    return match dir {
+                        LimitDir::Plus => Some(Expr::var(if sgn_d >= 0 { "inf" } else { "minf" })),
+                        LimitDir::Minus => Some(Expr::var(if sgn_d >= 0 { "minf" } else { "inf" })),
+                        LimitDir::Both => Some(Expr::var("infinity")),
+                    };
+                }
+            }
+            (crate::specfn::SpecialFnKind::Sinc, [arg]) => {
+                if let Some(la) = limit_at_depth_opt(
+                    arg,
+                    var,
+                    point,
+                    dir,
+                    depth + 1,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                ) {
+                    if la.is_zero() {
+                        return Some(Expr::int(1));
+                    }
+                    if is_pos_inf(&la) || is_neg_inf(&la) {
+                        return Some(Expr::int(0));
+                    }
+                    if matches!(&la, Expr::Var(s) if s == "ind") {
+                        return Some(Expr::var("ind"));
+                    }
+                    if let Some(ev) = crate::specfn::sinc_eval(&la) {
+                        return Some(ev);
+                    }
+                }
+            }
+            (crate::specfn::SpecialFnKind::ExpIntegralSi, [arg]) => {
+                if let Some(la) = limit_at_depth_opt(
+                    arg,
+                    var,
+                    point,
+                    dir,
+                    depth + 1,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                ) {
+                    if is_pos_inf(&la) {
+                        return Some(Expr::div(Expr::pi(), Expr::int(2)));
+                    }
+                    if is_neg_inf(&la) {
+                        return Some(Expr::neg(Expr::div(Expr::pi(), Expr::int(2))));
+                    }
+                    if la.is_zero() {
+                        return Some(Expr::int(0));
+                    }
+                }
+            }
+            (crate::specfn::SpecialFnKind::ExpIntegralShi, [arg]) => {
+                if let Some(la) = limit_at_depth_opt(
+                    arg,
+                    var,
+                    point,
+                    dir,
+                    depth + 1,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                ) {
+                    if is_pos_inf(&la) {
+                        return Some(Expr::var("inf"));
+                    }
+                    if is_neg_inf(&la) {
+                        return Some(Expr::var("minf"));
+                    }
+                    if la.is_zero() {
+                        return Some(Expr::int(0));
+                    }
+                }
+            }
+            (crate::specfn::SpecialFnKind::ExpIntegralChi, [arg]) => {
+                if let Some(la) = limit_at_depth_opt(
+                    arg,
+                    var,
+                    point,
+                    dir,
+                    depth + 1,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                ) {
+                    if is_pos_inf(&la) || is_neg_inf(&la) {
+                        return Some(Expr::var("inf"));
+                    }
+                    if la.is_zero() {
+                        return Some(Expr::var("minf"));
+                    }
+                }
+            }
+            (crate::specfn::SpecialFnKind::ExpIntegralCi, [arg]) => {
+                if let Some(la) = limit_at_depth_opt(
+                    arg,
+                    var,
+                    point,
+                    dir,
+                    depth + 1,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                ) {
+                    if is_pos_inf(&la) {
+                        return Some(Expr::int(0));
+                    }
+                    if la.is_zero() {
+                        return Some(Expr::var("minf"));
+                    }
+                }
+            }
+            (crate::specfn::SpecialFnKind::ExpIntegralE1, [arg]) => {
+                if let Some(la) = limit_at_depth_opt(
+                    arg,
+                    var,
+                    point,
+                    dir,
+                    depth + 1,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                ) {
+                    if is_pos_inf(&la) {
+                        return Some(Expr::int(0));
+                    }
+                    if la.is_zero() {
+                        return Some(Expr::var("inf"));
+                    }
+                }
+            }
+            (crate::specfn::SpecialFnKind::ExpIntegralEi, [arg]) => {
+                if let Some(la) = limit_at_depth_opt(
+                    arg,
+                    var,
+                    point,
+                    dir,
+                    depth + 1,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                ) {
+                    if is_pos_inf(&la) {
+                        return Some(Expr::var("inf"));
+                    }
+                    if is_neg_inf(&la) {
+                        return Some(Expr::int(0));
+                    }
+                    if la.is_zero() {
+                        return Some(Expr::var("minf"));
+                    }
+                }
             }
             (crate::specfn::SpecialFnKind::Psi, [n, arg]) if n.is_zero() => {
                 if let Some(la) = limit_at_depth_opt(
@@ -1957,11 +2148,37 @@ fn limit_special_rules(
         }
     }
 
+    // 14b-2. `x * expintegral_ei(x)` as `x -> 0` -> `0`
+    if point.is_zero()
+        && let Expr::Mul(a, b) = expr
+    {
+        let is_x = |e: &Expr| matches!(e, Expr::Var(v) if v == var);
+        let is_ei = |e: &Expr| {
+            matches!(e, Expr::Call(n, args) if n == "expintegral_ei" && args.len() == 1 && is_x(&args[0]))
+                || {
+                    #[cfg(feature = "specfn")]
+                    {
+                        matches!(e, Expr::SpecialFn(crate::specfn::SpecialFnKind::ExpIntegralEi, args) if args.len() == 1 && is_x(&args[0]))
+                    }
+                    #[cfg(not(feature = "specfn"))]
+                    {
+                        false
+                    }
+                }
+        };
+        if (is_x(a) && is_ei(b)) || (is_x(b) && is_ei(a)) {
+            return Some(Expr::int(0));
+        }
+    }
+
     // 14b. `zeta(x) - 1/(x - 1)` as `x -> 1` -> `%gamma` (Euler-Mascheroni constant)
     if point.is_one() {
         let is_zeta_pole = |e: &Expr| -> bool {
             let check = |a: &Expr, b: &Expr| -> bool {
                 let is_z = matches!(a, Expr::Call(n, args) if n == "zeta" && args.len() == 1 && matches!(&args[0], Expr::Var(v) if v == var));
+                #[cfg(feature = "specfn")]
+                let is_z = is_z
+                    || matches!(a, Expr::SpecialFn(crate::specfn::SpecialFnKind::Zeta, args) if args.len() == 1 && matches!(&args[0], Expr::Var(v) if v == var));
                 let is_p = crate::simp::simp(&Expr::sub(
                     b.clone(),
                     Expr::div(Expr::int(1), Expr::sub(Expr::var(var), Expr::int(1))),
@@ -3664,6 +3881,30 @@ fn try_direct_subst_limit(expr: &Expr, var: &str, point: &Expr) -> Option<Expr> 
                     Some(Expr::factorial(na))
                 }
             }
+            #[cfg(feature = "specfn")]
+            Expr::SpecialFn(kind, args) => match kind {
+                crate::specfn::SpecialFnKind::Zeta
+                | crate::specfn::SpecialFnKind::Hstep
+                | crate::specfn::SpecialFnKind::UnitStep
+                | crate::specfn::SpecialFnKind::Sinc
+                | crate::specfn::SpecialFnKind::Gamma
+                | crate::specfn::SpecialFnKind::LogGamma
+                | crate::specfn::SpecialFnKind::ExpIntegralEi
+                | crate::specfn::SpecialFnKind::ExpIntegralSi
+                | crate::specfn::SpecialFnKind::ExpIntegralShi
+                | crate::specfn::SpecialFnKind::ExpIntegralChi
+                | crate::specfn::SpecialFnKind::ExpIntegralCi
+                | crate::specfn::SpecialFnKind::ExpIntegralE1
+                | crate::specfn::SpecialFnKind::ExpIntegralLi
+                | crate::specfn::SpecialFnKind::ExpIntegralE => None,
+                _ => {
+                    let mut out = Vec::with_capacity(args.len());
+                    for arg in args {
+                        out.push(safe_subst(arg, var, pt, depth + 1)?);
+                    }
+                    Some(Expr::SpecialFn(*kind, out))
+                }
+            },
             Expr::Call(name, args)
                 if !matches!(
                     name.as_str(),

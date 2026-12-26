@@ -1518,6 +1518,39 @@ fn expand_call_series(
                 None
             }
         }
+        ("sinc", [arg]) => {
+            let g0 = expand(arg, var, center, order)?;
+            let c = g0.constant_term()?;
+            if c.is_zero() {
+                let extra = g0.valuation.max(1);
+                let g = expand(arg, var, center, order + extra)?;
+                let s = sin_series(g.clone())?;
+                return s.div(&g);
+            }
+            let s = sin_series(g0.clone())?;
+            s.div(&g0)
+        }
+        ("lambert_w", [arg]) => {
+            if center.is_zero() && matches!(arg, Expr::Var(v) if v == var) {
+                let n = order.max(0) as usize;
+                let mut coeffs = vec![Expr::int(0); n];
+                for (k, slot) in coeffs.iter_mut().enumerate().take(n).skip(1) {
+                    // W(x) = sum_{k>=1} (-k)^(k-1) / k! * x^k
+                    let ki = k as i64;
+                    let num = (-ki).pow((k - 1) as u32);
+                    let f = factorial_expr(ki);
+                    *slot = fold(Expr::div(Expr::int(num), f));
+                }
+                return Some(Series {
+                    var: var.to_string(),
+                    center: center.clone(),
+                    valuation: 0,
+                    coeffs,
+                    order,
+                });
+            }
+            None
+        }
         ("expintegral_si", [arg]) => {
             if center.is_zero() && matches!(arg, Expr::Var(v) if v == var) {
                 let n = order.max(0) as usize;
@@ -1632,12 +1665,20 @@ fn expand_call_series(
             None
         }
         ("jacobi_sn", [arg, k]) => {
-            if let Expr::Call(n, a) = arg
-                && n == "inverse_jacobi_sn"
-                && a.len() == 2
-                && a[1] == *k
-            {
-                return expand(&a[0], var, center, order);
+            let inv_inner = match arg {
+                Expr::Call(n, a) if n == "inverse_jacobi_sn" && a.len() == 2 && a[1] == *k => {
+                    Some(&a[0])
+                }
+                #[cfg(feature = "specfn")]
+                Expr::SpecialFn(crate::specfn::SpecialFnKind::InverseJacobiSn, a)
+                    if a.len() == 2 && a[1] == *k =>
+                {
+                    Some(&a[0])
+                }
+                _ => None,
+            };
+            if let Some(inner) = inv_inner {
+                return expand(inner, var, center, order);
             }
             if center.is_zero() && order <= 24 {
                 let g = expand(arg, var, center, order)?;
@@ -1688,12 +1729,18 @@ fn expand_call_series(
             None
         }
         ("inverse_jacobi_sn", [arg, k]) => {
-            if let Expr::Call(n, a) = arg
-                && n == "jacobi_sn"
-                && a.len() == 2
-                && a[1] == *k
-            {
-                return expand(&a[0], var, center, order);
+            let sn_inner = match arg {
+                Expr::Call(n, a) if n == "jacobi_sn" && a.len() == 2 && a[1] == *k => Some(&a[0]),
+                #[cfg(feature = "specfn")]
+                Expr::SpecialFn(crate::specfn::SpecialFnKind::JacobiSn, a)
+                    if a.len() == 2 && a[1] == *k =>
+                {
+                    Some(&a[0])
+                }
+                _ => None,
+            };
+            if let Some(inner) = sn_inner {
+                return expand(inner, var, center, order);
             }
             None
         }

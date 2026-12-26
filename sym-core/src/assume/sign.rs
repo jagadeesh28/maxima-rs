@@ -1057,6 +1057,40 @@ impl Assumptions {
                 Sign::Pos | Sign::Zero | Sign::NonNeg => Sign::Pos,
                 _ => Sign::Unknown,
             },
+            #[cfg(feature = "specfn")]
+            Expr::SpecialFn(kind, args) => match (kind, args.as_slice()) {
+                (
+                    crate::specfn::SpecialFnKind::Hstep | crate::specfn::SpecialFnKind::UnitStep,
+                    [arg],
+                ) => {
+                    let s = self.csign_structural(arg);
+                    match s {
+                        Sign::Pos | Sign::Zero | Sign::NonNeg => Sign::Pos,
+                        Sign::Neg => Sign::Zero,
+                        Sign::Complex | Sign::Imaginary => Sign::Unknown,
+                        _ => Sign::NonNeg,
+                    }
+                }
+                (crate::specfn::SpecialFnKind::Sinc, [arg]) => {
+                    let neg_pi = Expr::neg(Expr::pi());
+                    let pi = Expr::pi();
+                    let gt_npi =
+                        self.is(arg, Comparison::GreaterThan, &neg_pi) == PredicateResult::True;
+                    let lt_pi = self.is(arg, Comparison::LessThan, &pi) == PredicateResult::True;
+                    if gt_npi && lt_pi {
+                        return Sign::Pos;
+                    }
+                    let ge_npi = self.is(arg, Comparison::GreaterThanOrEqual, &neg_pi)
+                        == PredicateResult::True;
+                    let le_pi =
+                        self.is(arg, Comparison::LessThanOrEqual, &pi) == PredicateResult::True;
+                    if ge_npi && le_pi {
+                        return Sign::NonNeg;
+                    }
+                    Sign::Unknown
+                }
+                _ => Sign::Unknown,
+            },
             Expr::Call(name, args) if args.len() == 1 => {
                 let arg = &args[0];
                 if let Some(props) = self.var_props.get(name) {

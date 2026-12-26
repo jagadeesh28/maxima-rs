@@ -18,6 +18,9 @@
 //! - Complex trigonometric & hyperbolic functions
 //! - Laurent series residue extraction via [`crate::series::series_expand`].
 
+pub mod numeric;
+pub use numeric::{C64, eval_special_fn_c64};
+
 use crate::expr::Expr;
 use crate::rational::Rat;
 use num_rational::BigRational;
@@ -532,6 +535,82 @@ pub fn rectform(expr: &Expr) -> (Expr, Expr) {
         | Expr::Sum(_, _, _, _)
         | Expr::Matrix(_) => (expr.clone(), Expr::int(0)),
         #[cfg(feature = "specfn")]
+        Expr::SpecialFn(crate::specfn::SpecialFnKind::Sinc, args) if args.len() == 1 => {
+            let (a, b) = rectform(&args[0]);
+            if b.is_zero() {
+                return (expr.clone(), Expr::int(0));
+            }
+            // sinc(a + i*b) = sin(a + i*b) / (a + i*b)
+            let denom = smart_add(
+                smart_pow(a.clone(), Expr::int(2)),
+                smart_pow(b.clone(), Expr::int(2)),
+            );
+            let sin_a = Expr::sin(a.clone());
+            let cos_a = Expr::cos(a.clone());
+            let sinh_b = Expr::sinh(b.clone());
+            let cosh_b = Expr::cosh(b.clone());
+            let sr = smart_mul(sin_a.clone(), cosh_b.clone());
+            let si = smart_mul(cos_a.clone(), sinh_b.clone());
+            let re = smart_div(
+                smart_add(
+                    smart_mul(sr.clone(), a.clone()),
+                    smart_mul(si.clone(), b.clone()),
+                ),
+                denom.clone(),
+            );
+            let im = smart_div(smart_sub(smart_mul(si, a), smart_mul(sr, b)), denom);
+            (re, im)
+        }
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(
+            crate::specfn::SpecialFnKind::Hstep | crate::specfn::SpecialFnKind::UnitStep,
+            args,
+        ) if args.len() == 1 => (expr.clone(), Expr::int(0)),
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(kind, args)
+            if matches!(
+                kind,
+                crate::specfn::SpecialFnKind::ExpIntegralE
+                    | crate::specfn::SpecialFnKind::ExpIntegralE1
+                    | crate::specfn::SpecialFnKind::ExpIntegralEi
+                    | crate::specfn::SpecialFnKind::ExpIntegralLi
+                    | crate::specfn::SpecialFnKind::ExpIntegralSi
+                    | crate::specfn::SpecialFnKind::ExpIntegralCi
+                    | crate::specfn::SpecialFnKind::ExpIntegralShi
+                    | crate::specfn::SpecialFnKind::ExpIntegralChi
+            ) =>
+        {
+            let z_idx = if *kind == crate::specfn::SpecialFnKind::ExpIntegralE {
+                1
+            } else {
+                0
+            };
+            if let Some(z) = args.get(z_idx) {
+                let (re_z, im_z) = rectform(z);
+                if im_z.is_zero() {
+                    return (expr.clone(), Expr::int(0));
+                }
+                // Odd functions on pure imaginary axis: Si(iy), Shi(iy) are purely imaginary
+                if re_z.is_zero()
+                    && matches!(
+                        kind,
+                        crate::specfn::SpecialFnKind::ExpIntegralSi
+                            | crate::specfn::SpecialFnKind::ExpIntegralShi
+                    )
+                {
+                    return (Expr::int(0), smart_neg(smart_mul(Expr::i(), expr.clone())));
+                }
+                // General Schwarz reflection: Re(f(z)) = (f(z)+f(conj(z)))/2, Im(f(z)) = i*(f(conj(z))-f(z))/2
+                let mut conj_args = args.clone();
+                conj_args[z_idx] = rectform_expr(&smart_sub(re_z, smart_mul(Expr::i(), im_z)));
+                let f_conj = Expr::SpecialFn(*kind, conj_args);
+                let half = Expr::constant(BigRational::new(1.into(), 2.into()));
+                let re = smart_mul(half.clone(), smart_add(expr.clone(), f_conj.clone()));
+                let im = smart_mul(smart_mul(half, Expr::i()), smart_sub(f_conj, expr.clone()));
+                return (re, im);
+            }
+            (expr.clone(), Expr::int(0))
+        }
         Expr::SpecialFn(_, _) => (expr.clone(), Expr::int(0)),
         Expr::Call(_, _) => (expr.clone(), Expr::int(0)),
     }
@@ -885,6 +964,25 @@ pub fn eval_complex_f64(expr: &Expr) -> Option<(f64, f64)> {
                 None
             }
         }
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(kind, args) => {
+            let mut cargs = Vec::with_capacity(args.len());
+            for a in args {
+                let (re, im) = eval_complex_f64(a)?;
+                cargs.push(C64::new(re, im));
+            }
+            let res = eval_special_fn_c64(kind.as_str(), &cargs)?;
+            Some((res.re, res.im))
+        }
+        Expr::Call(name, args) => {
+            let mut cargs = Vec::with_capacity(args.len());
+            for a in args {
+                let (re, im) = eval_complex_f64(a)?;
+                cargs.push(C64::new(re, im));
+            }
+            let res = eval_special_fn_c64(name, &cargs)?;
+            Some((res.re, res.im))
+        }
         _ => None,
     }
 }
@@ -1091,6 +1189,16 @@ pub fn conjugate_with_assumptions(expr: &Expr, ctx: &crate::assume::Assumptions)
             }
             Expr::Call("conjugate".to_string(), vec![expr.clone()])
         }
+        Expr::Factorial(a) => Expr::factorial(conjugate_with_assumptions(a, ctx)),
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(kind, args) if args.len() == 1 => match kind {
+            crate::specfn::SpecialFnKind::Sinc
+            | crate::specfn::SpecialFnKind::Hstep
+            | crate::specfn::SpecialFnKind::UnitStep => {
+                Expr::SpecialFn(*kind, vec![conjugate_with_assumptions(&args[0], ctx)])
+            }
+            _ => Expr::Call("conjugate".to_string(), vec![expr.clone()]),
+        },
         Expr::Call(name, args) if args.len() == 1 => match name.as_str() {
             "asinh" => Expr::Call(
                 "asinh".to_string(),

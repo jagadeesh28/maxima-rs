@@ -38,6 +38,34 @@ pub fn gamma_eval(z: &Expr) -> Option<Expr> {
                 Expr::sqrt(Expr::pi()),
             ))
         }
+        Expr::Const(r) => {
+            // Half-integer Gamma(k + 1/2) for -10 <= k <= 10
+            let half = BigRational::new(1.into(), 2.into());
+            let shifted = Rat::sub(r, &half);
+            if Rat::is_integer(&shifted) {
+                use num_traits::ToPrimitive;
+                let k = shifted.to_integer().to_i64()?;
+                if (-10..=10).contains(&k) {
+                    let one = BigRational::from_integer(1.into());
+                    let mut coeff = BigRational::from_integer(1.into());
+                    if k > 0 {
+                        let mut cur = half;
+                        for _ in 0..k {
+                            coeff = Rat::mul(&coeff, &cur);
+                            cur = Rat::add(&cur, &one);
+                        }
+                    } else if k < 0 {
+                        let mut cur = Rat::sub(&half, &one);
+                        for _ in 0..(-k) {
+                            coeff = Rat::div(&coeff, &cur)?;
+                            cur = Rat::sub(&cur, &one);
+                        }
+                    }
+                    return Some(Expr::mul(Expr::constant(coeff), Expr::sqrt(Expr::pi())));
+                }
+            }
+            None
+        }
         _ => None,
     }
 }
@@ -67,6 +95,8 @@ pub fn beta_eval(a: &Expr, b: &Expr) -> Option<Expr> {
 pub fn erf_eval(z: &Expr) -> Option<Expr> {
     if z.is_zero() {
         Some(Expr::int(0))
+    } else if let Expr::Neg(inner) = z {
+        Some(Expr::neg(Expr::erf((**inner).clone())))
     } else {
         None
     }
@@ -631,4 +661,863 @@ pub fn genfact_f64(x: f64, y: f64, z: f64) -> Option<f64> {
         }
     }
     Some(acc)
+}
+
+// =========================================================================
+// Phase F08: Extended Gamma / Beta / Error / Fresnel symbolic & complex f64
+// =========================================================================
+
+use crate::complex::numeric::C64;
+
+const LANCZOS_G: f64 = 7.0;
+const LANCZOS_C: [f64; 9] = [
+    0.999_999_999_999_809_9,
+    676.520_368_121_885_1,
+    -1_259.139_216_722_402_8,
+    771.323_428_777_653_1,
+    -176.615_029_162_140_6,
+    12.507_343_278_686_905,
+    -0.138_571_095_265_720_12,
+    9.984_369_578_019_572e-6,
+    1.505_632_735_149_311_6e-7,
+];
+
+/// Complex `f64` Lanczos $\ln\Gamma(z)$ (valid for $\operatorname{Re}(z) > 0$).
+fn log_gamma_lanczos_c64(z: C64) -> Option<C64> {
+    let zm1 = z - C64::ONE;
+    let mut x = C64::real(LANCZOS_C[0]);
+    for (i, &c) in LANCZOS_C.iter().enumerate().skip(1) {
+        x = x + C64::real(c).div_opt(zm1 + C64::real(i as f64))?;
+    }
+    let t = zm1 + C64::real(LANCZOS_G + 0.5);
+    let ln_sqrt_2pi = 0.5 * (2.0 * std::f64::consts::PI).ln();
+    let res = C64::real(ln_sqrt_2pi) + (zm1 + C64::real(0.5)) * t.ln()? - t + x.ln()?;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+/// Complex `f64` $\Gamma(z)$ via Lanczos approximation and Euler reflection.
+pub fn gamma_c64(z: C64) -> Option<C64> {
+    if !z.is_finite() {
+        return None;
+    }
+    if z.im == 0.0 && z.re <= 0.0 && z.re.fract() == 0.0 {
+        return None;
+    }
+    if z.re < 0.5 {
+        let sin_pi_z = (C64::real(std::f64::consts::PI) * z).sin();
+        if sin_pi_z.abs() < 1e-15 {
+            return None;
+        }
+        let lg = log_gamma_lanczos_c64(C64::ONE - z)?;
+        let res = C64::real(std::f64::consts::PI).div_opt(sin_pi_z * lg.exp())?;
+        return if res.is_finite() { Some(res) } else { None };
+    }
+    let res = log_gamma_lanczos_c64(z)?.exp();
+    if res.is_finite() { Some(res) } else { None }
+}
+
+/// Complex `f64` $\ln\Gamma(z)$ matching Maxima's `log_gamma(z)` principal branch.
+pub fn log_gamma_c64(z: C64) -> Option<C64> {
+    if !z.is_finite() {
+        return None;
+    }
+    if z.im == 0.0 {
+        if z.re > 0.0 {
+            return log_gamma_lanczos_c64(z).map(|v| C64::real(v.re));
+        }
+        if z.re.fract() == 0.0 {
+            return None;
+        }
+    }
+    if z.re < 0.5 {
+        let pi_z = C64::real(std::f64::consts::PI) * z;
+        let sin_pi_z = pi_z.sin();
+        if sin_pi_z.abs() < 1e-15 {
+            return None;
+        }
+        let lg = log_gamma_lanczos_c64(C64::ONE - z)?;
+        let lp = C64::real(std::f64::consts::PI.ln());
+        let res = lp - sin_pi_z.ln()? - lg;
+        return if res.is_finite() { Some(res) } else { None };
+    }
+    log_gamma_lanczos_c64(z)
+}
+
+/// Complex `f64` upper incomplete Gamma $\Gamma(a, z)$.
+pub fn gamma_incomplete_c64(a: C64, z: C64) -> Option<C64> {
+    if !a.is_finite() || !z.is_finite() {
+        return None;
+    }
+    if z.is_zero() {
+        if a.re > 0.0 {
+            return gamma_c64(a);
+        }
+        return None;
+    }
+    if a.im == 0.0
+        && z.im == 0.0
+        && z.re > 0.0
+        && let Some(v) = gamma_incomplete_f64(a.re, z.re)
+    {
+        return Some(C64::real(v));
+    }
+    // Use continued fraction when |z| is large or Re(a) <= 0
+    if z.abs() > a.abs() + 2.0 || (a.re <= 0.0 && z.abs() >= 1.0) {
+        return gamma_inc_cf_c64(a, z);
+    }
+    // Otherwise compute Gamma(a) - gamma_lower(a, z) (avoid non-positive integer poles)
+    if a.im == 0.0 && a.re <= 0.0 && a.re.fract() == 0.0 {
+        return gamma_inc_cf_c64(a, z);
+    }
+    let ga = gamma_c64(a)?;
+    let gl = gamma_incomplete_lower_c64(a, z)?;
+    let res = ga - gl;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+/// Complex `f64` lower incomplete Gamma $\gamma(a, z) = z^a e^{-z} \sum_{k=0}^\infty \frac{z^k}{a(a+1)\cdots(a+k)}$.
+pub fn gamma_incomplete_lower_c64(a: C64, z: C64) -> Option<C64> {
+    if !a.is_finite() || !z.is_finite() {
+        return None;
+    }
+    if z.is_zero() {
+        return if a.re > 0.0 { Some(C64::ZERO) } else { None };
+    }
+    if a.im == 0.0 && a.re <= 0.0 && a.re.fract() == 0.0 {
+        return None;
+    }
+    let mut term = C64::ONE.div_opt(a)?;
+    let mut sum = term;
+    for k in 1..1000 {
+        term = term * z.div_opt(a + C64::real(k as f64))?;
+        sum = sum + term;
+        if term.abs() <= sum.abs() * 1e-15 {
+            break;
+        }
+    }
+    let prefix = z.pow(a)? * (-z).exp();
+    let res = prefix * sum;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+/// Complex `f64` regularized upper incomplete Gamma $Q(a, z) = \Gamma(a, z) / \Gamma(a)$.
+pub fn gamma_incomplete_reg_c64(a: C64, z: C64) -> Option<C64> {
+    if a.im == 0.0 && a.re <= 0.0 && a.re.fract() == 0.0 {
+        return Some(C64::ZERO);
+    }
+    let ga = gamma_c64(a)?;
+    gamma_incomplete_c64(a, z)?.div_opt(ga)
+}
+
+fn gamma_inc_cf_c64(a: C64, z: C64) -> Option<C64> {
+    const TINY: f64 = 1e-300;
+    let mut b = z + C64::ONE - a;
+    let mut c = C64::real(1.0 / TINY);
+    let mut d = if b.abs() < TINY {
+        C64::real(1.0 / TINY)
+    } else {
+        b.inv()?
+    };
+    let mut h = d;
+    for i in 1..=1000 {
+        let fi = i as f64;
+        let an = C64::real(-fi) * (C64::real(fi) - a);
+        b = b + C64::real(2.0);
+        d = an * d + b;
+        if d.abs() < TINY {
+            d = C64::real(TINY);
+        }
+        c = b + an.div_opt(c)?;
+        if c.abs() < TINY {
+            c = C64::real(TINY);
+        }
+        d = d.inv()?;
+        let del = d * c;
+        h = h * del;
+        if (del - C64::ONE).abs() <= 1e-15 {
+            break;
+        }
+    }
+    let prefix = z.pow(a)? * (-z).exp();
+    let res = prefix * h;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+/// Complex `f64` Gauss error function $\operatorname{erf}(z)$.
+pub fn erf_c64(z: C64) -> Option<C64> {
+    if !z.is_finite() {
+        return None;
+    }
+    if z.is_zero() {
+        return Some(C64::ZERO);
+    }
+    if z.re < 0.0 || (z.re == 0.0 && z.im < 0.0) {
+        return erf_c64(-z).map(|v| -v);
+    }
+    let two_over_sqrt_pi = 2.0 / std::f64::consts::PI.sqrt();
+    if z.abs() <= 3.5 {
+        // Power series: erf(z) = 2/sqrt(pi) * sum_{n=0}^\infty (-1)^n z^{2n+1} / (n! (2n+1))
+        let neg_z2 = -(z * z);
+        let mut pow = z;
+        let mut fact = 1.0_f64;
+        let mut sum = z;
+        for n in 1..200 {
+            pow = pow * neg_z2;
+            fact *= n as f64;
+            let term = pow.div_opt(C64::real(fact * (2 * n + 1) as f64))?;
+            sum = sum + term;
+            if term.abs() <= sum.abs() * 1e-16 {
+                break;
+            }
+        }
+        let res = sum * C64::real(two_over_sqrt_pi);
+        return if res.is_finite() { Some(res) } else { None };
+    }
+    // Use erfc(z) = Gamma(1/2, z^2) / sqrt(pi) for Re(z) > 0, large |z|
+    let g = gamma_inc_cf_c64(C64::real(0.5), z * z)?;
+    let erfc = g.div_opt(C64::real(std::f64::consts::PI.sqrt()))?;
+    Some(C64::ONE - erfc)
+}
+
+/// Complex `f64` Fresnel sine integral $S(z) = \int_0^z \sin(\pi t^2 / 2)\,dt$.
+pub fn fresnel_s_c64(z: C64) -> Option<C64> {
+    if z.is_zero() {
+        return Some(C64::ZERO);
+    }
+    let z2 = z * z;
+    if z.abs() <= 3.0 {
+        let half_pi = std::f64::consts::FRAC_PI_2;
+        let w = C64::real(half_pi) * z2;
+        let neg_w2 = -(w * w);
+        let mut term = C64::real(half_pi) * z * z2; // (pi/2) * z^3
+        let mut sum = term * C64::real(1.0 / 3.0);
+        for k in 1..150 {
+            term = term * neg_w2.div_opt(C64::real(((2 * k) * (2 * k + 1)) as f64))?;
+            let add = term.div_opt(C64::real((4 * k + 3) as f64))?;
+            sum = sum + add;
+            if add.abs() <= sum.abs() * 1e-16 {
+                break;
+            }
+        }
+        return if sum.is_finite() { Some(sum) } else { None };
+    }
+    // S(z) = ((1+i)/4) * (erf(c*z) - i*erf(conj(c)*z)) where c = sqrt(pi)/2 * (1-i)
+    let c = C64::new(
+        0.5 * std::f64::consts::PI.sqrt(),
+        -0.5 * std::f64::consts::PI.sqrt(),
+    );
+    let e1 = erf_c64(c * z)?;
+    let e2 = erf_c64(c.conj() * z)?;
+    let res = C64::new(0.25, 0.25) * (e1 - C64::I * e2);
+    if res.is_finite() { Some(res) } else { None }
+}
+
+/// Complex `f64` Fresnel cosine integral $C(z) = \int_0^z \cos(\pi t^2 / 2)\,dt$.
+pub fn fresnel_c_c64(z: C64) -> Option<C64> {
+    if z.is_zero() {
+        return Some(C64::ZERO);
+    }
+    let z2 = z * z;
+    if z.abs() <= 3.0 {
+        let half_pi = std::f64::consts::FRAC_PI_2;
+        let w = C64::real(half_pi) * z2;
+        let neg_w2 = -(w * w);
+        let mut term = z;
+        let mut sum = z;
+        for k in 1..150 {
+            term = term * neg_w2.div_opt(C64::real(((2 * k - 1) * (2 * k)) as f64))?;
+            let add = term.div_opt(C64::real((4 * k + 1) as f64))?;
+            sum = sum + add;
+            if add.abs() <= sum.abs() * 1e-16 {
+                break;
+            }
+        }
+        return if sum.is_finite() { Some(sum) } else { None };
+    }
+    let c = C64::new(
+        0.5 * std::f64::consts::PI.sqrt(),
+        -0.5 * std::f64::consts::PI.sqrt(),
+    );
+    let e1 = erf_c64(c * z)?;
+    let e2 = erf_c64(c.conj() * z)?;
+    let res = C64::new(0.25, -0.25) * (e1 + C64::I * e2);
+    if res.is_finite() { Some(res) } else { None }
+}
+
+/// Exact symbolic reductions for `log_gamma(z)`.
+pub fn log_gamma_eval(z: &Expr) -> Option<Expr> {
+    if let Expr::Const(r) = z
+        && Rat::is_integer(r)
+    {
+        use num_traits::ToPrimitive;
+        let n = r.to_integer().to_i64()?;
+        if n == 1 || n == 2 {
+            return Some(Expr::int(0));
+        }
+        if n > 2 {
+            let g = gamma_eval(z)?;
+            return Some(Expr::ln(g));
+        }
+    }
+    None
+}
+
+/// Differentiate `log_gamma(u)` -> `psi[0](u) * du/dx`.
+pub fn diff_log_gamma(args: &[Expr], var: &str) -> Expr {
+    if args.is_empty() {
+        return Expr::int(0);
+    }
+    let u = &args[0];
+    let du = differentiate(u, var);
+    if du.is_zero() {
+        return Expr::int(0);
+    }
+    let psi0 = Expr::special_fn(SpecialFnKind::Psi, vec![Expr::int(0), u.clone()]);
+    if du.is_one() {
+        psi0
+    } else {
+        Expr::mul(psi0, du)
+    }
+}
+
+/// Exact symbolic reductions for `gamma_incomplete_lower(a, z)`.
+pub fn gamma_incomplete_lower_eval(a: &Expr, z: &Expr) -> Option<Expr> {
+    if z.is_zero() {
+        if let Expr::Const(r) = a
+            && r > &BigRational::from_integer(0.into())
+        {
+            return Some(Expr::int(0));
+        }
+        return None;
+    }
+    if let Expr::Const(r) = a
+        && r == &BigRational::new(1.into(), 2.into())
+    {
+        return Some(Expr::mul(
+            Expr::sqrt(Expr::pi()),
+            Expr::erf(Expr::sqrt(z.clone())),
+        ));
+    }
+    if a.is_one() {
+        return Some(Expr::sub(Expr::int(1), Expr::exp(Expr::neg(z.clone()))));
+    }
+    None
+}
+
+/// Differentiate `gamma_incomplete_lower(a, z)` -> `z^(a-1) * exp(-z) * dz/dx`.
+pub fn diff_gamma_incomplete_lower(args: &[Expr], var: &str) -> Expr {
+    if args.len() < 2 {
+        return Expr::int(0);
+    }
+    let a = &args[0];
+    let z = &args[1];
+    let da = differentiate(a, var);
+    let dz = differentiate(z, var);
+    if da.is_zero() && dz.is_zero() {
+        return Expr::int(0);
+    }
+    if da.is_zero() {
+        let core = Expr::mul(
+            Expr::pow(z.clone(), Expr::sub(a.clone(), Expr::int(1))),
+            Expr::exp(Expr::neg(z.clone())),
+        );
+        return if dz.is_one() {
+            core
+        } else {
+            Expr::mul(core, dz)
+        };
+    }
+    Expr::derivative(
+        Expr::special_fn(SpecialFnKind::GammaIncompleteLower, args.to_vec()),
+        Expr::var(var),
+    )
+}
+
+/// Exact symbolic reductions for `gamma_incomplete_regularized(a, z)`.
+pub fn gamma_incomplete_reg_eval(a: &Expr, z: &Expr) -> Option<Expr> {
+    if z.is_zero() {
+        if let Expr::Const(r) = a {
+            if r > &BigRational::from_integer(0.into()) {
+                return Some(Expr::int(1));
+            }
+            if Rat::is_integer(r) {
+                return Some(Expr::int(0));
+            }
+        }
+        return None;
+    }
+    if a.is_one() {
+        return Some(Expr::exp(Expr::neg(z.clone())));
+    }
+    if let Expr::Const(r) = a
+        && r == &BigRational::new(1.into(), 2.into())
+    {
+        return Some(Expr::erfc(Expr::sqrt(z.clone())));
+    }
+    None
+}
+
+/// Differentiate `gamma_incomplete_regularized(a, z)`.
+pub fn diff_gamma_incomplete_reg(args: &[Expr], var: &str) -> Expr {
+    if args.len() < 2 {
+        return Expr::int(0);
+    }
+    let a = &args[0];
+    let z = &args[1];
+    let da = differentiate(a, var);
+    let dz = differentiate(z, var);
+    if da.is_zero() && dz.is_zero() {
+        return Expr::int(0);
+    }
+    if da.is_zero() {
+        let core = Expr::neg(Expr::div(
+            Expr::mul(
+                Expr::pow(z.clone(), Expr::sub(a.clone(), Expr::int(1))),
+                Expr::exp(Expr::neg(z.clone())),
+            ),
+            Expr::gamma(a.clone()),
+        ));
+        return if dz.is_one() {
+            core
+        } else {
+            Expr::mul(core, dz)
+        };
+    }
+    Expr::derivative(
+        Expr::special_fn(SpecialFnKind::GammaIncompleteRegularized, args.to_vec()),
+        Expr::var(var),
+    )
+}
+
+/// Differentiate `gamma_incomplete_generalized(a, z1, z2)`.
+pub fn diff_gamma_incomplete_gen(args: &[Expr], var: &str) -> Expr {
+    if args.len() < 3 {
+        return Expr::int(0);
+    }
+    let a = &args[0];
+    let z1 = &args[1];
+    let z2 = &args[2];
+    let t1 = diff_gamma_incomplete(&[a.clone(), z1.clone()], var);
+    let t2 = diff_gamma_incomplete(&[a.clone(), z2.clone()], var);
+    Expr::sub(t1, t2)
+}
+
+/// Differentiate `erfi(u)` -> `2/sqrt(pi) * exp(u^2) * du/dx`.
+pub fn diff_erfi(args: &[Expr], var: &str) -> Expr {
+    if args.is_empty() {
+        return Expr::int(0);
+    }
+    let u = &args[0];
+    let du = differentiate(u, var);
+    if du.is_zero() {
+        return Expr::int(0);
+    }
+    let coeff = Expr::div(Expr::int(2), Expr::sqrt(Expr::pi()));
+    let deriv = Expr::mul(coeff, Expr::exp(Expr::pow(u.clone(), Expr::int(2))));
+    if du.is_one() {
+        deriv
+    } else {
+        Expr::mul(deriv, du)
+    }
+}
+
+/// Differentiate `erf_generalized(z1, z2)` = `erf(z2) - erf(z1)`.
+pub fn diff_erf_generalized(args: &[Expr], var: &str) -> Expr {
+    if args.len() < 2 {
+        return Expr::int(0);
+    }
+    Expr::sub(
+        diff_erf(&[args[1].clone()], var),
+        diff_erf(&[args[0].clone()], var),
+    )
+}
+
+/// Differentiate `fresnel_s(u)` -> `sin(pi/2 * u^2) * du/dx`.
+pub fn diff_fresnel_s(args: &[Expr], var: &str) -> Expr {
+    if args.is_empty() {
+        return Expr::int(0);
+    }
+    let u = &args[0];
+    let du = differentiate(u, var);
+    if du.is_zero() {
+        return Expr::int(0);
+    }
+    let core = Expr::sin(Expr::mul(
+        Expr::div(Expr::pi(), Expr::int(2)),
+        Expr::pow(u.clone(), Expr::int(2)),
+    ));
+    if du.is_one() {
+        core
+    } else {
+        Expr::mul(core, du)
+    }
+}
+
+/// Differentiate `fresnel_c(u)` -> `cos(pi/2 * u^2) * du/dx`.
+pub fn diff_fresnel_c(args: &[Expr], var: &str) -> Expr {
+    if args.is_empty() {
+        return Expr::int(0);
+    }
+    let u = &args[0];
+    let du = differentiate(u, var);
+    if du.is_zero() {
+        return Expr::int(0);
+    }
+    let core = Expr::cos(Expr::mul(
+        Expr::div(Expr::pi(), Expr::int(2)),
+        Expr::pow(u.clone(), Expr::int(2)),
+    ));
+    if du.is_one() {
+        core
+    } else {
+        Expr::mul(core, du)
+    }
+}
+
+/// Differentiate `beta_incomplete(a, b, z)` with respect to `z`.
+pub fn diff_beta_incomplete(args: &[Expr], var: &str) -> Expr {
+    if args.len() < 3 {
+        return Expr::int(0);
+    }
+    let (a, b, z) = (&args[0], &args[1], &args[2]);
+    let dz = differentiate(z, var);
+    if dz.is_zero() {
+        return Expr::derivative(
+            Expr::special_fn(SpecialFnKind::BetaIncomplete, args.to_vec()),
+            Expr::var(var),
+        );
+    }
+    let core = Expr::mul(
+        Expr::pow(z.clone(), Expr::sub(a.clone(), Expr::int(1))),
+        Expr::pow(
+            Expr::sub(Expr::int(1), z.clone()),
+            Expr::sub(b.clone(), Expr::int(1)),
+        ),
+    );
+    if dz.is_one() {
+        core
+    } else {
+        Expr::mul(core, dz)
+    }
+}
+
+// =========================================================================
+// Arbitrary-precision `bfloat` (`CBig`) evaluators
+// =========================================================================
+
+#[cfg(feature = "bfloat")]
+pub fn erf_cbig(
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = z.prec();
+    let wp = prec + 24;
+    let zw = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    if zw.re.is_zero() && zw.im.is_zero() {
+        return Ok(CBig::real(BfloatWrapper::zero(prec)));
+    }
+    if zw.re.is_neg() || (zw.re.is_zero() && zw.im.is_neg()) {
+        let r = erf_cbig(&zw.neg())?;
+        return Ok(r.neg());
+    }
+    let z_abs = zw.re.to_f64().hypot(zw.im.to_f64());
+    let pi = BfloatWrapper::pi(wp);
+    let sqrt_pi = pi.sqrt()?;
+    if z_abs > 4.5 && zw.re.to_f64() > 0.0 && z_abs < 1000.0 {
+        let half = CBig::real(BfloatWrapper::one(wp).div(&BfloatWrapper::from_i64(2, wp))?);
+        let g = gamma_incomplete_cbig(&half, &zw.mul(&zw))?;
+        let erfc = g.div(&CBig::real(sqrt_pi))?;
+        let res = CBig::real(BfloatWrapper::one(wp)).sub(&erfc);
+        return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+    }
+    if z_abs > 12.0 {
+        return Err("erf_cbig: argument too large for series".into());
+    }
+    let neg_z2 = zw.mul(&zw).neg();
+    let mut pow = zw.clone();
+    let mut sum = zw;
+    let mut fact = BfloatWrapper::one(wp);
+    let tol = BfloatWrapper::parse(&format!("1e-{}", wp.saturating_sub(6)), wp)?;
+    for n in 1..=250 {
+        if crate::cancel::is_cancelled() {
+            return Err("cancelled".into());
+        }
+        pow = pow.mul(&neg_z2);
+        fact = fact.mul(&BfloatWrapper::from_i64(n, wp));
+        let den = fact.mul(&BfloatWrapper::from_i64(2 * n + 1, wp));
+        let term = pow.div(&CBig::real(den))?;
+        sum = sum.add(&term);
+        let scale = sum.abs()?.add(&BfloatWrapper::one(wp));
+        if term.abs()?.value < tol.mul(&scale).value {
+            break;
+        }
+    }
+    let two_over_sp = BfloatWrapper::from_i64(2, wp).div(&sqrt_pi)?;
+    let res = sum.mul(&CBig::real(two_over_sp));
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn fresnel_s_cbig(
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = z.prec();
+    let wp = prec + 24;
+    let zw = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    if zw.re.is_zero() && zw.im.is_zero() {
+        return Ok(CBig::real(BfloatWrapper::zero(prec)));
+    }
+    if zw.re.to_f64().hypot(zw.im.to_f64()) > 10.0 {
+        return Err("fresnel_s_cbig: |z| too large for series".into());
+    }
+    let pi_over_2 = BfloatWrapper::pi(wp).div(&BfloatWrapper::from_i64(2, wp))?;
+    let z2 = zw.mul(&zw);
+    let w = z2.mul(&CBig::real(pi_over_2.clone()));
+    let neg_w2 = w.mul(&w).neg();
+    let mut term = zw.mul(&w);
+    let mut sum = term.div(&CBig::real(BfloatWrapper::from_i64(3, wp)))?;
+    let tol = BfloatWrapper::parse(&format!("1e-{}", wp.saturating_sub(6)), wp)?;
+    for k in 1..=180 {
+        if crate::cancel::is_cancelled() {
+            return Err("cancelled".into());
+        }
+        term = term.mul(&neg_w2).div(&CBig::real(BfloatWrapper::from_i64(
+            2 * k * (2 * k + 1),
+            wp,
+        )))?;
+        let add = term.div(&CBig::real(BfloatWrapper::from_i64(4 * k + 3, wp)))?;
+        sum = sum.add(&add);
+        let scale = sum.abs()?.add(&BfloatWrapper::one(wp));
+        if add.abs()?.value < tol.mul(&scale).value {
+            break;
+        }
+    }
+    Ok(CBig::new(sum.re.with_prec(prec), sum.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn fresnel_c_cbig(
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = z.prec();
+    let wp = prec + 24;
+    let zw = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    if zw.re.is_zero() && zw.im.is_zero() {
+        return Ok(CBig::real(BfloatWrapper::zero(prec)));
+    }
+    if zw.re.to_f64().hypot(zw.im.to_f64()) > 10.0 {
+        return Err("fresnel_c_cbig: |z| too large for series".into());
+    }
+    let pi_over_2 = BfloatWrapper::pi(wp).div(&BfloatWrapper::from_i64(2, wp))?;
+    let w = zw.mul(&zw).mul(&CBig::real(pi_over_2));
+    let neg_w2 = w.mul(&w).neg();
+    let mut term = zw.clone();
+    let mut sum = zw;
+    let tol = BfloatWrapper::parse(&format!("1e-{}", wp.saturating_sub(6)), wp)?;
+    for k in 1..=180 {
+        if crate::cancel::is_cancelled() {
+            return Err("cancelled".into());
+        }
+        term = term.mul(&neg_w2).div(&CBig::real(BfloatWrapper::from_i64(
+            (2 * k - 1) * 2 * k,
+            wp,
+        )))?;
+        let add = term.div(&CBig::real(BfloatWrapper::from_i64(4 * k + 1, wp)))?;
+        sum = sum.add(&add);
+        let scale = sum.abs()?.add(&BfloatWrapper::one(wp));
+        if add.abs()?.value < tol.mul(&scale).value {
+            break;
+        }
+    }
+    Ok(CBig::new(sum.re.with_prec(prec), sum.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn cbig_pow(
+    base: &crate::complex::numeric::CBig,
+    exp: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    let l = base.ln()?;
+    l.mul(exp).exp()
+}
+
+/// Arbitrary-precision $\ln\Gamma(z)$ via Stirling's asymptotic series with argument shifting.
+#[cfg(feature = "bfloat")]
+pub fn log_gamma_cbig(
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = z.prec();
+    let wp = prec + 24;
+    let zw = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let two = BfloatWrapper::from_i64(2, wp);
+    let half = CBig::real(BfloatWrapper::one(wp).div(&two)?);
+    let pi = BfloatWrapper::pi(wp);
+
+    if zw.re.to_f64() < 0.5 {
+        let one_mz = one.sub(&zw);
+        let lg = log_gamma_cbig(&one_mz)?;
+        let pi_z = zw.mul(&CBig::real(pi.clone()));
+        let sin_pz = {
+            let sx = pi_z.re.sin()?;
+            let cx = pi_z.re.cos()?;
+            let shy = pi_z.im.sinh();
+            let chy = pi_z.im.cosh();
+            CBig::new(sx.mul(&chy), cx.mul(&shy))
+        };
+        let res = CBig::real(pi.ln()?).sub(&sin_pz.ln()?).sub(&lg);
+        return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+    }
+
+    // Shift Re(w) >= shift_target so Stirling series converges to full precision
+    let shift_target = ((wp as f64) * 0.45 + 10.0).ceil().min(90.0) as i64;
+    let mut w = zw;
+    let mut prod = one.clone();
+    let mut shifts = 0;
+    while w.re.to_f64() < (shift_target as f64) && shifts < 120 {
+        if crate::cancel::is_cancelled() {
+            return Err("cancelled".into());
+        }
+        prod = prod.mul(&w);
+        w = w.add(&one);
+        shifts += 1;
+    }
+    let ln_w = w.ln()?;
+    let two_pi = pi.mul(&two);
+    let half_ln_2pi = CBig::real(two_pi.ln()?.div(&two)?);
+    let mut acc = half_ln_2pi.add(&w.sub(&half).mul(&ln_w)).sub(&w);
+    let inv_w = one.div(&w)?;
+    let inv_w2 = inv_w.mul(&inv_w);
+    let mut pow = inv_w;
+    let max_k = (wp / 3 + 6).min(24);
+    let tol = BfloatWrapper::parse(&format!("1e-{}", wp.saturating_sub(6)), wp)?;
+    for k in 1..=max_k {
+        if crate::cancel::is_cancelled() {
+            return Err("cancelled".into());
+        }
+        let b2k = crate::specfn::zeta::bernoulli_exact(2 * k);
+        let denom_int = num_bigint::BigInt::from((2 * k) as i64 * (2 * k - 1) as i64);
+        let coeff_rat = b2k / num_rational::BigRational::from_integer(denom_int);
+        let coeff = CBig::real(BfloatWrapper::from_rational(&coeff_rat, wp)?);
+        let term = coeff.mul(&pow);
+        acc = acc.add(&term);
+        if term.abs()?.value < tol.value {
+            break;
+        }
+        pow = pow.mul(&inv_w2);
+    }
+    let res = acc.sub(&prod.ln()?);
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn gamma_cbig(
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    let prec = z.prec();
+    let wp = prec + 12;
+    let zw = crate::complex::numeric::CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    let lg = log_gamma_cbig(&zw)?;
+    let res = lg.exp()?;
+    Ok(crate::complex::numeric::CBig::new(
+        res.re.with_prec(prec),
+        res.im.with_prec(prec),
+    ))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn gamma_incomplete_lower_cbig(
+    a: &crate::complex::numeric::CBig,
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = a.prec().max(z.prec());
+    let wp = prec + 24;
+    let aw = CBig::new(a.re.with_prec(wp), a.im.with_prec(wp));
+    let zw = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let mut term = one.div(&aw)?;
+    let mut sum = term.clone();
+    let tol = BfloatWrapper::parse(&format!("1e-{}", wp.saturating_sub(6)), wp)?;
+    for k in 1..=250 {
+        if crate::cancel::is_cancelled() {
+            return Err("cancelled".into());
+        }
+        let ap_k = aw.add(&CBig::real(BfloatWrapper::from_i64(k, wp)));
+        term = term.mul(&zw).div(&ap_k)?;
+        sum = sum.add(&term);
+        let scale = sum.abs()?.add(&BfloatWrapper::one(wp));
+        if term.abs()?.value < tol.mul(&scale).value {
+            break;
+        }
+    }
+    let res = cbig_pow(&zw, &aw)?.mul(&zw.neg().exp()?).mul(&sum);
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn gamma_incomplete_cbig(
+    a: &crate::complex::numeric::CBig,
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = a.prec().max(z.prec());
+    let wp = prec + 24;
+    let aw = CBig::new(a.re.with_prec(wp), a.im.with_prec(wp));
+    let zw = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    let z_abs = zw.re.to_f64().hypot(zw.im.to_f64());
+    let a_abs = aw.re.to_f64().hypot(aw.im.to_f64());
+    if z_abs > a_abs + 2.0 || (aw.re.to_f64() <= 0.0 && z_abs >= 1.0) {
+        // Continued fraction
+        let one = CBig::real(BfloatWrapper::one(wp));
+        let two = CBig::real(BfloatWrapper::from_i64(2, wp));
+        let tiny = BfloatWrapper::parse(&format!("1e-{}", wp + 10), wp)?;
+        let tiny_c = CBig::real(tiny.clone());
+        let mut b = zw.add(&one).sub(&aw);
+        let mut c = one.div(&tiny_c)?;
+        let mut d = if b.abs()?.value < tiny.value {
+            one.div(&tiny_c)?
+        } else {
+            one.div(&b)?
+        };
+        let mut h = d.clone();
+        let tol = BfloatWrapper::parse(&format!("1e-{}", wp.saturating_sub(6)), wp)?;
+        for i in 1..=250 {
+            if crate::cancel::is_cancelled() {
+                return Err("cancelled".into());
+            }
+            let fi = BfloatWrapper::from_i64(i, wp);
+            let an = CBig::real(fi.neg()).mul(&CBig::real(fi).sub(&aw));
+            b = b.add(&two);
+            d = an.mul(&d).add(&b);
+            if d.abs()?.value < tiny.value {
+                d = tiny_c.clone();
+            }
+            c = b.add(&an.div(&c)?);
+            if c.abs()?.value < tiny.value {
+                c = tiny_c.clone();
+            }
+            d = one.div(&d)?;
+            let del = d.mul(&c);
+            h = h.mul(&del);
+            if del.sub(&one).abs()?.value < tol.value {
+                break;
+            }
+        }
+        let res = cbig_pow(&zw, &aw)?.mul(&zw.neg().exp()?).mul(&h);
+        return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+    }
+    let ga = gamma_cbig(&aw)?;
+    let gl = gamma_incomplete_lower_cbig(&aw, &zw)?;
+    let res = ga.sub(&gl);
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
 }

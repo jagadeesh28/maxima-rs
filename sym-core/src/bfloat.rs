@@ -122,9 +122,130 @@ impl BfloatWrapper {
         })
     }
 
-    /// Convert to machine `f64`.
+    /// Convert to machine `f64` without panicking on extreme exponents or precision mismatches.
     pub fn to_f64(&self) -> f64 {
-        self.value.to_f64().value()
+        if self.value == DBig::ZERO {
+            return 0.0;
+        }
+        // Round to 20 significant decimal digits first and parse decimal string so dashu-float
+        // 0.4.5's `convert_base<10, 2>` never panics on `lhs.digits() <= self.precision + rhs.digits()`.
+        let ctx = DecContext::new(20);
+        let rounded = ctx.add(self.value.repr(), DBig::ZERO.repr()).value();
+        let s = format!("{rounded:e}");
+        if let Ok(v) = s.parse::<f64>() {
+            return v;
+        }
+        let s2 = format!("{:e}", self.value);
+        s2.parse::<f64>().unwrap_or(f64::NAN)
+    }
+
+    /// Absolute value of a bigfloat.
+    pub fn abs(&self) -> Self {
+        if self.value < DBig::ZERO {
+            self.neg()
+        } else {
+            self.clone()
+        }
+    }
+
+    /// Check if strictly negative.
+    pub fn is_neg(&self) -> bool {
+        self.value < DBig::ZERO
+    }
+
+    /// Check if strictly positive.
+    pub fn is_pos(&self) -> bool {
+        self.value > DBig::ZERO
+    }
+
+    /// Construct pi at precision `prec`.
+    pub fn pi(prec: usize) -> Self {
+        let p = prec.max(1);
+        let ctx = DecContext::new(p);
+        Self {
+            value: ctx.pi::<10>().value(),
+            prec: p,
+        }
+    }
+
+    /// Construct Euler's number e at precision `prec`.
+    pub fn e(prec: usize) -> Self {
+        let p = prec.max(1);
+        let ctx = DecContext::new(p);
+        Self {
+            value: ctx.exp(DBig::ONE.repr()).value(),
+            prec: p,
+        }
+    }
+
+    /// Construct from integer at precision `prec`.
+    pub fn from_i64(n: i64, prec: usize) -> Self {
+        let p = prec.max(1);
+        let ctx = DecContext::new(p);
+        let raw = DBig::from(n);
+        Self {
+            value: ctx.add(raw.repr(), DBig::ZERO.repr()).value(),
+            prec: p,
+        }
+    }
+
+    /// Construct exact zero at precision `prec`.
+    pub fn zero(prec: usize) -> Self {
+        Self {
+            value: DBig::ZERO,
+            prec: prec.max(1),
+        }
+    }
+
+    /// Construct exact one at precision `prec`.
+    pub fn one(prec: usize) -> Self {
+        Self {
+            value: DBig::ONE,
+            prec: prec.max(1),
+        }
+    }
+
+    /// Round to precision `prec`.
+    pub fn with_prec(&self, prec: usize) -> Self {
+        Self::new(self.value.clone(), prec)
+    }
+
+    /// Floor of a bigfloat.
+    pub fn floor(&self) -> Self {
+        let rounded = self.value.clone().floor();
+        Self::new(rounded, self.prec)
+    }
+
+    /// Ceil of a bigfloat.
+    pub fn ceil(&self) -> Self {
+        let rounded = self.value.clone().ceil();
+        Self::new(rounded, self.prec)
+    }
+
+    /// Two-argument arctangent `atan2(y, x)` at `self` = y, `x` = x.
+    pub fn atan2(y: &Self, x: &Self) -> Result<Self, String> {
+        let prec = y.prec.max(x.prec);
+        let y = y.with_prec(prec);
+        let x = x.with_prec(prec);
+        let pi = Self::pi(prec);
+        let two = Self::from_i64(2, prec);
+        let half_pi = pi.div(&two)?;
+        if x.is_pos() {
+            y.div(&x)?.atan()
+        } else if x.is_neg() {
+            let a = y.div(&x)?.atan()?;
+            if y.is_neg() {
+                Ok(a.sub(&pi))
+            } else {
+                Ok(a.add(&pi))
+            }
+        } else if y.is_pos() {
+            Ok(half_pi)
+        } else if y.is_neg() {
+            Ok(half_pi.neg())
+        } else {
+            Ok(Self::zero(prec))
+        }
     }
 
     /// Check if zero.
@@ -244,9 +365,12 @@ impl BfloatWrapper {
         if other.is_zero() {
             return Err("division by zero in bfloat".into());
         }
-        let prec = self.prec.max(other.prec);
+        let prec = self.prec.max(other.prec).max(1);
         let ctx = DecContext::new(prec);
-        let res = ctx.div(self.value.repr(), other.value.repr()).value();
+        // Normalize operands to `prec` so dashu-float never trips precision assertions.
+        let lhs = ctx.add(self.value.repr(), DBig::ZERO.repr()).value();
+        let rhs = ctx.add(other.value.repr(), DBig::ZERO.repr()).value();
+        let res = ctx.div(lhs.repr(), rhs.repr()).value();
         Ok(Self { value: res, prec })
     }
 
@@ -263,10 +387,20 @@ impl BfloatWrapper {
         if self.value == DBig::ZERO && other.value <= DBig::ZERO {
             return Err("0^p is undefined for non-positive exponent p".into());
         }
-        if self.value < DBig::ZERO && other.value.fract() != DBig::ZERO {
-            return Err("negative base with non-integer exponent in bfloat".into());
-        }
         let prec = self.prec.max(other.prec).max(1);
+        if self.value < DBig::ZERO {
+            if other.value.clone().fract() != DBig::ZERO {
+                return Err("negative base with non-integer exponent in bfloat".into());
+            }
+            let abs_base = self.neg();
+            let ctx = DecContext::new(prec);
+            let mag = ctx.powf(abs_base.value.repr(), other.value.repr()).value();
+            let k = other.to_f64();
+            if k.is_finite() && k.fract() == 0.0 && ((k as i64).abs() % 2 == 1) {
+                return Ok(Self { value: mag, prec }.neg());
+            }
+            return Ok(Self { value: mag, prec });
+        }
         let ctx = DecContext::new(prec);
         let res = ctx.powf(self.value.repr(), other.value.repr()).value();
         Ok(Self { value: res, prec })
@@ -709,12 +843,310 @@ fn bfloat_eval(expr: &Expr, p: usize) -> Expr {
         ),
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(kind, args) => {
-            let new_args = args.iter().map(|a| bfloat_eval(a, p)).collect();
+            let new_args: Vec<Expr> = args.iter().map(|a| bfloat_eval(a, p)).collect();
+            if let Some(res) = bfloat_eval_specfn(*kind, &new_args, p) {
+                return res;
+            }
             Expr::SpecialFn(*kind, new_args)
         }
         Expr::Call(name, args) => {
-            let new_args = args.iter().map(|a| bfloat_eval(a, p)).collect();
+            let new_args: Vec<Expr> = args.iter().map(|a| bfloat_eval(a, p)).collect();
+            #[cfg(feature = "specfn")]
+            if let Some(kind) = crate::specfn::SpecialFnKind::from_name(name)
+                && let Some(res) = bfloat_eval_specfn(kind, &new_args, p)
+            {
+                return res;
+            }
             Expr::Call(name.clone(), new_args)
         }
+    }
+}
+
+#[cfg(feature = "specfn")]
+fn bfloat_eval_specfn(
+    kind: crate::specfn::SpecialFnKind,
+    args: &[Expr],
+    prec: usize,
+) -> Option<Expr> {
+    use crate::complex::numeric::CBig;
+    use crate::specfn::SpecialFnKind;
+
+    let extract_cbig = |e: &Expr| -> Option<CBig> {
+        match e {
+            Expr::Bfloat(b) => Some(CBig::real(b.with_prec(prec))),
+            Expr::Const(r) => Some(CBig::real(BfloatWrapper::from_rational(r, prec).ok()?)),
+            Expr::Add(a, b) => {
+                let ca = extract_cbig_inner(a, prec)?;
+                let cb = extract_cbig_inner(b, prec)?;
+                Some(ca.add(&cb))
+            }
+            Expr::Sub(a, b) => {
+                let ca = extract_cbig_inner(a, prec)?;
+                let cb = extract_cbig_inner(b, prec)?;
+                Some(ca.sub(&cb))
+            }
+            Expr::Mul(a, b) => {
+                let ca = extract_cbig_inner(a, prec)?;
+                let cb = extract_cbig_inner(b, prec)?;
+                Some(ca.mul(&cb))
+            }
+            Expr::Neg(a) => Some(extract_cbig_inner(a, prec)?.neg()),
+            _ => None,
+        }
+    };
+    fn extract_cbig_inner(e: &Expr, prec: usize) -> Option<CBig> {
+        match e {
+            Expr::Bfloat(b) => Some(CBig::real(b.with_prec(prec))),
+            Expr::Const(r) => Some(CBig::real(BfloatWrapper::from_rational(r, prec).ok()?)),
+            #[cfg(feature = "complex")]
+            Expr::I => Some(CBig::new(
+                BfloatWrapper::zero(prec),
+                BfloatWrapper::one(prec),
+            )),
+            Expr::Neg(a) => Some(extract_cbig_inner(a, prec)?.neg()),
+            Expr::Add(a, b) => {
+                Some(extract_cbig_inner(a, prec)?.add(&extract_cbig_inner(b, prec)?))
+            }
+            Expr::Sub(a, b) => {
+                Some(extract_cbig_inner(a, prec)?.sub(&extract_cbig_inner(b, prec)?))
+            }
+            Expr::Mul(a, b) => {
+                Some(extract_cbig_inner(a, prec)?.mul(&extract_cbig_inner(b, prec)?))
+            }
+            _ => None,
+        }
+    }
+
+    match (kind, args) {
+        (SpecialFnKind::Zeta, [s]) => {
+            let cs = extract_cbig(s)?;
+            crate::specfn::zeta::zeta_cbig(&cs)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::LambertW, [z]) => {
+            let cz = extract_cbig(z)?;
+            crate::specfn::lambert::lambert_w_cbig(0, &cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::GeneralizedLambertW, [k, z]) => {
+            let k_i32 = match k {
+                Expr::Bfloat(b) if b.value.fract() == DBig::ZERO => b.to_f64() as i32,
+                Expr::Const(r) if crate::rational::Rat::is_integer(r) => {
+                    use num_traits::ToPrimitive;
+                    r.to_integer().to_i32()?
+                }
+                Expr::Neg(inner) => match inner.as_ref() {
+                    Expr::Bfloat(b) if b.value.fract() == DBig::ZERO => -(b.to_f64() as i32),
+                    Expr::Const(r) if crate::rational::Rat::is_integer(r) => {
+                        use num_traits::ToPrimitive;
+                        -r.to_integer().to_i32()?
+                    }
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            let cz = extract_cbig(z)?;
+            crate::specfn::lambert::lambert_w_cbig(k_i32, &cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::Sinc, [z]) => {
+            let cz = extract_cbig(z)?;
+            if cz.re.is_zero() && cz.im.is_zero() {
+                return Some(Expr::Bfloat(BfloatWrapper::one(prec)));
+            }
+            if cz.im.is_zero() {
+                let s = cz.re.sin().ok()?;
+                return Some(Expr::Bfloat(s.div(&cz.re).ok()?));
+            }
+            let wp = prec + 12;
+            let x = cz.re.with_prec(wp);
+            let y = cz.im.with_prec(wp);
+            let sin_x = x.sin().ok()?;
+            let cos_x = x.cos().ok()?;
+            let sinh_y = y.sinh();
+            let cosh_y = y.cosh();
+            let num = CBig::new(sin_x.mul(&cosh_y), cos_x.mul(&sinh_y));
+            let res = num.div(&CBig::new(x, y)).ok()?;
+            Some(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)).to_expr())
+        }
+        (SpecialFnKind::Hstep, [x]) => {
+            if let Expr::Bfloat(b) = x {
+                let two = BfloatWrapper::from_i64(2, prec);
+                return Some(Expr::Bfloat(if b.is_zero() {
+                    BfloatWrapper::one(prec).div(&two).ok()?
+                } else if b.is_pos() {
+                    BfloatWrapper::one(prec)
+                } else {
+                    BfloatWrapper::zero(prec)
+                }));
+            }
+            None
+        }
+        (SpecialFnKind::ExpIntegralE1, [z]) => {
+            let cz = extract_cbig(z)?;
+            crate::specfn::expintegral::expintegral_e1_cbig(&cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::ExpIntegralE, [n, z]) => {
+            let cn = extract_cbig(n)?;
+            let cz = extract_cbig(z)?;
+            crate::specfn::expintegral::expintegral_e_cbig(&cn, &cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::ExpIntegralEi, [z]) => {
+            let cz = extract_cbig(z)?;
+            crate::specfn::expintegral::expintegral_ei_cbig(&cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::ExpIntegralSi, [z]) => {
+            let cz = extract_cbig(z)?;
+            crate::specfn::expintegral::expintegral_si_cbig(&cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::ExpIntegralLi, [z]) => {
+            let cz = extract_cbig(z)?;
+            if cz.re.is_zero() && cz.im.is_zero() {
+                return Some(Expr::Bfloat(BfloatWrapper::zero(prec)));
+            }
+            let l = cz.ln().ok()?;
+            crate::specfn::expintegral::expintegral_ei_cbig(&l)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::Gamma, [z]) => {
+            if prec > 84 {
+                return None;
+            }
+            let cz = extract_cbig(z)?;
+            crate::specfn::gamma::gamma_cbig(&cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::LogGamma, [z]) => {
+            if prec > 84 {
+                return None;
+            }
+            let cz = extract_cbig(z)?;
+            crate::specfn::gamma::log_gamma_cbig(&cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::Erf, [z]) => {
+            let cz = extract_cbig(z)?;
+            crate::specfn::gamma::erf_cbig(&cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::Erfc, [z]) => {
+            let cz = extract_cbig(z)?;
+            let e = crate::specfn::gamma::erf_cbig(&cz).ok()?;
+            Some(CBig::real(BfloatWrapper::one(prec)).sub(&e).to_expr())
+        }
+        (SpecialFnKind::Erfi, [z]) => {
+            let cz = extract_cbig(z)?;
+            let iz = CBig::new(cz.im.neg(), cz.re);
+            let e = crate::specfn::gamma::erf_cbig(&iz).ok()?;
+            Some(CBig::new(e.im, e.re.neg()).to_expr())
+        }
+        (SpecialFnKind::FresnelS, [z]) => {
+            let cz = extract_cbig(z)?;
+            crate::specfn::gamma::fresnel_s_cbig(&cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::FresnelC, [z]) => {
+            let cz = extract_cbig(z)?;
+            crate::specfn::gamma::fresnel_c_cbig(&cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::GammaIncomplete, [a, z]) => {
+            let ca = extract_cbig(a)?;
+            let cz = extract_cbig(z)?;
+            crate::specfn::gamma::gamma_incomplete_cbig(&ca, &cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::GammaIncompleteLower, [a, z]) => {
+            let ca = extract_cbig(a)?;
+            let cz = extract_cbig(z)?;
+            crate::specfn::gamma::gamma_incomplete_lower_cbig(&ca, &cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::GammaIncompleteRegularized, [a, z]) => {
+            let ca = extract_cbig(a)?;
+            let cz = extract_cbig(z)?;
+            let g = crate::specfn::gamma::gamma_incomplete_cbig(&ca, &cz).ok()?;
+            let ga = crate::specfn::gamma::gamma_cbig(&ca).ok()?;
+            Some(g.div(&ga).ok()?.to_expr())
+        }
+        (SpecialFnKind::EllipticKc, [m]) => {
+            let cm = extract_cbig(m)?;
+            if !cm.im.is_zero() {
+                return None;
+            }
+            Some(Expr::Bfloat(
+                crate::specfn::ellipt::elliptic_kc_cbig(&cm.re).ok()?,
+            ))
+        }
+        (SpecialFnKind::EllipticEc, [m]) => {
+            let cm = extract_cbig(m)?;
+            if !cm.im.is_zero() {
+                return None;
+            }
+            Some(Expr::Bfloat(
+                crate::specfn::ellipt::elliptic_ec_cbig(&cm.re).ok()?,
+            ))
+        }
+        (k, [u, m])
+            if matches!(
+                k,
+                SpecialFnKind::JacobiSn
+                    | SpecialFnKind::JacobiCn
+                    | SpecialFnKind::JacobiDn
+                    | SpecialFnKind::JacobiNs
+                    | SpecialFnKind::JacobiNc
+                    | SpecialFnKind::JacobiNd
+                    | SpecialFnKind::JacobiSc
+                    | SpecialFnKind::JacobiSd
+                    | SpecialFnKind::JacobiCs
+                    | SpecialFnKind::JacobiCd
+                    | SpecialFnKind::JacobiDs
+                    | SpecialFnKind::JacobiDc
+            ) =>
+        {
+            let cu = extract_cbig(u)?;
+            let cm = extract_cbig(m)?;
+            if !cu.im.is_zero() || !cm.im.is_zero() {
+                return None;
+            }
+            let (sn, cn, dn) = crate::specfn::ellipt::jacobi_sncndn_cbig(&cu.re, &cm.re).ok()?;
+            let one = BfloatWrapper::one(prec);
+            let res = match k {
+                SpecialFnKind::JacobiSn => sn,
+                SpecialFnKind::JacobiCn => cn,
+                SpecialFnKind::JacobiDn => dn,
+                SpecialFnKind::JacobiNs => one.div(&sn).ok()?,
+                SpecialFnKind::JacobiNc => one.div(&cn).ok()?,
+                SpecialFnKind::JacobiNd => one.div(&dn).ok()?,
+                SpecialFnKind::JacobiSc => sn.div(&cn).ok()?,
+                SpecialFnKind::JacobiSd => sn.div(&dn).ok()?,
+                SpecialFnKind::JacobiCs => cn.div(&sn).ok()?,
+                SpecialFnKind::JacobiCd => cn.div(&dn).ok()?,
+                SpecialFnKind::JacobiDs => dn.div(&sn).ok()?,
+                SpecialFnKind::JacobiDc => dn.div(&cn).ok()?,
+                _ => unreachable!(),
+            };
+            Some(Expr::Bfloat(res))
+        }
+        _ => None,
     }
 }

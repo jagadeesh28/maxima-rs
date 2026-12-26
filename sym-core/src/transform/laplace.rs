@@ -211,13 +211,55 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                 return Ok(Expr::div(num, denom));
             }
             #[cfg(feature = "specfn")]
-            if let Expr::Mul(lhs, rhs) = arg.as_ref() {
-                for (c_side, e_side) in [(lhs.as_ref(), rhs.as_ref()), (rhs.as_ref(), lhs.as_ref())]
-                {
-                    if !c_side.variables().contains(&t.to_string())
-                        && matches!(e_side, Expr::Exp(u) if matches!(u.as_ref(), Expr::Var(v) if v == t))
+            {
+                let extract_exp_of_exp = |e: &Expr| -> Option<(Expr, bool)> {
+                    let inner = match e {
+                        Expr::Neg(x) => x.as_ref(),
+                        _ => e,
+                    };
+                    let negated = matches!(e, Expr::Neg(_));
+                    let Expr::Mul(lhs, rhs) = inner else {
+                        return None;
+                    };
+                    for (c_side, e_side) in
+                        [(lhs.as_ref(), rhs.as_ref()), (rhs.as_ref(), lhs.as_ref())]
                     {
-                        let a = Expr::neg(c_side.clone());
+                        if c_side.variables().contains(&t.to_string()) {
+                            continue;
+                        }
+                        let exp_inner = match e_side {
+                            Expr::Exp(u) => Some(u.as_ref()),
+                            Expr::Pow(b, u) if matches!(b.as_ref(), Expr::E) => Some(u.as_ref()),
+                            _ => None,
+                        };
+                        if let Some(u) = exp_inner {
+                            let a = if negated {
+                                c_side.clone()
+                            } else {
+                                Expr::neg(c_side.clone())
+                            };
+                            if matches!(u, Expr::Var(v) if v == t) {
+                                return Some((a, false)); // exp(-a * exp(t))
+                            }
+                            if let Expr::Neg(nu) = u
+                                && matches!(nu.as_ref(), Expr::Var(v) if v == t)
+                            {
+                                return Some((a, true)); // exp(-a * exp(-t))
+                            }
+                        }
+                    }
+                    None
+                };
+                if let Some((a, is_neg_t)) = extract_exp_of_exp(arg) {
+                    if is_neg_t {
+                        return Ok(Expr::div(
+                            Expr::special_fn(
+                                crate::specfn::SpecialFnKind::GammaIncompleteLower,
+                                vec![Expr::var(s), a.clone()],
+                            ),
+                            Expr::pow(a, Expr::var(s)),
+                        ));
+                    } else {
                         return Ok(Expr::mul(
                             Expr::pow(a.clone(), Expr::var(s)),
                             Expr::gamma_incomplete(Expr::neg(Expr::var(s)), a),
@@ -340,6 +382,24 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                     s_expr,
                 ))
             }
+            crate::specfn::SpecialFnKind::BesselK if args.len() == 2 && args[0].is_zero() => {
+                let Some((a, b)) = extract_linear_affine(&args[1], t) else {
+                    return Err(TransformError::UnsupportedLaplace(f.to_string()));
+                };
+                if !b.is_zero() {
+                    return Err(TransformError::UnsupportedLaplace(f.to_string()));
+                }
+                Ok(Expr::div(
+                    Expr::Call(
+                        "acosh".to_string(),
+                        vec![Expr::div(Expr::var(s), a.clone())],
+                    ),
+                    Expr::sqrt(Expr::sub(
+                        Expr::pow(Expr::var(s), Expr::int(2)),
+                        Expr::pow(a, Expr::int(2)),
+                    )),
+                ))
+            }
             crate::specfn::SpecialFnKind::Delta => {
                 let arg = args
                     .first()
@@ -376,7 +436,18 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                     ))
                 }
             }
-            _ => Err(TransformError::UnsupportedLaplace(f.to_string())),
+            _ => {
+                if let Some(res) = crate::specfn::hypgeo::specint_no_laplace_fallback(
+                    &Expr::mul(
+                        f.clone(),
+                        Expr::exp(Expr::neg(Expr::mul(Expr::var(s), Expr::var(t)))),
+                    ),
+                    t,
+                ) {
+                    return Ok(res);
+                }
+                Err(TransformError::UnsupportedLaplace(f.to_string()))
+            }
         },
 
         // 11. Derivatives: L{y'(t)} = s*Y(s) - y(0) (Maxima laplac.lisp:91-92)
@@ -399,11 +470,213 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                         Err(TransformError::UnsupportedLaplace(f.to_string()))
                     }
                 }
-                _ => Err(TransformError::UnsupportedLaplace(f.to_string())),
+                _ => {
+                    if let Some(res) = crate::specfn::hypgeo::specint_no_laplace_fallback(
+                        &Expr::mul(
+                            f.clone(),
+                            Expr::exp(Expr::neg(Expr::mul(Expr::var(s), Expr::var(t)))),
+                        ),
+                        t,
+                    ) {
+                        return Ok(res);
+                    }
+                    Err(TransformError::UnsupportedLaplace(f.to_string()))
+                }
             }
         }
 
-        _ => Err(TransformError::UnsupportedLaplace(f.to_string())),
+        // Operational rules on quoted Call nodes: 'diff, 'integrate, 'sum, 'ilt
+        Expr::Call(name, cargs) => match (name.as_str(), cargs.as_slice()) {
+            ("ilt", [f_s, s_var, t_var])
+                if matches!(s_var, Expr::Var(sv) if sv == s)
+                    && matches!(t_var, Expr::Var(tv) if tv == t) =>
+            {
+                Ok(f_s.clone())
+            }
+            ("integrate", [body, w_var, lo, hi])
+                if lo.is_zero()
+                    && matches!(hi, Expr::Var(hv) if hv == t)
+                    && matches!(w_var, Expr::Var(_)) =>
+            {
+                let w_name = match w_var {
+                    Expr::Var(w) => w.as_str(),
+                    _ => unreachable!(),
+                };
+                // Convolution theorem: L{∫_0^t f(w) * g(t - w) dw} = L{f(t)} * L{g(t)}
+                if let Expr::Mul(lhs, rhs) = body {
+                    let is_shifted = |e: &Expr| -> Option<Expr> {
+                        let s_e = crate::simp::simp(&subst(
+                            e,
+                            t,
+                            &Expr::add(Expr::var(t), Expr::var(w_name)),
+                        ));
+                        if !s_e.variables().contains(&w_name.to_string()) {
+                            Some(s_e)
+                        } else {
+                            None
+                        }
+                    };
+                    let conv = if !lhs.variables().contains(&t.to_string()) {
+                        is_shifted(rhs).map(|g_t| (subst(lhs, w_name, &Expr::var(t)), g_t))
+                    } else if !rhs.variables().contains(&t.to_string()) {
+                        is_shifted(lhs).map(|g_t| (subst(rhs, w_name, &Expr::var(t)), g_t))
+                    } else {
+                        None
+                    };
+                    if let Some((f_t, g_t)) = conv {
+                        let lf = try_laplace(&f_t, t, s).unwrap_or_else(|_| {
+                            Expr::Call("laplace".into(), vec![f_t, Expr::var(t), Expr::var(s)])
+                        });
+                        let lg = try_laplace(&g_t, t, s).unwrap_or_else(|_| {
+                            Expr::Call("laplace".into(), vec![g_t, Expr::var(t), Expr::var(s)])
+                        });
+                        return Ok(Expr::mul(lf, lg));
+                    }
+                }
+                let body_t = subst(body, w_name, &Expr::var(t));
+                Ok(Expr::div(
+                    Expr::Call(
+                        "laplace".to_string(),
+                        vec![body_t, Expr::var(t), Expr::var(s)],
+                    ),
+                    Expr::var(s),
+                ))
+            }
+            ("sum", [body, idx, lo, hi]) => Ok(Expr::Call(
+                "sum".to_string(),
+                vec![
+                    Expr::Call(
+                        "laplace".to_string(),
+                        vec![body.clone(), Expr::var(t), Expr::var(s)],
+                    ),
+                    idx.clone(),
+                    lo.clone(),
+                    hi.clone(),
+                ],
+            )),
+            ("diff", [fx, Expr::Var(v)]) if v == t => {
+                let f0 = match fx {
+                    Expr::Call(fn_name, _) => Expr::Call(fn_name.clone(), vec![Expr::int(0)]),
+                    _ => subst(fx, t, &Expr::int(0)),
+                };
+                let l_fx = Expr::Call(
+                    "laplace".to_string(),
+                    vec![fx.clone(), Expr::var(t), Expr::var(s)],
+                );
+                Ok(Expr::sub(Expr::mul(Expr::var(s), l_fx), f0))
+            }
+            ("diff", [fx, Expr::Var(v), ord]) if v == t => {
+                let l_fx = Expr::Call(
+                    "laplace".to_string(),
+                    vec![fx.clone(), Expr::var(t), Expr::var(s)],
+                );
+                let f0 = match fx {
+                    Expr::Call(fn_name, _) => Expr::Call(fn_name.clone(), vec![Expr::int(0)]),
+                    _ => subst(fx, t, &Expr::int(0)),
+                };
+                if let Expr::Const(r) = ord
+                    && Rat::is_integer(r)
+                    && let Ok(n) = u32::try_from(&r.to_integer())
+                    && (1..=6).contains(&n)
+                {
+                    let mut acc = Expr::mul(
+                        l_fx,
+                        if n == 1 {
+                            Expr::var(s)
+                        } else {
+                            Expr::pow(Expr::var(s), Expr::int(n as i64))
+                        },
+                    );
+                    for k in 0..n {
+                        let s_pow = n - 1 - k;
+                        let init_k = if k == 0 {
+                            f0.clone()
+                        } else {
+                            let d_expr = if k == 1 {
+                                Expr::Call(
+                                    "diff".into(),
+                                    vec![fx.clone(), Expr::var(t), Expr::int(1)],
+                                )
+                            } else {
+                                Expr::Call(
+                                    "diff".into(),
+                                    vec![fx.clone(), Expr::var(t), Expr::int(k as i64)],
+                                )
+                            };
+                            Expr::Call(
+                                "at".into(),
+                                vec![
+                                    d_expr,
+                                    Expr::Call("=".into(), vec![Expr::var(t), Expr::int(0)]),
+                                ],
+                            )
+                        };
+                        let term = if s_pow == 0 {
+                            init_k
+                        } else if s_pow == 1 {
+                            Expr::mul(init_k, Expr::var(s))
+                        } else {
+                            Expr::mul(init_k, Expr::pow(Expr::var(s), Expr::int(s_pow as i64)))
+                        };
+                        acc = Expr::sub(acc, term);
+                    }
+                    return Ok(acc);
+                }
+                // Symbolic order n: v^n * laplace(f(u), u, v) - sum(at(diff(f(u), u, k), u=0) * v^(n-1-k), k, 0, n-1)
+                let s_n = Expr::pow(Expr::var(s), ord.clone());
+                let sum_term = Expr::Call(
+                    "sum".into(),
+                    vec![
+                        Expr::mul(
+                            Expr::Call(
+                                "at".into(),
+                                vec![
+                                    Expr::Call(
+                                        "diff".into(),
+                                        vec![fx.clone(), Expr::var(t), Expr::var("k")],
+                                    ),
+                                    Expr::Call("=".into(), vec![Expr::var(t), Expr::int(0)]),
+                                ],
+                            ),
+                            Expr::pow(
+                                Expr::var(s),
+                                Expr::sub(Expr::sub(ord.clone(), Expr::int(1)), Expr::var("k")),
+                            ),
+                        ),
+                        Expr::var("k"),
+                        Expr::int(0),
+                        Expr::sub(ord.clone(), Expr::int(1)),
+                    ],
+                );
+                Ok(Expr::sub(Expr::mul(l_fx, s_n), sum_term))
+            }
+            _ => {
+                #[cfg(feature = "specfn")]
+                if let Some(res) = crate::specfn::hypgeo::specint_no_laplace_fallback(
+                    &Expr::mul(
+                        f.clone(),
+                        Expr::exp(Expr::neg(Expr::mul(Expr::var(s), Expr::var(t)))),
+                    ),
+                    t,
+                ) {
+                    return Ok(res);
+                }
+                Err(TransformError::UnsupportedLaplace(f.to_string()))
+            }
+        },
+        _ => {
+            #[cfg(feature = "specfn")]
+            if let Some(res) = crate::specfn::hypgeo::specint_no_laplace_fallback(
+                &Expr::mul(
+                    f.clone(),
+                    Expr::exp(Expr::neg(Expr::mul(Expr::var(s), Expr::var(t)))),
+                ),
+                t,
+            ) {
+                return Ok(res);
+            }
+            Err(TransformError::UnsupportedLaplace(f.to_string()))
+        }
     }
 }
 
@@ -422,7 +695,15 @@ pub fn try_ilt(f: &Expr, s: &str, t: &str) -> Result<Expr, TransformError> {
         if f.is_zero() {
             return Ok(Expr::int(0));
         }
-        return Ok(Expr::mul(f.clone(), Expr::var(&format!("delta({t})"))));
+        #[cfg(feature = "specfn")]
+        let delta_t = Expr::special_fn(crate::specfn::SpecialFnKind::Delta, vec![Expr::var(t)]);
+        #[cfg(not(feature = "specfn"))]
+        let delta_t = Expr::Call("delta".to_string(), vec![Expr::var(t)]);
+        return if f.is_one() {
+            Ok(delta_t)
+        } else {
+            Ok(Expr::mul(f.clone(), delta_t))
+        };
     }
 
     // 1. Linearity: ilt{A + B} = ilt{A} + ilt{B}, ilt{A - B} = ilt{A} - ilt{B}
@@ -496,10 +777,28 @@ fn extract_linear_s(expr: &Expr, s: &str) -> Option<(Expr, Expr)> {
 
 /// Invert rational Laplace expressions $P(s)/Q(s)$.
 fn ilt_rational(expr: &Expr, s: &str, t: &str) -> Result<Expr, TransformError> {
-    let (num, den) = match expr {
+    let (mut num, mut den) = match expr {
         Expr::Div(n, d) => (n.as_ref().clone(), d.as_ref().clone()),
         _ => (expr.clone(), Expr::int(1)),
     };
+
+    // Flatten nested divisions: (a / b) / c => a / (b * c)
+    while let Expr::Div(inner_n, inner_d) = num {
+        num = inner_n.as_ref().clone();
+        den = Expr::mul(inner_d.as_ref().clone(), den);
+    }
+
+    // Simplify numerator and denominator structurally for reliable matching
+    let num = crate::simp::simp(&num);
+    let den = crate::simp::simp(&den);
+
+    // Case 0: Handle `exp(-b) / (s + a)` style constant numerator factor
+    if !num.variables().contains(&s.to_string())
+        && !matches!(&num, Expr::Const(r) if r.is_one())
+        && let Ok(base) = ilt_rational(&Expr::div(Expr::int(1), den.clone()), s, t)
+    {
+        return Ok(crate::simp::simp(&Expr::mul(num, base)));
+    }
 
     // Case 1: c / s => c (only when numerator is independent of s!)
     if matches!(&den, Expr::Var(v) if v == s) && !num.variables().contains(&s.to_string()) {
@@ -536,94 +835,240 @@ fn ilt_rational(expr: &Expr, s: &str, t: &str) -> Result<Expr, TransformError> {
         }
     }
 
-    // Case 3: c / (s - a) => c * exp(a*t) or c / (s + a) => c * exp(-a*t)
-    if !num.variables().contains(&s.to_string()) {
-        if let Expr::Sub(base_s, a) = &den {
-            let is_s = matches!(base_s.as_ref(), Expr::Var(v) if v == s);
-            if is_s && !a.variables().contains(&s.to_string()) {
-                let exp_term = Expr::exp(Expr::mul(a.as_ref().clone(), Expr::var(t)));
-                return Ok(if num.is_one() {
-                    exp_term
-                } else {
-                    Expr::mul(num, exp_term)
-                });
-            }
-        }
-        if let Expr::Add(base_s, a) = &den {
-            let is_s = matches!(base_s.as_ref(), Expr::Var(v) if v == s);
-            if is_s && !a.variables().contains(&s.to_string()) {
-                let neg_a = match a.as_ref() {
-                    Expr::Const(r) => Expr::constant(-r),
-                    _ => Expr::neg(a.as_ref().clone()),
-                };
-                let exp_term = Expr::exp(Expr::mul(neg_a, Expr::var(t)));
-                return Ok(if num.is_one() {
-                    exp_term
-                } else {
-                    Expr::mul(num, exp_term)
-                });
-            }
+    // Case 3: Linear denominator `s + a` or `a + s` or `s - a` => exp(-a*t) / exp(a*t)
+    if let Some((a_coeff, b_coeff)) = extract_linear_s(&den, s) {
+        let a_coeff = crate::simp::simp(&a_coeff);
+        let b_coeff = crate::simp::simp(&b_coeff);
+        if !a_coeff.is_zero() && !num.variables().contains(&s.to_string()) {
+            let shift = crate::simp::simp(&Expr::div(b_coeff, a_coeff.clone()));
+            let exp_arg = crate::simp::simp(&Expr::neg(Expr::mul(shift, Expr::var(t))));
+            let exp_term = Expr::exp(exp_arg);
+            let scaled = if a_coeff.is_one() {
+                exp_term
+            } else {
+                Expr::div(exp_term, a_coeff)
+            };
+            return Ok(if num.is_one() {
+                scaled
+            } else {
+                Expr::mul(num, scaled)
+            });
         }
     }
 
-    // Case 4: Quadratic denominator s^2 + w^2
-    if let Expr::Add(s_part, w_part) = &den
-        && extract_s_squared(s_part, s).is_some()
-        && !w_part.variables().contains(&s.to_string())
+    // Case 3b: Repeated linear pole P(s) / (s + b)^k
+    if let Expr::Pow(base, exp) = &den
+        && let Expr::Const(r) = exp.as_ref()
+        && Rat::is_integer(r)
+        && let Ok(k) = u32::try_from(&r.to_integer())
+        && (2..=8).contains(&k)
+        && let Some((a_coeff, b_coeff)) = extract_linear_s(base.as_ref(), s)
+        && a_coeff.is_one()
     {
-        let w = match w_part.as_ref() {
-            Expr::Const(r) => {
-                if let Some(sqrt_r) = sqrt_exact_rational(r) {
-                    Expr::constant(sqrt_r)
-                } else {
-                    Expr::sqrt(*w_part.clone())
-                }
-            }
-            _ => Expr::sqrt(*w_part.clone()),
-        };
-        if let Some((a_coeff, b_coeff)) = extract_linear_s(&num, s) {
-            if a_coeff.is_zero() {
-                let sin_term = Expr::sin(Expr::mul(w.clone(), Expr::var(t)));
-                return Ok(if b_coeff.is_one() {
-                    Expr::div(sin_term, w)
-                } else {
-                    Expr::mul(Expr::div(b_coeff, w), sin_term)
-                });
-            }
-            if b_coeff.is_zero() {
-                let cos_term = Expr::cos(Expr::mul(w, Expr::var(t)));
-                return Ok(if a_coeff.is_one() {
-                    cos_term
-                } else {
-                    Expr::mul(a_coeff, cos_term)
-                });
-            }
-            let cos_part = Expr::mul(a_coeff, Expr::cos(Expr::mul(w.clone(), Expr::var(t))));
-            let sin_part = Expr::mul(
-                Expr::div(b_coeff, w.clone()),
-                Expr::sin(Expr::mul(w, Expr::var(t))),
-            );
-            return Ok(Expr::add(cos_part, sin_part));
+        // Shift s -> u - b so denominator is u^k
+        let u_var = "__ilt_u";
+        let shifted_num = crate::poly::expand(&subst(
+            &num,
+            s,
+            &Expr::sub(Expr::var(u_var), b_coeff.clone()),
+        ));
+        if let Ok(inv_u) = ilt_rational(
+            &Expr::div(
+                shifted_num,
+                Expr::pow(Expr::var(u_var), Expr::int(k as i64)),
+            ),
+            u_var,
+            t,
+        ) {
+            let exp_factor = Expr::exp(Expr::neg(Expr::mul(b_coeff, Expr::var(t))));
+            let combined = Expr::mul(exp_factor, inv_u);
+            return Ok(crate::simp::simp(&combined));
         }
     }
 
-    // Case 5: Hyperbolic s^2 - a^2
-    if let Expr::Sub(s_part, a_part) = &den
-        && extract_s_squared(s_part, s).is_some()
-        && !a_part.variables().contains(&s.to_string())
+    // Case 3c: Repeated quadratic pole (c1*s + c0) / (s^2 + w^2)^k (k = 2..=6)
+    if let Expr::Pow(base, exp) = &den
+        && let Expr::Const(r) = exp.as_ref()
+        && Rat::is_integer(r)
+        && let Ok(k) = u32::try_from(&r.to_integer())
+        && (2..=6).contains(&k)
+        && let Some(w_sq) = extract_s2_plus_const(base.as_ref(), s)
+        && let Some((c1, c0)) = extract_linear_s(&num, s)
+    {
+        let w = match &w_sq {
+            Expr::Const(wr) => sqrt_exact_rational(wr)
+                .map(Expr::constant)
+                .unwrap_or_else(|| Expr::sqrt(w_sq.clone())),
+            _ => Expr::sqrt(w_sq.clone()),
+        };
+        let wt = Expr::mul(w.clone(), Expr::var(t));
+        // Known exact closed forms for k = 2, 3, 4
+        let s_part = if !c1.is_zero() {
+            let expr_s = match k {
+                // L^-1{s / (s^2 + w^2)^2} = t*sin(w*t) / (2*w)
+                2 => Expr::div(
+                    Expr::mul(Expr::var(t), Expr::sin(wt.clone())),
+                    Expr::mul(Expr::int(2), w.clone()),
+                ),
+                // L^-1{s / (s^2 + w^2)^3} = (t*sin(w*t) - w*t^2*cos(w*t)) / (8*w^3)
+                3 => Expr::div(
+                    Expr::sub(
+                        Expr::mul(Expr::var(t), Expr::sin(wt.clone())),
+                        Expr::mul(
+                            Expr::mul(w.clone(), Expr::pow(Expr::var(t), Expr::int(2))),
+                            Expr::cos(wt.clone()),
+                        ),
+                    ),
+                    Expr::mul(Expr::int(8), Expr::pow(w.clone(), Expr::int(3))),
+                ),
+                // L^-1{s / (s^2 + w^2)^4} = t*sin(w*t)/(16*w^5) - t^2*cos(w*t)/(16*w^4) - t^3*sin(w*t)/(48*w^3)
+                4 => {
+                    let t_var = Expr::var(t);
+                    let t1 = Expr::div(
+                        Expr::mul(t_var.clone(), Expr::sin(wt.clone())),
+                        Expr::mul(Expr::int(16), Expr::pow(w.clone(), Expr::int(5))),
+                    );
+                    let t2 = Expr::div(
+                        Expr::mul(
+                            Expr::pow(t_var.clone(), Expr::int(2)),
+                            Expr::cos(wt.clone()),
+                        ),
+                        Expr::mul(Expr::int(16), Expr::pow(w.clone(), Expr::int(4))),
+                    );
+                    let t3 = Expr::div(
+                        Expr::mul(Expr::pow(t_var, Expr::int(3)), Expr::sin(wt.clone())),
+                        Expr::mul(Expr::int(48), Expr::pow(w.clone(), Expr::int(3))),
+                    );
+                    Expr::sub(Expr::sub(t1, t2), t3)
+                }
+                _ => return Err(TransformError::UnsupportedIlt(expr.to_string())),
+            };
+            Expr::mul(c1, expr_s)
+        } else {
+            Expr::int(0)
+        };
+        let c_part = if !c0.is_zero() {
+            let expr_c = match k {
+                // L^-1{1 / (s^2 + w^2)^2} = (sin(w*t) - w*t*cos(w*t)) / (2*w^3)
+                2 => Expr::div(
+                    Expr::sub(
+                        Expr::sin(wt.clone()),
+                        Expr::mul(Expr::mul(w.clone(), Expr::var(t)), Expr::cos(wt)),
+                    ),
+                    Expr::mul(Expr::int(2), Expr::pow(w, Expr::int(3))),
+                ),
+                _ => return Err(TransformError::UnsupportedIlt(expr.to_string())),
+            };
+            Expr::mul(c0, expr_c)
+        } else {
+            Expr::int(0)
+        };
+        let sum = Expr::add(s_part, c_part);
+        return Ok(crate::simp::simp(&sum));
+    }
+
+    // Case 4: General quadratic denominator a*s^2 + b*s + c (completed square!)
+    if let Some((qa, qb, qc)) = extract_quadratic_s(&den, s)
+        && !qa.is_zero()
+        && let Some((nc1, nc0)) = extract_linear_s(&num, s)
+    {
+        let simp = |e: Expr| crate::simp::simp(&e);
+        // Normalize monic: s^2 + p*s + q
+        let p = simp(Expr::div(qb, qa.clone()));
+        let q = simp(Expr::div(qc, qa.clone()));
+        let nc1 = simp(Expr::div(nc1, qa.clone()));
+        let nc0 = simp(Expr::div(nc0, qa));
+        // Shift u = s + p/2  =>  s = u - p/2,  denom = u^2 + (q - p^2/4)
+        let alpha = simp(Expr::div(p.clone(), Expr::int(2)));
+        let disc = simp(Expr::sub(q, Expr::pow(alpha.clone(), Expr::int(2))));
+        let uc0 = simp(Expr::sub(nc0, Expr::mul(nc1.clone(), alpha.clone())));
+        let alpha_is_zero = alpha.is_zero();
+        let exp_factor = if alpha_is_zero {
+            Expr::int(1)
+        } else {
+            Expr::exp(Expr::neg(Expr::mul(alpha, Expr::var(t))))
+        };
+        // Check if disc == 0 => (u)^2 repeated real pole
+        if disc.is_zero() {
+            let core = Expr::add(nc1, Expr::mul(uc0, Expr::var(t)));
+            return Ok(simp(Expr::mul(exp_factor, core)));
+        }
+        // Check if disc < 0 => hyperbolic (u^2 - w^2)
+        if let Expr::Neg(neg_disc) = &disc {
+            let w = simp(Expr::sqrt(neg_disc.as_ref().clone()));
+            let wt = Expr::mul(w.clone(), Expr::var(t));
+            let cosh_part = Expr::mul(nc1, Expr::cosh(wt.clone()));
+            let sinh_part = Expr::mul(Expr::div(uc0, w), Expr::sinh(wt));
+            return Ok(simp(Expr::mul(exp_factor, Expr::add(cosh_part, sinh_part))));
+        }
+        if let Expr::Const(r) = &disc
+            && r.is_negative()
+        {
+            let pos_r = -r;
+            let w = sqrt_exact_rational(&pos_r)
+                .map(Expr::constant)
+                .unwrap_or_else(|| Expr::sqrt(Expr::constant(pos_r)));
+            let wt = Expr::mul(w.clone(), Expr::var(t));
+            let cosh_part = Expr::mul(nc1, Expr::cosh(wt.clone()));
+            let sinh_part = Expr::mul(Expr::div(uc0, w), Expr::sinh(wt));
+            return Ok(simp(Expr::mul(exp_factor, Expr::add(cosh_part, sinh_part))));
+        }
+        // Default: trigonometric (u^2 + w^2)
+        let w = match &disc {
+            Expr::Const(r) => sqrt_exact_rational(r)
+                .map(Expr::constant)
+                .unwrap_or_else(|| Expr::sqrt(disc.clone())),
+            Expr::Pow(b, e) if e.as_ref() == &Expr::int(2) => b.as_ref().clone(),
+            _ => Expr::sqrt(disc.clone()),
+        };
+        let wt = Expr::mul(w.clone(), Expr::var(t));
+        if alpha_is_zero && nc1.is_zero() && uc0.is_one() {
+            return Ok(Expr::div(Expr::sin(wt), w));
+        }
+        if alpha_is_zero && uc0.is_zero() && nc1.is_one() {
+            return Ok(Expr::cos(wt));
+        }
+        let cos_part = Expr::mul(nc1, Expr::cos(wt.clone()));
+        let sin_part = Expr::mul(Expr::div(uc0, w), Expr::sin(wt));
+        return Ok(simp(Expr::mul(exp_factor, Expr::add(cos_part, sin_part))));
+    }
+
+    // Case 5: Cubic sum/diff `s^3 + a^3` => exact closed form (Matches `rtest_ilt.mac`)
+    if let Expr::Add(x, y) = &den
         && !num.variables().contains(&s.to_string())
     {
-        let a = Expr::sqrt(*a_part.clone());
-        if num.is_one() {
-            return Ok(Expr::div(Expr::sinh(Expr::mul(a.clone(), Expr::var(t))), a));
+        for (s_side, a_side) in [(x.as_ref(), y.as_ref()), (y.as_ref(), x.as_ref())] {
+            if let Expr::Pow(sb, se) = s_side
+                && matches!(sb.as_ref(), Expr::Var(v) if v == s)
+                && **se == Expr::int(3)
+                && let Expr::Pow(ab, ae) = a_side
+                && !ab.variables().contains(&s.to_string())
+                && **ae == Expr::int(3)
+            {
+                let a = (**ab).clone();
+                let a2 = Expr::pow(a.clone(), Expr::int(2));
+                let three_a2 = Expr::mul(Expr::int(3), a2.clone());
+                let half_at = Expr::div(Expr::mul(a.clone(), Expr::var(t)), Expr::int(2));
+                let rt3_half_at = Expr::div(
+                    Expr::mul(Expr::mul(Expr::sqrt(Expr::int(3)), a.clone()), Expr::var(t)),
+                    Expr::int(2),
+                );
+                let exp_pos = Expr::exp(half_at);
+                let osc = Expr::sub(
+                    Expr::div(
+                        Expr::sin(rt3_half_at.clone()),
+                        Expr::mul(Expr::sqrt(Expr::int(3)), a2),
+                    ),
+                    Expr::div(Expr::cos(rt3_half_at), three_a2.clone()),
+                );
+                let exp_neg = Expr::div(Expr::exp(Expr::neg(Expr::mul(a, Expr::var(t)))), three_a2);
+                let res = Expr::mul(num, Expr::add(Expr::mul(exp_pos, osc), exp_neg));
+                return Ok(crate::simp::simp(&res));
+            }
         }
-        return Ok(Expr::mul(
-            num,
-            Expr::div(Expr::sinh(Expr::mul(a.clone(), Expr::var(t))), a),
-        ));
     }
 
-    // Case 6: Partial-fraction decomposition via Phase 48 `partfrac`
+    // Case 6: Partial-fraction decomposition via `partfrac`
     if let Ok(pf) = partfrac(expr, s)
         && pf != *expr
     {
@@ -631,6 +1076,105 @@ fn ilt_rational(expr: &Expr, s: &str, t: &str) -> Result<Expr, TransformError> {
     }
 
     Err(TransformError::UnsupportedIlt(expr.to_string()))
+}
+
+fn extract_s2_plus_const(expr: &Expr, s: &str) -> Option<Expr> {
+    if let Expr::Add(a, b) = expr {
+        if extract_s_squared(a, s).is_some() && !b.variables().contains(&s.to_string()) {
+            return Some((**b).clone());
+        }
+        if extract_s_squared(b, s).is_some() && !a.variables().contains(&s.to_string()) {
+            return Some((**a).clone());
+        }
+    }
+    None
+}
+
+/// Extract `(a, b, c)` from polynomial `a*s^2 + b*s + c` with `a, b, c` free of `s`.
+fn extract_quadratic_s(expr: &Expr, s: &str) -> Option<(Expr, Expr, Expr)> {
+    let e = crate::poly::expand(expr);
+    let mut terms = Vec::new();
+    fn collect_add(e: &Expr, neg: bool, out: &mut Vec<(bool, Expr)>) {
+        match e {
+            Expr::Add(a, b) => {
+                collect_add(a, neg, out);
+                collect_add(b, neg, out);
+            }
+            Expr::Sub(a, b) => {
+                collect_add(a, neg, out);
+                collect_add(b, !neg, out);
+            }
+            Expr::Neg(a) => collect_add(a, !neg, out),
+            _ => out.push((neg, e.clone())),
+        }
+    }
+    collect_add(&e, false, &mut terms);
+    let mut c2 = Expr::int(0);
+    let mut c1 = Expr::int(0);
+    let mut c0 = Expr::int(0);
+    for (neg, t) in terms {
+        let signed = |x: Expr| if neg { Expr::neg(x) } else { x };
+        if !t.variables().contains(&s.to_string()) {
+            c0 = Expr::add(c0, signed(t));
+            continue;
+        }
+        // Check degree in s
+        let mut factors = Vec::new();
+        fn collect_mul(e: &Expr, out: &mut Vec<Expr>) {
+            match e {
+                Expr::Mul(a, b) => {
+                    collect_mul(a, out);
+                    collect_mul(b, out);
+                }
+                _ => out.push(e.clone()),
+            }
+        }
+        collect_mul(&t, &mut factors);
+        let mut deg = 0i64;
+        let mut coeff_parts = Vec::new();
+        for f in factors {
+            if matches!(&f, Expr::Var(v) if v == s) {
+                deg += 1;
+            } else if let Expr::Pow(b, exp) = &f
+                && matches!(b.as_ref(), Expr::Var(v) if v == s)
+            {
+                if let Expr::Const(r) = exp.as_ref()
+                    && Rat::is_integer(r)
+                {
+                    use num_traits::ToPrimitive;
+                    let d = r.to_integer().to_i64()?;
+                    if !(0..=2).contains(&d) {
+                        return None;
+                    }
+                    deg += d;
+                } else {
+                    return None;
+                }
+            } else if !f.variables().contains(&s.to_string()) {
+                coeff_parts.push(f);
+            } else {
+                return None;
+            }
+        }
+        let coeff = coeff_parts
+            .into_iter()
+            .reduce(Expr::mul)
+            .unwrap_or_else(|| Expr::int(1));
+        match deg {
+            0 => c0 = Expr::add(c0, signed(coeff)),
+            1 => c1 = Expr::add(c1, signed(coeff)),
+            2 => c2 = Expr::add(c2, signed(coeff)),
+            _ => return None,
+        }
+    }
+    let c2 = crate::simp::simp(&c2);
+    let c1 = crate::simp::simp(&c1);
+    let c0 = crate::simp::simp(&c0);
+    if c2.is_zero() {
+        None
+    } else {
+        Some((c2, c1, c0))
+    }
 }
 
 /// Helper: check if `expr` is of the form $s^2$

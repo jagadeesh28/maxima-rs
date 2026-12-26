@@ -390,6 +390,45 @@ pub fn gruntz_rewrite(expr: &Expr, var: &str) -> Expr {
                     gruntz_ln(u.clone()),
                     Expr::div(Expr::int(1), Expr::mul(Expr::int(2), u.clone())),
                 ),
+                (crate::specfn::SpecialFnKind::LogGamma, [u]) => {
+                    Expr::Call("log_gamma".to_string(), vec![u.clone()])
+                }
+                (crate::specfn::SpecialFnKind::Zeta, [u]) => {
+                    Expr::Call("zeta".to_string(), vec![u.clone()])
+                }
+                (crate::specfn::SpecialFnKind::LambertW, [u]) => {
+                    Expr::Call("lambert_w".to_string(), vec![u.clone()])
+                }
+                (crate::specfn::SpecialFnKind::ExpIntegralEi, _) => {
+                    Expr::Call("expintegral_ei".to_string(), nargs)
+                }
+                (crate::specfn::SpecialFnKind::ExpIntegralE1, _) => {
+                    Expr::Call("expintegral_e1".to_string(), nargs)
+                }
+                (crate::specfn::SpecialFnKind::ExpIntegralE, _) => {
+                    Expr::Call("expintegral_e".to_string(), nargs)
+                }
+                (crate::specfn::SpecialFnKind::ExpIntegralSi, _) => {
+                    Expr::Call("expintegral_si".to_string(), nargs)
+                }
+                (crate::specfn::SpecialFnKind::ExpIntegralCi, _) => {
+                    Expr::Call("expintegral_ci".to_string(), nargs)
+                }
+                (crate::specfn::SpecialFnKind::ExpIntegralShi, _) => {
+                    Expr::Call("expintegral_shi".to_string(), nargs)
+                }
+                (crate::specfn::SpecialFnKind::ExpIntegralChi, _) => {
+                    Expr::Call("expintegral_chi".to_string(), nargs)
+                }
+                (crate::specfn::SpecialFnKind::ExpIntegralLi, _) => {
+                    Expr::Call("expintegral_li".to_string(), nargs)
+                }
+                (crate::specfn::SpecialFnKind::GammaIncomplete, _) => {
+                    Expr::Call("gamma_incomplete".to_string(), nargs)
+                }
+                (crate::specfn::SpecialFnKind::GammaIncompleteLower, _) => {
+                    Expr::Call("gamma_incomplete_lower".to_string(), nargs)
+                }
                 _ => Expr::SpecialFn(*kind, nargs),
             }
         }

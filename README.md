@@ -6,7 +6,26 @@ Converts legacy Maxima algebraic knowledge into an [`egg`](https://crates.io/cra
 
 ---
 
-## Current Status: Phase 53 Complete ✅ (v0.2.0)
+## Current Status: Phase F07 Complete ✅ (v0.2.0)
+
+Live upstream Maxima 5.50.0 `.mac` parity scoreboard ([`docs/audits/PARITY_SCOREBOARD.md`](docs/audits/PARITY_SCOREBOARD.md)): **4,176 / 6,485 total pairs (64.4% total, 78.4% supported)**.
+
+### Roadmap: Phases F03–F10 (1:1 Maxima 5.50.0 Core Parity)
+
+| Phase | Workstream | Gate | Status | Summary |
+|-------|------------|------|--------|---------|
+| **F03** | Simplifier, Ordering, Branch Cuts & Pattern Rules | `G-F03` | ✅ Closed | Canonical n-ary `simp/`, `great`, `sqrtdenest`, `round`, `diff_invtrig`, `pattern/` (`matchdeclare`, `tellsimp*`, `defrule`) |
+| **F04** | Deductive Assumptions, Complex Split & Number Theory | `G-F04` | ✅ Closed | `assume` contexts, `compar`/`db`, `rectform`/`conjugate`, `numth`/`ifactor` |
+| **F05** | CRE, Algebraic Number Fields & Multivariate Factoring | `G-F05` | ✅ Closed | `rat3a`–`rat3e` CRE, `ezgcd`, multivariate `factor`, `algfac`, `bfloat`, `eval` |
+| **F06** | Transcendental Risch, Irrational & Contour Integration | `G-F06` | ✅ Closed | `risch`, `irinte`, `defint` contour residues (`rtest_integrate` 754/887 = 85.0%, `rtestint` 248/356 = 69.7%, `rtest_integrate_special` 50/53 = 94.3%) |
+| **F07** | Gruntz/Tlimit Limits, Puiseux/Padé Series & Symbolic Sums | `G-F07` | ✅ Closed | `limit/{mod,mrv,tlimit}.rs`, `series/{mod,puiseux,pade,powerseries}.rs`, `sum/{mod,simpsum,gosper}.rs`, `Value::Taylor` (`rtest_limit` 217/289 = 75.1%, `rtest_limit_gruntz` 78/103 = 75.7%, `rtest_limit_wester` 12/16 = 75.0%, `rtest_taylor` 171/242 = 70.7%, `rtest_powerseries` 49/73 = 67.1%, `rtestsum` 216/343 = 63.0%)* |
+| **F08** | Special Functions, Elliptic, ExpIntegral, Hypergeometric & Laplace | `G-F08` | ⏳ Next | `gamma`, `bessel`, `ellipt`, `expintegral`, `hgfred`/`specint`, `laplac`/`ilt` |
+| **F09** | Groebner/Subresultant `algsys`, Numerical Roots, ODE & Matrix/Dot | `G-F09` | ⏳ Planned | `algsys`, `cpoly`, `ode2`/`desolve`, `matrix`/`mdot` |
+| **F10** | Display/Export, High-Value `share/` & Full CI Parity | `G-F10` | ⏳ Planned | `mactex`, `displa`, `grind`, `fortran`, `testsuite.lisp`, `share/` |
+
+<sub>\* `phase_f07_parity_gates` passed 6/6 (`rtest_limit_gruntz.mac` 78/103 = 75.7%). In the combined scoreboard run, `rtest_limit_gruntz.mac` scored 77/103 (74.8%) due to Pair #8 hitting the per-eval deadline under load.</sub>
+
+### Historical Foundation: Phases 1–53 Complete ✅
 
 | Phase | Feature | Status | Summary |
 |-------|---------|--------|---------|
@@ -155,15 +174,31 @@ The workspace is designed with modular feature gates to keep compile times fast 
 
 | Feature | Default | Description | Key Dependencies |
 |---------|---------|-------------|------------------|
-| `core` (base) | Always | Foundational `Expr` AST and exact rational arithmetic | `num-rational`, `num-bigint`, `num-traits` |
+| `core` (base) | Always | Foundational `Expr` AST, exact rational arithmetic, and symbolic sums (`sum/`) | `num-rational`, `num-bigint`, `num-traits` |
 | `diff` | Yes | Analytical differentiation engine | *(None — pure AST)* |
 | `egraph` | Yes | E-graph equality saturation and FLOP-cost extraction | `egg = "0.9"` (optional) |
 | `cse` | Yes | Common subexpression elimination pass | *(None — pure AST)* |
 | `codegen` | Yes | TokenStream code generator | `proc-macro2`, `quote` (optional) |
-| `parser` | Yes | Maxima string & LaTeX math parsers | `winnow = "0.7"` (optional) |
+| `parser` | Yes | Maxima string & LaTeX math parsers | `winnow = "0.7"`, `thiserror` |
+| `pipeline` | Yes | High-level optimization pipeline (`diff`, `egraph`, `cse`, `codegen`) | *(feature bundle)* |
 | `tensor` | Yes | Tensor / Ricci Calculus extensions | *(None)* |
-| `macros` | Yes | Procedural macros (`sym_fn!`, `sym_eval!`) | `syn = "2"` |
-| `full` | Yes | Bundle enabling all features | All dependencies |
+| `poly` | Yes | Sparse distributed polynomials, CRE, GCD, factoring, `partfrac` | *(None)* |
+| `series` | Yes | Taylor, Laurent, Puiseux, Padé & `powerseries` (`poly`, `diff`) | *(None)* |
+| `limit` | Yes | Gruntz MRV, `tlimit`, directional & special limits (`series`, `poly`) | *(None)* |
+| `integrate` | Yes | Risch, rational/irrational & contour definite integration (`poly`, `diff`, `limit`) | *(None)* |
+| `solve` | Yes | Algebraic & ODE solvers (`poly`, `diff`) | *(None)* |
+| `cas` | Yes | High-level CAS facade (`poly`, `integrate`, `series`, `limit`, `solve`, `diff`, `egraph`) | *(feature bundle)* |
+| `bfloat` | Yes | Arbitrary-precision decimal floating point (`$fpprec`) | `dashu-float` |
+| `matrix` | Yes | Symbolic linear algebra & Bareiss algorithm (`poly`, `solve`) | `thiserror` |
+| `complex` | Yes | Complex arithmetic, `rectform`, `carg`/`cabs`, residues (`poly`, `series`, `diff`) | *(None)* |
+| `specfn` | Yes | Special functions & orthogonal polynomials (`diff`, `poly`) | *(None)* |
+| `transform` | Yes | Forward/inverse Laplace transforms & IVP/BVP (`diff`, `poly`, `solve`, `specfn`) | `thiserror` |
+| `assume` | Yes | Scoped deductive inference & assumption contexts | `thiserror` |
+| `pattern` | Yes | Pattern matching (`matchdeclare`, `tellsimp*`, `defrule`, `defmatch`) | *(None)* |
+| `numth` | Yes | Number theory, modular arithmetic, `ifactor`, sequences | *(None)* |
+| `eval` | Yes | Pure-Rust Maxima evaluator & runtime (`parser`, `cas`, `assume`, `complex`, `specfn`, `transform`, `matrix`, `pattern`, `numth`) | `thiserror` |
+| `macros` | Yes | Procedural macros (`sym_fn!`, `sym_eval!`) in `maxima-rs` | `syn = "2"` |
+| `full` | Yes | Bundle enabling all 22 `sym-core` features (and `macros` in `maxima-rs`) | All dependencies |
 
 ```toml
 # Minimal lightweight installation (just AST + calculus, no e-graphs or macros):
@@ -193,10 +228,11 @@ Current registry: **92 rules across 7 Maxima LISP files** (also exposed live via
 
 ## Workspace Structure
 
-- [`sym-core`](sym-core/) — Core engine: expression AST, rational constants, differentiation, e-graph rules, cost function, CSE, codegen.
+- [`sym-core`](sym-core/) — Core engine: expression AST, rational constants, canonical simplifier (`simp/`), differentiation, e-graph rules, CSE, codegen, `poly/`, `limit/`, `series/`, `sum/`, `integrate/`, `solve/`, `assume/`, `complex/`, `pattern/`, `numth/`, `eval/`.
 - [`sym-macros`](sym-macros/) — Procedural macro implementation (`sym_fn!`, `sym_eval!`).
 - [`maxima-rs`](maxima-rs/) — Public facade crate re-exporting the engine and macros.
 - [`maxima-web`](maxima-web/) — Interactive browser WebUI & JSON compute API (built with Axum).
+- [`tests`](tests/) (`maxima-tests`) — Integration tests, proptests, and the upstream `.mac` golden parity harness (`tests/integration/golden_parity.rs`).
 - [`docs/adr/`](docs/adr/) — Architectural Decision Records.
 - [`docs/audits/PARITY_SCOREBOARD.md`](docs/audits/PARITY_SCOREBOARD.md) — Automated Maxima 5.50 `.mac` parity scoreboard.
 - [`GLOSSARY.md`](GLOSSARY.md) — Canonical domain vocabulary.

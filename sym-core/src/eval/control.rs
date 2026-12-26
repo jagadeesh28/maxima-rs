@@ -1204,6 +1204,16 @@ pub fn eval_quoted(env: &Env, stmt: &Stmt) -> Value {
                             other => Value::Call(name.clone(), vec![other]),
                         };
                     }
+                    "hstep" if args.len() == 1 => {
+                        let inner = eval_quoted(env, &args[0]);
+                        if let Some(e) = inner.as_expr() {
+                            #[cfg(feature = "specfn")]
+                            if let Some(ev) = crate::specfn::hstep_eval(&e) {
+                                return Value::Expr(ev);
+                            }
+                        }
+                        return Value::Call(name.clone(), vec![inner]);
+                    }
                     _ => {}
                 }
                 let qargs = args.iter().map(|a| eval_quoted(env, a)).collect();

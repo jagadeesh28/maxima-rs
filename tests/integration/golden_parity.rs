@@ -2960,6 +2960,17 @@ fn golden_upstream_mac_parity_scoreboard() {
         "rtest_limit_wester.mac",
         "rtest_powerseries.mac",
         "rtestsum.mac",
+        // Phase F08 suites:
+        "rtest_gamma.mac",
+        "rtest_expintegral.mac",
+        "rtest_elliptic.mac",
+        "rtest_lambert_w.mac",
+        "rtest_zeta.mac",
+        "rtest_hstep.mac",
+        "rtest_sinc.mac",
+        "rtest_ilt.mac",
+        "rtesthyp.mac",
+        "rtest_hypgeo.mac",
     ];
 
     let mut total_all = 0usize;
@@ -3010,6 +3021,17 @@ fn golden_upstream_mac_parity_scoreboard() {
                 | "rtest_limit_wester.mac"
                 | "rtest_powerseries.mac"
                 | "rtestsum.mac"
+                | "rtest_gamma.mac"
+                | "rtest_expintegral.mac"
+                | "rtest_elliptic.mac"
+                | "rtest_lambert_w.mac"
+                | "rtest_zeta.mac"
+                | "rtest_hstep.mac"
+                | "rtest_sinc.mac"
+                | "rtest_ilt.mac"
+                | "rtesthyp.mac"
+                | "rtest_hypgeo.mac"
+                | "rtest_laplace.mac"
         ) {
             run_eval_suite(&p)
         } else {
@@ -3955,4 +3977,55 @@ fn phase_f07_parity_gates() {
         }
     }
     assert!(failures.is_empty(), "G-F07 failed: {failures:#?}");
+}
+
+// ---- Phase F08 gate -----------------------------------------------------
+#[test]
+fn phase_f08_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References/maxima-5.50.0/tests");
+    assert!(
+        dir.exists(),
+        "G-F08 cannot pass without the upstream suites"
+    );
+
+    // (suite, minimum Total Pass Rate = passed / total_pairs)
+    let gates = [
+        ("rtest_laplace.mac", 75.0),
+        ("rtest_ilt.mac", 80.0),
+        ("rtest_gamma.mac", 65.0),
+        ("rtest_expintegral.mac", 65.0),
+        ("rtest_elliptic.mac", 60.0),
+        ("rtest_lambert_w.mac", 75.0),
+        ("rtest_zeta.mac", 80.0),
+        ("rtest_hstep.mac", 80.0),
+        ("rtest_sinc.mac", 80.0),
+        ("rtesthyp.mac", 55.0),
+        ("rtest_hypgeo.mac", 55.0),
+    ];
+    let only = std::env::var("SUITE").ok();
+    let mut failures = Vec::new();
+    for (name, min) in gates {
+        if only.as_deref().is_some_and(|s| s != name) {
+            continue;
+        }
+        let st = run_eval_suite(&dir.join(name));
+        assert!(st.total_pairs > 0, "{name}: no pairs loaded");
+        let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
+        let supported = st.total_pairs.saturating_sub(st.unsupported).max(1);
+        let sup_rate = st.passed as f64 * 100.0 / supported as f64;
+        println!(
+            "F08 {name}: {}/{} ({rate:.1}% total, {sup_rate:.1}% supported, {} unsupported), need {min}%",
+            st.passed, st.total_pairs, st.unsupported
+        );
+        for (i, inp, exp, got) in &st.mismatch_samples {
+            println!("  #{i}: `{inp}` expected `{exp}` got `{got}`");
+        }
+        if rate < min {
+            failures.push(format!("{name} {rate:.1}% < {min}%"));
+        }
+    }
+    assert!(failures.is_empty(), "G-F08 failed: {failures:#?}");
 }
