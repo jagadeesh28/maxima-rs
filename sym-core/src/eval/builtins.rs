@@ -16,7 +16,12 @@ use crate::eval::nset;
 use crate::eval::value::{BoolOp, RelOp, Value, ordergreatp, orderlessp};
 use crate::expr::Expr;
 
-fn apply_integrate_flags(expr: &Expr, gamma_expand: bool, erf_rep: Option<&str>) -> Expr {
+fn apply_integrate_flags(
+    expr: &Expr,
+    gamma_expand: bool,
+    erf_rep: Option<&str>,
+    radexpand_all: bool,
+) -> Expr {
     if crate::cancel::is_cancelled() {
         return expr.clone();
     }
@@ -32,6 +37,60 @@ fn apply_integrate_flags(expr: &Expr, gamma_expand: bool, erf_rep: Option<&str>)
             _ => None,
         }
     };
+    // Under `erf_representation: erfi` + `radexpand: all`, rewrite
+    // `-(... * erf(lin / (2*sqrt(-a))) / (2*sqrt(-a)))` -> `(... * erfi(lin / (2*sqrt(a))) / (2*sqrt(a)))`
+    // (since `sqrt(-a) = %i * sqrt(a)` cancels `%i` in `erf(u) = -%i * erfi(%i * u)`).
+    if radexpand_all
+        && erf_rep == Some("erfi")
+        && let Expr::Neg(inner) = expr
+        && let Expr::Div(numer, den) = inner.as_ref()
+        && let Expr::Mul(two, sq_neg_a) = den.as_ref()
+        && matches!(two.as_ref(), Expr::Const(r) if *r == crate::rational::Rat::from_int(2))
+        && let Expr::Sqrt(neg_a) = sq_neg_a.as_ref()
+    {
+        let a_expr = match neg_a.as_ref() {
+            Expr::Neg(a) => (**a).clone(),
+            Expr::Mul(l, r) if matches!(l.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(-1)) => {
+                (**r).clone()
+            }
+            Expr::Mul(l, r) if matches!(r.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(-1)) => {
+                (**l).clone()
+            }
+            other => Expr::neg(other.clone()),
+        };
+        let mut replaced = false;
+        fn replace_erf_rad(e: &Expr, target_sq: &Expr, a_expr: &Expr, replaced: &mut bool) -> Expr {
+            match e {
+                Expr::Call(name, args) if name == "erf" && args.len() == 1 => {
+                    if let Expr::Div(lin, d) = &args[0]
+                        && let Expr::Mul(two, sq) = d.as_ref()
+                        && matches!(two.as_ref(), Expr::Const(r) if *r == crate::rational::Rat::from_int(2))
+                        && sq.as_ref() == target_sq
+                    {
+                        *replaced = true;
+                        let new_arg = Expr::div(
+                            (**lin).clone(),
+                            Expr::mul(Expr::int(2), Expr::sqrt(a_expr.clone())),
+                        );
+                        return Expr::Call("erfi".to_string(), vec![new_arg]);
+                    }
+                    e.clone()
+                }
+                Expr::Mul(l, r) => Expr::mul(
+                    replace_erf_rad(l, target_sq, a_expr, replaced),
+                    replace_erf_rad(r, target_sq, a_expr, replaced),
+                ),
+                _ => e.clone(),
+            }
+        }
+        let new_numer = replace_erf_rad(numer, sq_neg_a.as_ref(), &a_expr, &mut replaced);
+        if replaced {
+            return Expr::div(
+                apply_integrate_flags(&new_numer, gamma_expand, erf_rep, radexpand_all),
+                Expr::mul(Expr::int(2), Expr::sqrt(a_expr)),
+            );
+        }
+    }
     let rewrite_gamma = |a: &Expr, z: &Expr| -> Option<Expr> {
         if gamma_expand {
             if a.is_zero()
@@ -50,7 +109,8 @@ fn apply_integrate_flags(expr: &Expr, gamma_expand: bool, erf_rep: Option<&str>)
             }
         }
         let half = num_rational::BigRational::new(1.into(), 2.into());
-        if matches!(a, Expr::Const(r) if *r == half)
+        if gamma_expand
+            && matches!(a, Expr::Const(r) if *r == half)
             && erf_rep == Some("erfi")
             && let Some(u) = strip_neg(z)
         {
@@ -75,44 +135,49 @@ fn apply_integrate_flags(expr: &Expr, gamma_expand: bool, erf_rep: Option<&str>)
 
     match expr {
         Expr::Add(a, b) => Expr::add(
-            apply_integrate_flags(a, gamma_expand, erf_rep),
-            apply_integrate_flags(b, gamma_expand, erf_rep),
+            apply_integrate_flags(a, gamma_expand, erf_rep, radexpand_all),
+            apply_integrate_flags(b, gamma_expand, erf_rep, radexpand_all),
         ),
         Expr::Sub(a, b) => Expr::sub(
-            apply_integrate_flags(a, gamma_expand, erf_rep),
-            apply_integrate_flags(b, gamma_expand, erf_rep),
+            apply_integrate_flags(a, gamma_expand, erf_rep, radexpand_all),
+            apply_integrate_flags(b, gamma_expand, erf_rep, radexpand_all),
         ),
         Expr::Mul(a, b) => Expr::mul(
-            apply_integrate_flags(a, gamma_expand, erf_rep),
-            apply_integrate_flags(b, gamma_expand, erf_rep),
+            apply_integrate_flags(a, gamma_expand, erf_rep, radexpand_all),
+            apply_integrate_flags(b, gamma_expand, erf_rep, radexpand_all),
         ),
         Expr::Div(a, b) => Expr::div(
-            apply_integrate_flags(a, gamma_expand, erf_rep),
-            apply_integrate_flags(b, gamma_expand, erf_rep),
+            apply_integrate_flags(a, gamma_expand, erf_rep, radexpand_all),
+            apply_integrate_flags(b, gamma_expand, erf_rep, radexpand_all),
         ),
         Expr::Pow(a, b) => Expr::pow(
-            apply_integrate_flags(a, gamma_expand, erf_rep),
-            apply_integrate_flags(b, gamma_expand, erf_rep),
+            apply_integrate_flags(a, gamma_expand, erf_rep, radexpand_all),
+            apply_integrate_flags(b, gamma_expand, erf_rep, radexpand_all),
         ),
-        Expr::Neg(a) => Expr::neg(apply_integrate_flags(a, gamma_expand, erf_rep)),
+        Expr::Neg(a) => Expr::neg(apply_integrate_flags(
+            a,
+            gamma_expand,
+            erf_rep,
+            radexpand_all,
+        )),
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(crate::specfn::SpecialFnKind::GammaIncomplete, args) if args.len() == 2 => {
-            let a = apply_integrate_flags(&args[0], gamma_expand, erf_rep);
-            let z = apply_integrate_flags(&args[1], gamma_expand, erf_rep);
+            let a = apply_integrate_flags(&args[0], gamma_expand, erf_rep, radexpand_all);
+            let z = apply_integrate_flags(&args[1], gamma_expand, erf_rep, radexpand_all);
             rewrite_gamma(&a, &z).unwrap_or_else(|| {
                 Expr::SpecialFn(crate::specfn::SpecialFnKind::GammaIncomplete, vec![a, z])
             })
         }
         Expr::Call(name, args) if name == "gamma_incomplete" && args.len() == 2 => {
-            let a = apply_integrate_flags(&args[0], gamma_expand, erf_rep);
-            let z = apply_integrate_flags(&args[1], gamma_expand, erf_rep);
+            let a = apply_integrate_flags(&args[0], gamma_expand, erf_rep, radexpand_all);
+            let z = apply_integrate_flags(&args[1], gamma_expand, erf_rep, radexpand_all);
             rewrite_gamma(&a, &z).unwrap_or_else(|| Expr::Call(name.clone(), vec![a, z]))
         }
         #[cfg(feature = "specfn")]
         Expr::SpecialFn(crate::specfn::SpecialFnKind::Erf, args)
             if args.len() == 1 && erf_rep == Some("erfi") =>
         {
-            let u = apply_integrate_flags(&args[0], gamma_expand, erf_rep);
+            let u = apply_integrate_flags(&args[0], gamma_expand, erf_rep, radexpand_all);
             #[cfg(feature = "complex")]
             {
                 Expr::neg(Expr::mul(
@@ -126,7 +191,7 @@ fn apply_integrate_flags(expr: &Expr, gamma_expand: bool, erf_rep: Option<&str>)
             }
         }
         Expr::Call(name, args) if name == "erf" && args.len() == 1 && erf_rep == Some("erfi") => {
-            let u = apply_integrate_flags(&args[0], gamma_expand, erf_rep);
+            let u = apply_integrate_flags(&args[0], gamma_expand, erf_rep, radexpand_all);
             #[cfg(feature = "complex")]
             {
                 Expr::neg(Expr::mul(
@@ -192,7 +257,16 @@ pub fn try_eval_special_form(
             match eval_stmt(env, &args[0]) {
                 Ok(v) => Ok(Some(Value::List(vec![v]))),
                 Err(EvalError::Cancelled) => Err(EvalError::Cancelled),
-                Err(_) => Ok(Some(Value::List(vec![]))),
+                Err(e) => {
+                    env.set_var(
+                        "error",
+                        Value::List(vec![Value::Str(match e {
+                            EvalError::Runtime(msg) => msg,
+                            other => other.to_string(),
+                        })]),
+                    );
+                    Ok(Some(Value::List(vec![])))
+                }
             }
         }
         "define" => {
@@ -3146,8 +3220,9 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     let res = crate::integrate::integrate(&resolved, var);
                     let gamma_expand = env.effective_gamma_expand();
                     let erf_rep = env.effective_erf_representation();
+                    let radexpand_all = env.simp_ctx().radexpand == crate::simp::RadExpandMode::All;
                     let res = if gamma_expand || erf_rep.is_some() {
-                        apply_integrate_flags(&res, gamma_expand, erf_rep.as_deref())
+                        apply_integrate_flags(&res, gamma_expand, erf_rep.as_deref(), radexpand_all)
                     } else {
                         res
                     };
@@ -3183,7 +3258,7 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                             Ok(Value::Expr(val))
                         }
                         crate::integrate::defint::DefiniteResult::Divergent => {
-                            Err(EvalError::Runtime("integral is divergent".into()))
+                            Err(EvalError::Runtime("defint: integral is divergent.".into()))
                         }
                         crate::integrate::defint::DefiniteResult::Unevaluated => {
                             Ok(Value::Call("integrate".into(), args))
@@ -3223,7 +3298,7 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                             Ok(Value::Expr(val))
                         }
                         crate::integrate::defint::DefiniteResult::Divergent => {
-                            Err(EvalError::Runtime("integral is divergent".into()))
+                            Err(EvalError::Runtime("defint: integral is divergent.".into()))
                         }
                         crate::integrate::defint::DefiniteResult::Unevaluated => {
                             Ok(Value::Call("integrate".into(), args))
@@ -3249,8 +3324,9 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     let res = crate::integrate::integrate(&resolved, var);
                     let gamma_expand = env.effective_gamma_expand();
                     let erf_rep = env.effective_erf_representation();
+                    let radexpand_all = env.simp_ctx().radexpand == crate::simp::RadExpandMode::All;
                     let res = if gamma_expand || erf_rep.is_some() {
-                        apply_integrate_flags(&res, gamma_expand, erf_rep.as_deref())
+                        apply_integrate_flags(&res, gamma_expand, erf_rep.as_deref(), radexpand_all)
                     } else {
                         res
                     };

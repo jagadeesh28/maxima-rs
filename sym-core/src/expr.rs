@@ -934,6 +934,86 @@ impl Expr {
                         None
                     }
                 }
+                ("sum", [body, idx, lower, upper]) => {
+                    let Expr::Var(idx_name) = idx else {
+                        return None;
+                    };
+                    let lo_f = lower.eval(env)?;
+                    let hi_f = upper.eval(env)?;
+                    if !lo_f.is_finite() || !hi_f.is_finite() {
+                        return None;
+                    }
+                    let lo = lo_f.round() as i64;
+                    let hi = hi_f.round() as i64;
+                    if (lo_f - lo as f64).abs() > 1e-9 || (hi_f - hi as f64).abs() > 1e-9 {
+                        return None;
+                    }
+                    if hi < lo {
+                        return Some(0.0);
+                    }
+                    if hi - lo > 64 {
+                        return None;
+                    }
+                    let mut local_env = env.clone();
+                    let mut acc = 0.0_f64;
+                    for k in lo..=hi {
+                        if crate::cancel::is_cancelled() {
+                            return None;
+                        }
+                        local_env.insert(idx_name.clone(), k as f64);
+                        let term = body.eval(&local_env)?;
+                        if !term.is_finite() {
+                            return None;
+                        }
+                        acc += term;
+                    }
+                    acc.is_finite().then_some(acc)
+                }
+                ("expintegral_si", [a]) => {
+                    let x = a.eval(env)?;
+                    if !x.is_finite() {
+                        return None;
+                    }
+                    let ax = x.abs();
+                    if ax <= 12.0 {
+                        // Si(x) = sum_{k>=0} (-1)^k * x^(2k+1) / ((2k+1) * (2k+1)!)
+                        let mut term = x;
+                        let mut sum = x;
+                        let neg_x2 = -(x * x);
+                        for k in 1..=60_usize {
+                            let d = (2 * k) as f64;
+                            term *= neg_x2 / (d * (d + 1.0));
+                            let add = term / (d + 1.0);
+                            sum += add;
+                            if add.abs() < 1e-15 * (1.0 + sum.abs()) {
+                                break;
+                            }
+                        }
+                        sum.is_finite().then_some(sum)
+                    } else {
+                        None
+                    }
+                }
+                #[cfg(feature = "specfn")]
+                ("expintegral_e", [v_e, z_e]) => {
+                    // E_v(z) = z^(v - 1) * Gamma(1 - v, z) for z > 0
+                    let v = v_e.eval(env)?;
+                    let z = z_e.eval(env)?;
+                    if !v.is_finite() || !z.is_finite() || z <= 0.0 {
+                        return None;
+                    }
+                    let g = crate::specfn::gamma::gamma_incomplete_f64(1.0 - v, z)?;
+                    let res = z.powf(v - 1.0) * g;
+                    res.is_finite().then_some(res)
+                }
+                ("log" | "ln", [a_e]) => {
+                    let v = a_e.eval(env)?;
+                    (v > 0.0).then(|| v.ln()).filter(|x| x.is_finite())
+                }
+                ("sqrt", [a_e]) => {
+                    let v = a_e.eval(env)?;
+                    (v >= 0.0).then(|| v.sqrt()).filter(|x| x.is_finite())
+                }
                 _ => None,
             },
         }

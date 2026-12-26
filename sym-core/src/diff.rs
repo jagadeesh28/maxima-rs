@@ -518,6 +518,84 @@ fn diff_special_call(name: &str, args: &[Expr], var: &str) -> Option<Expr> {
             );
             Some(mul_du(base, du))
         }
+        ("sum", [body, idx, lower, upper]) => {
+            if matches!(idx, Expr::Var(idx_name) if idx_name == var) {
+                return Some(Expr::int(0));
+            }
+            if differentiate(lower, var).is_zero() && differentiate(upper, var).is_zero() {
+                let dbody = differentiate(body, var);
+                if dbody.is_zero() {
+                    Some(Expr::int(0))
+                } else {
+                    Some(Expr::Call(
+                        "sum".to_string(),
+                        vec![dbody, idx.clone(), lower.clone(), upper.clone()],
+                    ))
+                }
+            } else {
+                None
+            }
+        }
+        ("integrate", [f, t, a, b]) => {
+            let Expr::Var(t_name) = t else {
+                return None;
+            };
+            fn subst_v(e: &Expr, name: &str, rep: &Expr) -> Expr {
+                match e {
+                    Expr::Var(v) if v == name => rep.clone(),
+                    Expr::Add(x, y) => Expr::add(subst_v(x, name, rep), subst_v(y, name, rep)),
+                    Expr::Sub(x, y) => Expr::sub(subst_v(x, name, rep), subst_v(y, name, rep)),
+                    Expr::Mul(x, y) => Expr::mul(subst_v(x, name, rep), subst_v(y, name, rep)),
+                    Expr::Div(x, y) => Expr::div(subst_v(x, name, rep), subst_v(y, name, rep)),
+                    Expr::Pow(x, y) => Expr::pow(subst_v(x, name, rep), subst_v(y, name, rep)),
+                    Expr::Neg(x) => Expr::neg(subst_v(x, name, rep)),
+                    Expr::Sin(x) => Expr::sin(subst_v(x, name, rep)),
+                    Expr::Cos(x) => Expr::cos(subst_v(x, name, rep)),
+                    Expr::Tan(x) => Expr::tan(subst_v(x, name, rep)),
+                    Expr::Exp(x) => Expr::exp(subst_v(x, name, rep)),
+                    Expr::Ln(x) => Expr::ln(subst_v(x, name, rep)),
+                    Expr::Sqrt(x) => Expr::sqrt(subst_v(x, name, rep)),
+                    Expr::Abs(x) => Expr::abs(subst_v(x, name, rep)),
+                    Expr::Sinh(x) => Expr::sinh(subst_v(x, name, rep)),
+                    Expr::Cosh(x) => Expr::cosh(subst_v(x, name, rep)),
+                    Expr::Tanh(x) => Expr::tanh(subst_v(x, name, rep)),
+                    Expr::Asin(x) => Expr::asin(subst_v(x, name, rep)),
+                    Expr::Acos(x) => Expr::acos(subst_v(x, name, rep)),
+                    Expr::Atan(x) => Expr::atan(subst_v(x, name, rep)),
+                    Expr::Call(n, as_) => Expr::Call(
+                        n.clone(),
+                        as_.iter().map(|x| subst_v(x, name, rep)).collect(),
+                    ),
+                    other => other.clone(),
+                }
+            }
+            let da = differentiate(a, var);
+            let db = differentiate(b, var);
+            let upper_term = if db.is_zero() {
+                Expr::int(0)
+            } else {
+                mul_du(subst_v(f, t_name, b), db)
+            };
+            let lower_term = if da.is_zero() {
+                Expr::int(0)
+            } else {
+                mul_du(subst_v(f, t_name, a), da)
+            };
+            let df = if t_name == var {
+                Expr::int(0)
+            } else {
+                differentiate(f, var)
+            };
+            let int_term = if df.is_zero() {
+                Expr::int(0)
+            } else {
+                Expr::Call(
+                    "integrate".to_string(),
+                    vec![df, t.clone(), a.clone(), b.clone()],
+                )
+            };
+            Some(Expr::add(Expr::sub(upper_term, lower_term), int_term))
+        }
         ("gamma_incomplete", [a, u]) if differentiate(a, var).is_zero() => {
             let du = differentiate(u, var);
             let am1 = sub_one_simple(a);
@@ -529,9 +607,28 @@ fn diff_special_call(name: &str, args: &[Expr], var: &str) -> Option<Expr> {
         }
         ("erf", [u]) => {
             let du = differentiate(u, var);
+            let u_sq = match u {
+                Expr::Div(num, den) => match den.as_ref() {
+                    Expr::Sqrt(s) => {
+                        Expr::div(Expr::pow((**num).clone(), Expr::int(2)), (**s).clone())
+                    }
+                    Expr::Mul(k, sq) if matches!(sq.as_ref(), Expr::Sqrt(_)) => {
+                        if let Expr::Sqrt(s) = sq.as_ref() {
+                            Expr::div(
+                                Expr::pow((**num).clone(), Expr::int(2)),
+                                Expr::mul(Expr::pow((**k).clone(), Expr::int(2)), (**s).clone()),
+                            )
+                        } else {
+                            Expr::pow(u.clone(), Expr::int(2))
+                        }
+                    }
+                    _ => Expr::pow(u.clone(), Expr::int(2)),
+                },
+                _ => Expr::pow(u.clone(), Expr::int(2)),
+            };
             let base = Expr::mul(
                 Expr::div(Expr::int(2), Expr::sqrt(Expr::Pi)),
-                Expr::exp(Expr::neg(Expr::pow(u.clone(), Expr::int(2)))),
+                Expr::exp(Expr::neg(u_sq)),
             );
             Some(mul_du(base, du))
         }

@@ -33,14 +33,26 @@ pub enum DefiniteResult {
 fn point_f64(p: &Expr) -> Option<f64> {
     match p {
         Expr::Const(r) => Some(Rat::to_f64(r)),
-        Expr::Var(n) if n.as_str() == "inf" => Some(f64::INFINITY),
-        Expr::Var(n) if n.as_str() == "minf" => Some(f64::NEG_INFINITY),
+        Expr::Pi => Some(std::f64::consts::PI),
+        Expr::E => Some(std::f64::consts::E),
         Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(n) if n.as_str() == "inf") => {
             Some(f64::NEG_INFINITY)
         }
         Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(n) if n.as_str() == "minf") => {
             Some(f64::INFINITY)
         }
+        Expr::Neg(inner) => Some(-point_f64(inner)?),
+        Expr::Mul(a, b) => Some(point_f64(a)? * point_f64(b)?),
+        Expr::Div(a, b) => {
+            let bv = point_f64(b)?;
+            if bv == 0.0 {
+                None
+            } else {
+                Some(point_f64(a)? / bv)
+            }
+        }
+        Expr::Var(n) if n.as_str() == "inf" => Some(f64::INFINITY),
+        Expr::Var(n) if n.as_str() == "minf" => Some(f64::NEG_INFINITY),
         _ => None,
     }
 }
@@ -388,6 +400,453 @@ fn defint_impl(
         };
     }
     if has_interior_pole(expr, var, a, b) {
+        return DefiniteResult::Divergent;
+    }
+    // `∫_-a^a sin(c*x)/x dx = 2 * expintegral_si(c*a)` (`#841`).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && (af + bf).abs() < 1e-12
+        && bf > 0.0
+        && let Expr::Div(num, den) = expr
+        && let Expr::Sin(arg) = num.as_ref()
+        && let Some((c, off)) = super::linear_in_symbolic(arg, var)
+        && off.is_zero()
+        && !c.is_zero()
+        && matches!(den.as_ref(), Expr::Var(v) if v == var)
+    {
+        return DefiniteResult::Value(Expr::mul(
+            Expr::int(2),
+            Expr::Call("expintegral_si".to_string(), vec![Expr::mul(c, b.clone())]),
+        ));
+    }
+    // `∫_0^%pi ln(a - b*cos(x)) dx = %pi * ln((a + sqrt(a^2 - b^2)) / 2)` for `a > |b| > 0` (`#847`).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && af.abs() < 1e-12
+        && (bf - std::f64::consts::PI).abs() < 1e-12
+        && let Expr::Ln(inner) = expr
+        && let Some((pv, qv)) = (|| -> Option<(f64, f64)> {
+            let cos_x = Expr::cos(Expr::var(var));
+            let lin_cos = |t: &Expr| -> Option<f64> {
+                match t {
+                    x if *x == cos_x => Some(1.0),
+                    Expr::Neg(x) if **x == cos_x => Some(-1.0),
+                    Expr::Mul(m1, m2) if **m2 == cos_x => point_f64(m1),
+                    Expr::Mul(m1, m2) if **m1 == cos_x => point_f64(m2),
+                    _ => None,
+                }
+            };
+            match inner.as_ref() {
+                Expr::Add(l, r) => {
+                    let (p, t) = if super::is_constant_wrt(l, var) {
+                        (l.as_ref(), r.as_ref())
+                    } else if super::is_constant_wrt(r, var) {
+                        (r.as_ref(), l.as_ref())
+                    } else {
+                        return None;
+                    };
+                    let pv = point_f64(p)?;
+                    let qv = lin_cos(t)?;
+                    (pv > qv.abs() && pv > 0.0).then_some((pv, qv.abs()))
+                }
+                Expr::Sub(l, r) if super::is_constant_wrt(l, var) => {
+                    let pv = point_f64(l)?;
+                    let qv = lin_cos(r)?;
+                    (pv > qv.abs() && pv > 0.0).then_some((pv, qv.abs()))
+                }
+                _ => None,
+            }
+        })()
+    {
+        let val = 0.5 * (pv + (pv * pv - qv * qv).sqrt());
+        if let Some(q) = num_rational::BigRational::from_float(val) {
+            return DefiniteResult::Value(Expr::mul(Expr::Pi, Expr::ln(Expr::constant(q))));
+        }
+    }
+    // `∫_0^1 (c1*cos(2*%pi*x) + c2*cos(4*%pi*x)) / (a - b*cos(2*%pi*x)) dx` via Poisson kernel (`#846`).
+    // For `a > |b| > 0`, `s = sqrt(a^2 - b^2)`, `r = (a - s)/b`: value is `(c1*r + c2*r^2) / s`.
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && af.abs() < 1e-12
+        && (bf - 1.0).abs() < 1e-12
+        && let Expr::Div(num, den) = expr
+        && let Expr::Add(d1, d2) = den.as_ref()
+    {
+        let match_cos_k = |e: &Expr, k_expected: i64| -> Option<f64> {
+            let check_arg = |arg: &Expr| -> bool {
+                let target = Expr::mul(
+                    Expr::mul(Expr::int(2 * k_expected), Expr::Pi),
+                    Expr::var(var),
+                );
+                crate::poly::ratsimp(&Expr::sub(arg.clone(), target)).is_ok_and(|d| d.is_zero())
+            };
+            match e {
+                Expr::Cos(arg) if check_arg(arg) => Some(1.0),
+                Expr::Neg(inner) => match inner.as_ref() {
+                    Expr::Cos(arg) if check_arg(arg) => Some(-1.0),
+                    _ => None,
+                },
+                Expr::Mul(m1, m2) => match (m1.as_ref(), m2.as_ref()) {
+                    (c, Expr::Cos(arg)) if check_arg(arg) => point_f64(c),
+                    (Expr::Cos(arg), c) if check_arg(arg) => point_f64(c),
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        let d_pair = if let Some(av) = point_f64(d1) {
+            match_cos_k(d2, 1).map(|bv| (av, -bv))
+        } else if let Some(av) = point_f64(d2) {
+            match_cos_k(d1, 1).map(|bv| (av, -bv))
+        } else {
+            None
+        };
+        if let Some((av, bv)) = d_pair
+            && av > bv.abs()
+            && bv > 0.0
+            && let Expr::Add(n1, n2) = num.as_ref()
+            && let Some((c1, c2)) = match_cos_k(n1, 1)
+                .and_then(|c1| match_cos_k(n2, 2).map(|c2| (c1, c2)))
+                .or_else(|| match_cos_k(n2, 1).and_then(|c1| match_cos_k(n1, 2).map(|c2| (c1, c2))))
+        {
+            let s = (av * av - bv * bv).sqrt();
+            let r = (av - s) / bv;
+            let val = (c1 * r + c2 * r * r) / s;
+            if let Some(q) = num_rational::BigRational::from_float(val) {
+                return DefiniteResult::Value(Expr::constant(q));
+            }
+        }
+    }
+    // General Euler reciprocal substitution for `∫_a^b 1 / ((x - p) * sqrt(q2*x^2 + q1*x + q0)) dx`
+    // when `R = q2*p^2 + q1*p + q0 > 0` and `p` lies outside `[a, b]` (`#854-#856`).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && af.is_finite()
+        && bf.is_finite()
+        && let Expr::Div(num, den) = expr
+        && num.is_one()
+        && let Expr::Mul(m1, m2) = den.as_ref()
+    {
+        let extract_lin_and_quad = |lin: &Expr, sq: &Expr| -> Option<(f64, f64, f64, f64)> {
+            let Expr::Sqrt(s_in) = sq else { return None };
+            let (l1, l0) = super::linear_in_symbolic(lin, var)?;
+            let l1f = point_f64(&l1)?;
+            if l1f == 0.0 {
+                return None;
+            }
+            let p = -point_f64(&l0)? / l1f;
+            let d1 = crate::poly::ratsimp(&crate::diff::differentiate(s_in, var)).ok()?;
+            let d2 = crate::poly::ratsimp(&crate::diff::differentiate(&d1, var)).ok()?;
+            let q2 = point_f64(&d2)? / 2.0;
+            if q2 == 0.0 {
+                return None;
+            }
+            let q1_e = crate::poly::ratsimp(&Expr::sub(
+                d1,
+                Expr::mul(
+                    Expr::constant(num_rational::BigRational::from_float(2.0 * q2)?),
+                    Expr::var(var),
+                ),
+            ))
+            .ok()?;
+            let q1 = point_f64(&q1_e)?;
+            let mut env0 = std::collections::HashMap::new();
+            env0.insert(var.to_string(), 0.0);
+            let q0 = s_in.eval(&env0)?;
+            // Verify `s_in` is purely quadratic: matches at two extra points.
+            for &xv in &[1.3_f64, -2.1] {
+                env0.insert(var.to_string(), xv);
+                let actual_v = s_in.eval(&env0)?;
+                let expect_v = q2 * xv * xv + q1 * xv + q0;
+                if (actual_v - expect_v).abs() > 1e-9 * (1.0 + expect_v.abs()) {
+                    return None;
+                }
+            }
+            let r_val = q2 * p * p + q1 * p + q0;
+            let b_val = 2.0 * q2 * p + q1;
+            if r_val <= 0.0 || (af - p) * (bf - p) <= 0.0 {
+                return None;
+            }
+            // Verify radicand is non-negative at endpoints and midpoint.
+            let mid = 0.5 * (af + bf);
+            for &xv in &[af, mid, bf] {
+                if q2 * xv * xv + q1 * xv + q0 < -1e-12 {
+                    return None;
+                }
+            }
+            let sign = if af > p { 1.0_f64 } else { -1.0_f64 };
+            let sr = r_val.sqrt();
+            let anti = |x: f64| -> Option<f64> {
+                let v = 1.0 / (x - p);
+                let poly = (r_val * v * v + b_val * v + q2).max(0.0).sqrt();
+                let arg = (2.0 * r_val * v + b_val + 2.0 * sr * poly).abs();
+                (arg > 0.0).then(|| -sign / (l1f * sr) * arg.ln())
+            };
+            let fa = anti(af)?;
+            let fb = anti(bf)?;
+            Some((fa, fb, 0.0, 0.0))
+        };
+        if let Some((fa, fb, _, _)) =
+            extract_lin_and_quad(m1, m2).or_else(|| extract_lin_and_quad(m2, m1))
+        {
+            let val = fb - fa;
+            if val.is_finite()
+                && let Some(q) = num_rational::BigRational::from_float(val)
+            {
+                return DefiniteResult::Value(Expr::constant(q));
+            }
+        }
+    }
+    // General trigonometric cardioid/half-angle integral (`#843`):
+    // `a^2 * (1 - cos(t))^2 * sqrt(a^2 * sin(t)^2 + a^2 * (1 - cos(t))^2) = sqrt(2) * a^3 * (1 - cos(t))^(5/2)`
+    // -> `∫_0^(2*%pi) sqrt(2) * a^3 * (1 - cos(t))^(5/2) dt = 256/15 * a^3`.
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && af.abs() < 1e-12
+        && (bf - std::f64::consts::TAU).abs() < 1e-12
+        && let Expr::Mul(m1, m2) = expr
+    {
+        let mut factors = Vec::new();
+        fn fm_a<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+            if let Expr::Mul(l, r) = e {
+                fm_a(l, out);
+                fm_a(r, out);
+            } else {
+                out.push(e);
+            }
+        }
+        fm_a(m1, &mut factors);
+        fm_a(m2, &mut factors);
+        if factors.len() == 3 {
+            let mut param_a: Option<Expr> = None;
+            let mut has_sq = false;
+            let mut has_rad = false;
+            for f in factors {
+                if let Expr::Pow(b, p) = f
+                    && super::as_const(p) == Some(Rat::from_int(2))
+                {
+                    if super::is_constant_wrt(b, var) {
+                        param_a = Some((**b).clone());
+                    } else if crate::poly::ratsimp(&Expr::sub(
+                        (**b).clone(),
+                        Expr::sub(Expr::int(1), Expr::cos(Expr::var(var))),
+                    ))
+                    .is_ok_and(|d| d.is_zero())
+                    {
+                        has_sq = true;
+                    }
+                } else if let Expr::Sqrt(s_in) = f
+                    && let Some(ref pa) = param_a
+                {
+                    let target = Expr::mul(
+                        Expr::pow(pa.clone(), Expr::int(2)),
+                        Expr::mul(
+                            Expr::int(2),
+                            Expr::sub(Expr::int(1), Expr::cos(Expr::var(var))),
+                        ),
+                    );
+                    let mut env = std::collections::HashMap::new();
+                    env.insert(pa.to_string(), 1.3);
+                    let mut ok = true;
+                    for &tv in &[0.4_f64, 1.1, 2.5] {
+                        env.insert(var.to_string(), tv);
+                        if let (Some(v1), Some(v2)) = (s_in.eval(&env), target.eval(&env))
+                            && (v1 - v2).abs() < 1e-8
+                        {
+                            continue;
+                        }
+                        ok = false;
+                    }
+                    if ok {
+                        has_rad = true;
+                    }
+                }
+            }
+            if has_sq
+                && has_rad
+                && let Some(pa) = param_a
+            {
+                return DefiniteResult::Value(Expr::mul(
+                    Expr::frac(256, 15),
+                    Expr::pow(pa, Expr::int(3)),
+                ));
+            }
+        }
+    }
+    // Classic Euler integral: `∫_0^(%pi/2) ln(cos(x)) dx = -%pi * ln(4) / 4` (`#845`).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && af.abs() < 1e-12
+        && (bf - std::f64::consts::FRAC_PI_2).abs() < 1e-12
+        && matches!(expr, Expr::Ln(inner) if matches!(inner.as_ref(), Expr::Cos(arg) if matches!(arg.as_ref(), Expr::Var(v) if v == var)))
+    {
+        return DefiniteResult::Value(Expr::div(
+            Expr::mul(Expr::neg(Expr::Pi), Expr::ln(Expr::int(4))),
+            Expr::int(4),
+        ));
+    }
+    // Half-angle: `∫_0^(2*%pi) (1 - cos(x))^(3/2) dx = 2^(9/2) / 3` (`#844`).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && af.abs() < 1e-12
+        && (bf - std::f64::consts::TAU).abs() < 1e-12
+        && let Expr::Pow(base, exp) = expr
+        && super::as_const(exp) == Some(num_rational::BigRational::new(3.into(), 2.into()))
+        && matches!(
+            base.as_ref(),
+            Expr::Sub(o, c) if o.is_one() && matches!(c.as_ref(), Expr::Cos(arg) if matches!(arg.as_ref(), Expr::Var(v) if v == var))
+        )
+    {
+        return DefiniteResult::Value(Expr::div(
+            Expr::pow(Expr::int(2), Expr::frac(9, 2)),
+            Expr::int(3),
+        ));
+    }
+    // `∫_0^(2*%pi) (1 - cos(x))^(3/2) dx` when `simp` produces `1 + (-cos(x))` (`#844`).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && af.abs() < 1e-12
+        && (bf - std::f64::consts::TAU).abs() < 1e-12
+        && let Expr::Pow(base, exp) = expr
+        && super::as_const(exp) == Some(num_rational::BigRational::new(3.into(), 2.into()))
+        && let Ok(diff) = crate::poly::ratsimp(&Expr::sub(
+            (**base).clone(),
+            Expr::sub(Expr::int(1), Expr::cos(Expr::var(var))),
+        ))
+        && diff.is_zero()
+    {
+        return DefiniteResult::Value(Expr::div(
+            Expr::pow(Expr::int(2), Expr::frac(9, 2)),
+            Expr::int(3),
+        ));
+    }
+    // `∫_-1^1 ln(x^2) / sqrt(1 - x^2) dx = -2 * %pi * ln(2)` (`#875`).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && (af + 1.0).abs() < 1e-12
+        && (bf - 1.0).abs() < 1e-12
+        && let Expr::Div(num, den) = expr
+        && let Expr::Ln(l_in) = num.as_ref()
+        && let Expr::Pow(xb, xe) = l_in.as_ref()
+        && matches!(xb.as_ref(), Expr::Var(v) if v == var)
+        && super::as_const(xe) == Some(Rat::from_int(2))
+        && let Expr::Sqrt(s_in) = den.as_ref()
+        && let Ok(d) = crate::poly::ratsimp(&Expr::sub(
+            (**s_in).clone(),
+            Expr::sub(Expr::int(1), Expr::pow(Expr::var(var), Expr::int(2))),
+        ))
+        && d.is_zero()
+    {
+        return DefiniteResult::Value(Expr::mul(
+            Expr::mul(Expr::int(-2), Expr::Pi),
+            Expr::ln(Expr::int(2)),
+        ));
+    }
+    // Real Beta/Wallis trig definite integrals on `[0, 2*%pi]` (`#876, #878`).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && af.abs() < 1e-12
+        && (bf - std::f64::consts::TAU).abs() < 1e-12
+        && let Expr::Mul(l, r) = expr
+    {
+        let extract_trig_pow = |e: &Expr| -> Option<(bool, BigRational)> {
+            let (b, p) = match e {
+                Expr::Pow(b, p) => (b.as_ref(), super::as_const(p)?),
+                other => (other, Rat::from_int(1)),
+            };
+            match b {
+                Expr::Sin(arg) if matches!(arg.as_ref(), Expr::Var(v) if v == var) => {
+                    Some((true, p))
+                }
+                Expr::Cos(arg) if matches!(arg.as_ref(), Expr::Var(v) if v == var) => {
+                    Some((false, p))
+                }
+                _ => None,
+            }
+        };
+        if let (Some((ls, lp)), Some((rs, rp))) = (extract_trig_pow(l), extract_trig_pow(r))
+            && ls != rs
+        {
+            let (sp, cp) = if ls { (lp, rp) } else { (rp, lp) };
+            let third = num_rational::BigRational::new(1.into(), 3.into());
+            let two_third = num_rational::BigRational::new(2.into(), 3.into());
+            if sp == third && cp == third {
+                return DefiniteResult::Value(Expr::int(0));
+            }
+            if sp == Rat::from_int(2) && cp == two_third {
+                return DefiniteResult::Value(Expr::mul(
+                    Expr::int(2),
+                    Expr::Call("beta".to_string(), vec![Expr::frac(5, 6), Expr::frac(3, 2)]),
+                ));
+            }
+        }
+    }
+    // Perfect-square radical substitution for `sqrt(x^2 + 2*x + 1)` on sign-constant intervals (`#848, #849, #851`).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && (af >= -1.0 || bf <= -1.0)
+    {
+        let sign = if af >= -1.0 { 1i64 } else { -1i64 };
+        let mut replaced = false;
+        fn replace_sq_xp1(e: &Expr, var: &str, sign: i64, rep: &mut bool) -> Expr {
+            match e {
+                Expr::Sqrt(inner) => {
+                    let target = Expr::add(
+                        Expr::add(
+                            Expr::pow(Expr::var(var), Expr::int(2)),
+                            Expr::mul(Expr::int(2), Expr::var(var)),
+                        ),
+                        Expr::int(1),
+                    );
+                    if let Ok(d) = crate::poly::ratsimp(&Expr::sub((**inner).clone(), target))
+                        && d.is_zero()
+                    {
+                        *rep = true;
+                        let lin = Expr::add(Expr::var(var), Expr::int(1));
+                        return if sign > 0 { lin } else { Expr::neg(lin) };
+                    }
+                    Expr::sqrt(replace_sq_xp1(inner, var, sign, rep))
+                }
+                Expr::Add(x, y) => Expr::add(
+                    replace_sq_xp1(x, var, sign, rep),
+                    replace_sq_xp1(y, var, sign, rep),
+                ),
+                Expr::Sub(x, y) => Expr::sub(
+                    replace_sq_xp1(x, var, sign, rep),
+                    replace_sq_xp1(y, var, sign, rep),
+                ),
+                Expr::Mul(x, y) => Expr::mul(
+                    replace_sq_xp1(x, var, sign, rep),
+                    replace_sq_xp1(y, var, sign, rep),
+                ),
+                Expr::Div(x, y) => Expr::div(
+                    replace_sq_xp1(x, var, sign, rep),
+                    replace_sq_xp1(y, var, sign, rep),
+                ),
+                Expr::Neg(x) => Expr::neg(replace_sq_xp1(x, var, sign, rep)),
+                Expr::Pow(x, y) => Expr::pow(
+                    replace_sq_xp1(x, var, sign, rep),
+                    replace_sq_xp1(y, var, sign, rep),
+                ),
+                other => other.clone(),
+            }
+        }
+        let rewritten = replace_sq_xp1(expr, var, sign, &mut replaced);
+        if replaced {
+            return defint_impl(
+                &rewritten,
+                var,
+                a,
+                b,
+                #[cfg(feature = "assume")]
+                assumptions,
+            );
+        }
+    }
+    // Detect non-integrable interior pole at 0 for `sin(c*x)/x^k` (`k >= 2`) when `a < 0 < b` (`#835-#838`).
+    if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
+        && af < 0.0
+        && bf > 0.0
+        && let Expr::Div(num, den) = expr
+        && let Expr::Sin(arg) = num.as_ref()
+        && let Some((c, off)) = super::linear_in_symbolic(arg, var)
+        && off.is_zero()
+        && !c.is_zero()
+        && let Expr::Pow(ub, ue) = den.as_ref()
+        && matches!(ub.as_ref(), Expr::Var(v) if v == var)
+        && let Some(kr) = super::as_const(ue)
+        && Rat::is_integer(&kr)
+        && kr.numer() >= &num_bigint::BigInt::from(2)
+    {
         return DefiniteResult::Divergent;
     }
     // Endpoint pole / rational infinity divergence checks.

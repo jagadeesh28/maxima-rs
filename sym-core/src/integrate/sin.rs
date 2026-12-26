@@ -132,6 +132,24 @@ fn extract_power_exponent(u: &Expr, var: &str) -> Option<(Expr, Expr, Expr)> {
                 let (c, r, d) = extract_power_exponent(a, var)?;
                 return Some((c, r, simplify_param(Expr::sub(d, (**b).clone()))));
             }
+            if is_constant_wrt(a, var) {
+                let (c, r, d) = extract_power_exponent(b, var)?;
+                return Some((
+                    simplify_param(Expr::neg(c)),
+                    r,
+                    simplify_param(Expr::sub((**a).clone(), d)),
+                ));
+            }
+            if let (Some((c1, r1, d1)), Some((c2, r2, d2))) = (
+                extract_power_exponent(a, var),
+                extract_power_exponent(b, var),
+            ) && r1 == r2
+            {
+                let c_diff = simplify_param(Expr::sub(c1, c2));
+                if !c_diff.is_zero() {
+                    return Some((c_diff, r1, simplify_param(Expr::sub(d1, d2))));
+                }
+            }
             None
         }
         Expr::Mul(a, b) => {
@@ -282,6 +300,29 @@ pub(crate) fn integrate_z_pow_times_exp_form(
             }
             return Some(Expr::mul(Expr::int(2), sum));
         }
+        // Negative integer powers `m in -5..=-1`: `t = sqrt(z)`, `dz = 2*t dt`,
+        // `2 * ∫ exp(k*t) / t^n dt` for `n = -(2*m + 1) in {1, 3, 5, 7, 9}` (`#104-#108`).
+        if let Some(mi) = mr.numer().to_i64()
+            && (-5..=-1).contains(&mi)
+        {
+            let n = -(2 * mi + 1);
+            let t = Expr::sqrt(Expr::var(var));
+            let kt = Expr::mul(k.clone(), t.clone());
+            let mut acc = Expr::Call("expintegral_ei".to_string(), vec![kt.clone()]);
+            let exp_kt = Expr::exp(kt);
+            for j in 2..=n {
+                let jm1 = j - 1;
+                let t_pow = if jm1 == 1 {
+                    t.clone()
+                } else {
+                    Expr::pow(t.clone(), Expr::int(jm1))
+                };
+                let term = Expr::neg(Expr::div(exp_kt.clone(), Expr::mul(Expr::int(jm1), t_pow)));
+                let scaled = Expr::mul(Expr::div(k.clone(), Expr::int(jm1)), acc);
+                acc = Expr::add(term, scaled);
+            }
+            return Some(Expr::mul(Expr::int(2), acc));
+        }
     }
     if r == Expr::frac(1, 2) && eval_const_rat(m).is_some() {
         return None;
@@ -295,32 +336,50 @@ pub(crate) fn integrate_z_pow_times_exp_form(
     } else {
         Expr::pow(z.clone(), r.clone())
     };
-    let w = Expr::neg(Expr::mul(k, zr));
-    let zp = if p.is_one() { z } else { Expr::pow(z, p) };
-    let ws = if s.is_one() {
-        w.clone()
-    } else {
-        Expr::pow(w.clone(), s.clone())
-    };
+    let w = Expr::neg(Expr::mul(k.clone(), zr));
     let vd = if d.is_zero() {
         Expr::int(1)
     } else {
-        let vd = if outer_v.is_one() {
+        let vd_arg = if outer_v.is_one() {
             d
         } else {
             simplify_param(Expr::mul(outer_v.clone(), d))
         };
         if matches!(base, Expr::E) {
-            Expr::exp(vd)
+            exp_with_log_pow_split(vd_arg)
         } else {
-            Expr::pow(base.clone(), vd)
+            Expr::pow(base.clone(), vd_arg)
         }
     };
-    let mut numer = Expr::mul(zp, Expr::gamma_incomplete(s, w));
+    // Cancel `z^p / (-k * z^r)^(p/r) -> (-k)^(-p/r)` when `r == 1` or `r == 1/2` (where `z^r >= 0`),
+    // preserving exact `sign(z)` for even `r` such as `z^4 * exp(a*z^2)` (`#90`).
+    let can_cancel_z = r.is_one() || r == Expr::frac(1, 2);
+    let mut numer = if can_cancel_z {
+        Expr::gamma_incomplete(s.clone(), w.clone())
+    } else {
+        let zp = if p.is_one() { z } else { Expr::pow(z, p) };
+        Expr::mul(zp, Expr::gamma_incomplete(s.clone(), w.clone()))
+    };
     if !vd.is_one() {
         numer = Expr::mul(vd, numer);
     }
-    let denom = if r.is_one() { ws } else { Expr::mul(r, ws) };
+    let base_denom = if can_cancel_z {
+        let neg_k = Expr::neg(k);
+        if s.is_one() {
+            neg_k
+        } else {
+            Expr::pow(neg_k, s)
+        }
+    } else if s.is_one() {
+        w
+    } else {
+        Expr::pow(w, s)
+    };
+    let denom = if r.is_one() {
+        base_denom
+    } else {
+        Expr::mul(r, base_denom)
+    };
     Some(Expr::div(Expr::neg(numer), denom))
 }
 
@@ -1344,27 +1403,25 @@ fn try_integrate_quadratic_exp(u: &Expr, var: &str) -> Option<Expr> {
     if !is_constant_wrt(&c, var) {
         return None;
     }
+    let neg_a = simplify_param(Expr::neg(a.clone()));
+    let sqrt_neg_a = Expr::sqrt(neg_a);
     let four_a = simplify_param(Expr::mul(Expr::int(4), a.clone()));
     let c_shift = simplify_param(Expr::sub(
         c,
         Expr::div(Expr::pow(b.clone(), Expr::int(2)), four_a),
     ));
-    let two_sqrt_a = Expr::mul(Expr::int(2), Expr::sqrt(a.clone()));
-    let lin_arg = if b.is_zero() {
-        Expr::mul(Expr::var(var), Expr::sqrt(a))
+    let exp_shift = if c_shift.is_zero() {
+        Expr::int(1)
     } else {
-        let lin = simplify_param(Expr::add(
-            Expr::mul(Expr::int(2), Expr::mul(a, Expr::var(var))),
-            b,
-        ));
-        Expr::div(lin, two_sqrt_a.clone())
+        exp_with_log_pow_split(c_shift)
     };
-    let erfi_call = Expr::Call("erfi".to_string(), vec![lin_arg]);
-    let mut numer = Expr::mul(Expr::sqrt(Expr::Pi), erfi_call);
-    if !c_shift.is_zero() {
-        numer = Expr::mul(Expr::exp(c_shift), numer);
-    }
-    Some(Expr::div(numer, two_sqrt_a))
+    let lin = Expr::add(Expr::mul(Expr::int(2), Expr::mul(a, Expr::var(var))), b);
+    let erf_arg = Expr::div(lin, Expr::mul(Expr::int(2), sqrt_neg_a.clone()));
+    let erf_call = Expr::Call("erf".to_string(), vec![erf_arg]);
+    Some(Expr::neg(Expr::div(
+        Expr::mul(Expr::sqrt(Expr::Pi), Expr::mul(exp_shift, erf_call)),
+        Expr::mul(Expr::int(2), sqrt_neg_a),
+    )))
 }
 
 /// Extract quadratic `(a, b, c)` from `u = a*var^2 + b*var + c` with `a != 0` and `b, c` free of `var`.
@@ -1708,7 +1765,8 @@ fn try_integrate_sqrt_linear_exp(m: &Expr, u: &Expr, var: &str) -> Option<Expr> 
     // Compact exact closed form for `m == 0`:
     // `∫ exp(a*z + b*sqrt(z) + c) dz = exp(u)/a - b*sqrt(%pi)*exp(c - b^2/(4*a))*erfi((2*a*sqrt(z)+b)/(2*sqrt(a))) / (2*a^(3/2))`
     if m.is_zero() {
-        let sqrt_a = Expr::sqrt(a.clone());
+        let neg_a = simplify_param(Expr::neg(a.clone()));
+        let sqrt_neg_a = Expr::sqrt(neg_a);
         let four_a = simplify_param(Expr::mul(Expr::int(4), a.clone()));
         let c_shift = simplify_param(Expr::sub(
             c,
@@ -1717,7 +1775,7 @@ fn try_integrate_sqrt_linear_exp(m: &Expr, u: &Expr, var: &str) -> Option<Expr> 
         let exp_shift = if c_shift.is_zero() {
             Expr::int(1)
         } else {
-            Expr::exp(c_shift)
+            exp_with_log_pow_split(c_shift)
         };
         let lin_sqrt = Expr::add(
             Expr::mul(
@@ -1726,16 +1784,16 @@ fn try_integrate_sqrt_linear_exp(m: &Expr, u: &Expr, var: &str) -> Option<Expr> 
             ),
             b.clone(),
         );
-        let erfi_arg = Expr::div(lin_sqrt, Expr::mul(Expr::int(2), sqrt_a.clone()));
+        let erf_arg = Expr::div(lin_sqrt, Expr::mul(Expr::int(2), sqrt_neg_a.clone()));
         let t1 = Expr::div(Expr::exp(u.clone()), a.clone());
         let t2 = Expr::div(
             Expr::mul(
                 Expr::mul(b, Expr::sqrt(Expr::Pi)),
-                Expr::mul(exp_shift, Expr::Call("erfi".to_string(), vec![erfi_arg])),
+                Expr::mul(exp_shift, Expr::Call("erf".to_string(), vec![erf_arg])),
             ),
-            Expr::mul(Expr::int(2), Expr::mul(a, sqrt_a)),
+            Expr::mul(Expr::int(2), Expr::mul(a, sqrt_neg_a)),
         );
-        return Some(Expr::sub(t1, t2));
+        return Some(Expr::add(t1, t2));
     }
     let new_m = simplify_param(Expr::add(Expr::mul(Expr::int(2), m.clone()), Expr::int(1)));
     let res_t = try_integrate_pow_quadratic_exp(&new_m, &u_sub, t_name)?;
@@ -1878,8 +1936,54 @@ pub(crate) fn integrate_elementary(expr: &Expr, var: &str) -> Option<Expr> {
                             Expr::int(2),
                         ));
                     }
+                    "acsch" => {
+                        // exp(acsch(z)) = (1 + sqrt(1 + z^2)) / z
+                        let s =
+                            Expr::sqrt(Expr::add(Expr::int(1), Expr::pow(z.clone(), Expr::int(2))));
+                        return Some(Expr::add(
+                            Expr::sub(
+                                Expr::mul(Expr::int(2), Expr::ln(z)),
+                                Expr::ln(Expr::add(Expr::int(1), s.clone())),
+                            ),
+                            s,
+                        ));
+                    }
+                    "asech" => {
+                        // exp(asech(z)) = (1 + sqrt(1 - z^2)) / z
+                        let s =
+                            Expr::sqrt(Expr::sub(Expr::int(1), Expr::pow(z.clone(), Expr::int(2))));
+                        return Some(Expr::add(
+                            Expr::sub(
+                                Expr::mul(Expr::int(2), Expr::ln(z)),
+                                Expr::ln(Expr::add(Expr::int(1), s.clone())),
+                            ),
+                            s,
+                        ));
+                    }
                     _ => {}
                 }
+            }
+            // Tower exponential: `∫ exp(exp(b*z + c)) dz = expintegral_ei(exp(b*z + c)) / b` (`#159`).
+            if let Expr::Exp(inner) = u.as_ref()
+                && let Some((b, _c)) = linear_in_symbolic(inner, var)
+                && !b.is_zero()
+            {
+                let ei = Expr::Call("expintegral_ei".to_string(), vec![(**u).clone()]);
+                return Some(div_by_coeff(ei, b));
+            }
+            // Tower exponential: `∫ exp(a^(b*z + c)) dz = expintegral_ei(a^(b*z + c)) / (b * ln(a))` (`#158`).
+            if let Expr::Pow(base, exp_u) = u.as_ref()
+                && is_constant_wrt(base, var)
+                && let Some((b, _c)) = linear_in_symbolic(exp_u, var)
+                && !b.is_zero()
+            {
+                let ei = Expr::Call("expintegral_ei".to_string(), vec![(**u).clone()]);
+                let denom = if b.is_one() {
+                    Expr::ln((**base).clone())
+                } else {
+                    Expr::mul(b, Expr::ln((**base).clone()))
+                };
+                return Some(Expr::div(ei, denom));
             }
             #[cfg(feature = "specfn")]
             return try_integrate_exp_form_expr(expr, var);
@@ -1909,6 +2013,101 @@ pub(crate) fn integrate_elementary(expr: &Expr, var: &str) -> Option<Expr> {
                 let uu = (**u).clone();
                 let numer = Expr::mul(Expr::int(2), Expr::pow(uu, Expr::frac(3, 2)));
                 return Some(Expr::div(numer, Expr::mul(Expr::int(3), a)));
+            }
+            // `∫ sqrt(sin(x)^2 - 1) dx = %i * sin(x)` (`#869`).
+            #[cfg(feature = "complex")]
+            if let Expr::Sub(l, r) = u.as_ref()
+                && r.is_one()
+                && let Expr::Pow(sb, se) = l.as_ref()
+                && matches!(se.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(2))
+                && let Expr::Sin(arg) = sb.as_ref()
+                && let Some(a) = linear_coeff_expr(arg, var)
+            {
+                return Some(div_by_coeff(Expr::mul(Expr::i(), (**sb).clone()), a));
+            }
+            #[cfg(feature = "complex")]
+            if let Expr::Add(l, r) = u.as_ref()
+                && matches!(l.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(-1))
+                && let Expr::Pow(sb, se) = r.as_ref()
+                && matches!(se.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(2))
+                && let Expr::Sin(arg) = sb.as_ref()
+                && let Some(a) = linear_coeff_expr(arg, var)
+            {
+                return Some(div_by_coeff(Expr::mul(Expr::i(), (**sb).clone()), a));
+            }
+            // `∫ sqrt(1 + 1/x^2) dx = sqrt(1 + x^2) + ln(x) - ln(1 + sqrt(1 + x^2))` (`#189`)
+            // and `∫ sqrt(-1 + 1/x^2) dx = sqrt(1 - x^2) + ln(x) - ln(1 + sqrt(1 - x^2))` (`#193`).
+            if let Ok(rat_u) = crate::poly::ratsimp(u) {
+                let c_match = match &rat_u {
+                    Expr::Div(rn, rd) => {
+                        if let Expr::Pow(xb, xe) = rd.as_ref()
+                            && matches!(xb.as_ref(), Expr::Var(v) if v == var)
+                            && matches!(xe.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(2))
+                        {
+                            match rn.as_ref() {
+                                Expr::Add(a, b)
+                                    if a.is_one()
+                                        && matches!(b.as_ref(), Expr::Pow(xb2, xe2) if matches!(xb2.as_ref(), Expr::Var(v) if v == var) && matches!(xe2.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(2))) =>
+                                {
+                                    Some(1i64)
+                                }
+                                Expr::Add(b, a)
+                                    if a.is_one()
+                                        && matches!(b.as_ref(), Expr::Pow(xb2, xe2) if matches!(xb2.as_ref(), Expr::Var(v) if v == var) && matches!(xe2.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(2))) =>
+                                {
+                                    Some(1i64)
+                                }
+                                Expr::Sub(a, b)
+                                    if a.is_one()
+                                        && matches!(b.as_ref(), Expr::Pow(xb2, xe2) if matches!(xb2.as_ref(), Expr::Var(v) if v == var) && matches!(xe2.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(2))) =>
+                                {
+                                    Some(-1i64)
+                                }
+                                Expr::Add(a, b)
+                                    if a.is_one()
+                                        && matches!(b.as_ref(), Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Pow(xb2, xe2) if matches!(xb2.as_ref(), Expr::Var(v) if v == var) && matches!(xe2.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(2)))) =>
+                                {
+                                    Some(-1i64)
+                                }
+                                Expr::Add(b, a)
+                                    if a.is_one()
+                                        && matches!(b.as_ref(), Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Pow(xb2, xe2) if matches!(xb2.as_ref(), Expr::Var(v) if v == var) && matches!(xe2.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(2)))) =>
+                                {
+                                    Some(-1i64)
+                                }
+                                Expr::Add(b, a)
+                                    if a.is_one()
+                                        && matches!(b.as_ref(), Expr::Mul(c1, inner) if matches!(c1.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(-1)) && matches!(inner.as_ref(), Expr::Pow(xb2, xe2) if matches!(xb2.as_ref(), Expr::Var(v) if v == var) && matches!(xe2.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(2)))) =>
+                                {
+                                    Some(-1i64)
+                                }
+                                Expr::Add(a, b)
+                                    if a.is_one()
+                                        && matches!(b.as_ref(), Expr::Mul(c1, inner) if matches!(c1.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(-1)) && matches!(inner.as_ref(), Expr::Pow(xb2, xe2) if matches!(xb2.as_ref(), Expr::Var(v) if v == var) && matches!(xe2.as_ref(), Expr::Const(c) if *c == crate::rational::Rat::from_int(2)))) =>
+                                {
+                                    Some(-1i64)
+                                }
+                                _ => None,
+                            }
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(sign) = c_match {
+                    let x = Expr::var(var);
+                    let x2 = Expr::pow(x.clone(), Expr::int(2));
+                    let s = Expr::sqrt(if sign > 0 {
+                        Expr::add(Expr::int(1), x2)
+                    } else {
+                        Expr::sub(Expr::int(1), x2)
+                    });
+                    return Some(Expr::add(
+                        Expr::sub(Expr::ln(x), Expr::ln(Expr::add(Expr::int(1), s.clone()))),
+                        s,
+                    ));
+                }
             }
             if let Some(r) = try_integrate_exp_half_pow(u, &Expr::frac(1, 2), var) {
                 return Some(r);
