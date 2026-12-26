@@ -22,6 +22,7 @@ fn format_inline(env: &Env, val: &Value) -> String {
         Value::Str(s) => s.clone(),
         Value::Symbol(s) => s.clone(),
         Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
+        Value::Taylor(e, _) => format!("{}", e),
         Value::Done => "done".to_string(),
         Value::List(items) => {
             let parts: Vec<String> = items.iter().map(|i| format_inline(env, i)).collect();

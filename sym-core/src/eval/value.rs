@@ -71,6 +71,8 @@ pub enum Value {
     BoolExpr(BoolOp, Vec<Value>),
     /// Structure / record value (`defstruct`).
     Struct(String, Vec<(String, Value)>),
+    /// Truncated Taylor/Laurent/Puiseux expansion preserving `taylorinfo` metadata (boxed to keep `Value` compact).
+    Taylor(Box<Expr>, Box<Vec<Value>>),
     /// Maxima `done` sentinel.
     Done,
 }
@@ -112,6 +114,7 @@ impl Value {
     pub fn as_expr(&self) -> Option<Expr> {
         match self {
             Value::Expr(e) => Some(e.clone()),
+            Value::Taylor(e, _) => Some((**e).clone()),
             Value::Symbol(s) => match s.as_str() {
                 "%pi" => Some(Expr::pi()),
                 "%e" => Some(Expr::e()),
@@ -184,7 +187,7 @@ impl Value {
             | Value::Expr(Expr::E)
             | Value::Expr(Expr::I) => 2,
             Value::Str(_) => 3,
-            Value::Expr(_) => 4,
+            Value::Expr(_) | Value::Taylor(_, _) => 4,
             Value::List(_) => 5,
             Value::Set(_) => 6,
             Value::Matrix(_) => 7,
@@ -204,6 +207,7 @@ impl Value {
     pub fn to_maxima_string(&self) -> String {
         match self {
             Value::Expr(e) => expr_to_maxima_string(e),
+            Value::Taylor(e, _) => expr_to_maxima_string(e),
             Value::List(items) => {
                 let inner: Vec<String> = items.iter().map(Value::to_maxima_string).collect();
                 format!("[{}]", inner.join(","))
@@ -406,6 +410,11 @@ impl Ord for Value {
             (Value::SubscriptedFn(n1, a1), Value::SubscriptedFn(n2, a2)) => {
                 return n1.cmp(n2).then_with(|| a1.cmp(a2));
             }
+            (Value::Taylor(a, _), Value::Taylor(b, _)) => {
+                return crate::simp::great::cmp_great(a, b);
+            }
+            (Value::Taylor(a, _), Value::Expr(b)) => return crate::simp::great::cmp_great(a, b),
+            (Value::Expr(a), Value::Taylor(b, _)) => return crate::simp::great::cmp_great(a, b),
             (Value::Done, Value::Done) => return Ordering::Equal,
             (Value::Str(a), Value::Str(b)) => return a.cmp(b),
             _ => {}

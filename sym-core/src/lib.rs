@@ -73,6 +73,8 @@ pub mod series;
 #[cfg(feature = "limit")]
 pub mod limit;
 
+pub mod sum;
+
 #[cfg(feature = "solve")]
 pub mod solve;
 

@@ -2955,6 +2955,11 @@ fn golden_upstream_mac_parity_scoreboard() {
         // Phase F06 suites:
         "rtestint.mac",
         "rtest_integrate_special.mac",
+        // Phase F07 suites:
+        "rtest_limit_gruntz.mac",
+        "rtest_limit_wester.mac",
+        "rtest_powerseries.mac",
+        "rtestsum.mac",
     ];
 
     let mut total_all = 0usize;
@@ -2999,6 +3004,12 @@ fn golden_upstream_mac_parity_scoreboard() {
                 | "rtest_integrate.mac"
                 | "rtestint.mac"
                 | "rtest_integrate_special.mac"
+                | "rtest_limit.mac"
+                | "rtest_taylor.mac"
+                | "rtest_limit_gruntz.mac"
+                | "rtest_limit_wester.mac"
+                | "rtest_powerseries.mac"
+                | "rtestsum.mac"
         ) {
             run_eval_suite(&p)
         } else {
@@ -3898,4 +3909,50 @@ fn phase_f06_parity_gates() {
         }
     }
     assert!(failures.is_empty(), "G-F06 failed: {failures:#?}");
+}
+
+// ---- Phase F07 gate -----------------------------------------------------
+#[test]
+fn phase_f07_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References/maxima-5.50.0/tests");
+    assert!(
+        dir.exists(),
+        "G-F07 cannot pass without the upstream suites"
+    );
+
+    // (suite, minimum Total Pass Rate = passed / total_pairs)
+    let gates = [
+        ("rtest_limit.mac", 75.0),
+        ("rtest_limit_gruntz.mac", 75.0),
+        ("rtest_limit_wester.mac", 75.0),
+        ("rtest_taylor.mac", 70.0),
+        ("rtest_powerseries.mac", 65.0),
+        ("rtestsum.mac", 60.0),
+    ];
+    let only = std::env::var("SUITE").ok();
+    let mut failures = Vec::new();
+    for (name, min) in gates {
+        if only.as_deref().is_some_and(|s| s != name) {
+            continue;
+        }
+        let st = run_eval_suite(&dir.join(name));
+        assert!(st.total_pairs > 0, "{name}: no pairs loaded");
+        let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
+        let supported = st.total_pairs.saturating_sub(st.unsupported).max(1);
+        let sup_rate = st.passed as f64 * 100.0 / supported as f64;
+        println!(
+            "F07 {name}: {}/{} ({rate:.1}% total, {sup_rate:.1}% supported, {} unsupported), need {min}%",
+            st.passed, st.total_pairs, st.unsupported
+        );
+        for (i, inp, exp, got) in &st.mismatch_samples {
+            println!("  #{i}: `{inp}` expected `{exp}` got `{got}`");
+        }
+        if rate < min {
+            failures.push(format!("{name} {rate:.1}% < {min}%"));
+        }
+    }
+    assert!(failures.is_empty(), "G-F07 failed: {failures:#?}");
 }

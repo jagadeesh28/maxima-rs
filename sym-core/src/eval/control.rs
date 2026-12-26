@@ -1677,6 +1677,77 @@ pub fn eval_binary(env: &Env, op: BinOp, l: Value, r: Value) -> EvalResult {
         return Ok(Value::Call("^^".to_string(), vec![l, r]));
     }
 
+    // Taylor-series arithmetic: preserve truncation order from `Value::Taylor` metadata.
+    if matches!(
+        op,
+        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Pow
+    ) && (matches!(&l, Value::Taylor(_, _)) || matches!(&r, Value::Taylor(_, _)))
+        && let (Some(le), Some(re)) = (l.as_expr(), r.as_expr())
+    {
+        let info = match (&l, &r) {
+            (Value::Taylor(_, i), _) => (**i).clone(),
+            (_, Value::Taylor(_, i)) => (**i).clone(),
+            _ => Vec::new(),
+        };
+        let combined = match op {
+            BinOp::Add => Expr::add(le.clone(), re.clone()),
+            BinOp::Sub => Expr::sub(le.clone(), re.clone()),
+            BinOp::Mul => Expr::mul(le.clone(), re.clone()),
+            BinOp::Div => Expr::div(le.clone(), re.clone()),
+            BinOp::Pow => Expr::pow(le.clone(), re.clone()),
+            _ => unreachable!(),
+        };
+        let specs: Vec<(String, Expr, i64, bool)> = if info.len() >= 3
+            && let (Value::List(vs), Value::List(ps), Value::List(os)) =
+                (&info[0], &info[1], &info[2])
+        {
+            vs.iter()
+                .zip(ps.iter())
+                .zip(os.iter())
+                .filter_map(|((v, p), o)| {
+                    Some((
+                        v.as_symbol_name()?.to_string(),
+                        p.as_expr()?,
+                        o.as_i64()?,
+                        false,
+                    ))
+                })
+                .collect()
+        } else if let Some(Value::List(xs)) = info.first()
+            && xs.len() >= 3
+            && let (Some(var), Some(pt), Some(ord)) =
+                (xs[0].as_symbol_name(), xs[1].as_expr(), xs[2].as_i64())
+        {
+            let asymp = xs
+                .get(3)
+                .and_then(Value::as_symbol_name)
+                .is_some_and(|s| s == "asymp");
+            vec![(var.to_string(), pt, ord, asymp)]
+        } else {
+            Vec::new()
+        };
+        if !specs.is_empty() {
+            let mut cur = combined;
+            let mut ok = true;
+            for (var, pt, ord, asymp) in &specs {
+                let expanded = if *asymp {
+                    crate::series::puiseux::puiseux_expand(&cur, var, pt, *ord, true)
+                } else {
+                    crate::series::taylor(&cur, var, pt, *ord)
+                };
+                if let Some(ex) = expanded {
+                    cur = crate::simp::simp_with_ctx(&ex, &env.simp_ctx());
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                return Ok(Value::Taylor(Box::new(cur), Box::new(info)));
+            }
+        }
+    }
+
     let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) else {
         return Err(EvalError::Runtime(format!(
             "invalid binary operands: {l}, {r}"

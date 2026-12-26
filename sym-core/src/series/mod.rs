@@ -1,9 +1,17 @@
-//! Truncated Laurent series arithmetic (Phase 26).
+//! Truncated Laurent, Puiseux, Padé, and closed-form power series arithmetic.
 //!
 //! A [`Series`] represents `Σ c_k (x - center)^(valuation + k)` truncated to
 //! exponents below `order`. Negative valuations model poles (Laurent series).
 //! Coefficients are exact [`Expr`] values, so elementary-function expansions stay
 //! exact (rationals, `π`, etc.).
+
+pub mod pade;
+pub mod powerseries;
+pub mod puiseux;
+
+pub use pade::{pade, pade_expr};
+pub use powerseries::powerseries;
+pub use puiseux::{PuiseuxSeries, puiseux_expand};
 
 use crate::expr::Expr;
 use crate::rational::Rat;
@@ -150,7 +158,14 @@ impl Series {
         }
         self.coeffs = std::mem::take(&mut self.coeffs)
             .into_iter()
-            .map(fold)
+            .map(|c| {
+                let f = fold(c);
+                if f.node_count() > 128 {
+                    crate::simp::simp(&f)
+                } else {
+                    f
+                }
+            })
             .collect();
         while !self.coeffs.is_empty() && self.coeffs[0].is_zero() {
             self.coeffs.remove(0);
@@ -371,6 +386,9 @@ impl Series {
                 Expr::div(Expr::int(1), c0.clone()),
                 sum,
             )));
+            if d[k].node_count() > 256 {
+                d[k] = crate::simp::simp(&d[k]);
+            }
             if d[k].node_count() > MAX_SERIES_COEFF_NODES {
                 return None;
             }
@@ -492,29 +510,18 @@ pub fn series_expand(expr: &Expr, var: &str, center: &Expr, order: i64) -> Optio
 /// Supports Puiseux (`sqrt(x)`) and logarithmic (`ln(x)`) terms at `center = 0`
 /// when `series_expand` cannot represent non-integer or logarithmic valuations directly.
 pub fn taylor(expr: &Expr, var: &str, center: &Expr, order: i64) -> Option<Expr> {
-    let is_inf_center = matches!(center, Expr::Var(n) if n == "inf");
-    let is_minf_center = matches!(
-        center,
-        Expr::Var(n) if n == "minf"
-    ) || matches!(center, Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(n) if n == "inf"));
+    let is_inf_center = matches!(center, Expr::Var(n) if n == "inf")
+        || matches!(center, Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(n) if n == "minf"));
+    let is_minf_center = matches!(center, Expr::Var(n) if n == "minf")
+        || matches!(center, Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(n) if n == "inf"));
     if is_inf_center || is_minf_center {
-        let t_name = format!("__tay_inv_{var}");
-        let inv_sub = if is_inf_center {
-            Expr::div(Expr::int(1), Expr::var(&t_name))
-        } else {
-            Expr::neg(Expr::div(Expr::int(1), Expr::var(&t_name)))
-        };
-        let sub_expr = subst_series_var(expr, var, &inv_sub);
-        let s = series_expand(&sub_expr, &t_name, &Expr::int(0), order)?;
-        let back = if is_inf_center {
-            Expr::div(Expr::int(1), Expr::var(var))
-        } else {
-            Expr::neg(Expr::div(Expr::int(1), Expr::var(var)))
-        };
-        return Some(fold(subst_series_var(&s.to_expr(), &t_name, &back)));
+        return puiseux::puiseux_expand(expr, var, center, order, true);
     }
     if let Some(s) = series_expand(expr, var, center, order) {
         return Some(s.to_expr());
+    }
+    if let Some(p) = puiseux::puiseux_expand(expr, var, center, order, false) {
+        return Some(p);
     }
     if center.is_zero() {
         match expr {
@@ -591,7 +598,7 @@ pub fn taylor(expr: &Expr, var: &str, center: &Expr, order: i64) -> Option<Expr>
     None
 }
 
-fn subst_series_var(expr: &Expr, var: &str, val: &Expr) -> Expr {
+pub(crate) fn subst_series_var(expr: &Expr, var: &str, val: &Expr) -> Expr {
     if let Expr::Var(name) = expr
         && name == var
     {
@@ -800,6 +807,18 @@ fn const_sin(c: &Expr) -> Expr {
         if rem == Rat::from_pair(7, 6) || rem == Rat::from_pair(11, 6) {
             return Expr::frac(-1, 2);
         }
+        if rem == Rat::from_pair(1, 4) || rem == Rat::from_pair(3, 4) {
+            return Expr::div(Expr::sqrt(Expr::int(2)), Expr::int(2));
+        }
+        if rem == Rat::from_pair(5, 4) || rem == Rat::from_pair(7, 4) {
+            return Expr::neg(Expr::div(Expr::sqrt(Expr::int(2)), Expr::int(2)));
+        }
+        if rem == Rat::from_pair(1, 3) || rem == Rat::from_pair(2, 3) {
+            return Expr::div(Expr::sqrt(Expr::int(3)), Expr::int(2));
+        }
+        if rem == Rat::from_pair(4, 3) || rem == Rat::from_pair(5, 3) {
+            return Expr::neg(Expr::div(Expr::sqrt(Expr::int(3)), Expr::int(2)));
+        }
     }
     Expr::sin(c)
 }
@@ -827,6 +846,18 @@ fn const_cos(c: &Expr) -> Expr {
         }
         if rem == Rat::from_pair(2, 3) || rem == Rat::from_pair(4, 3) {
             return Expr::frac(-1, 2);
+        }
+        if rem == Rat::from_pair(1, 4) || rem == Rat::from_pair(7, 4) {
+            return Expr::div(Expr::sqrt(Expr::int(2)), Expr::int(2));
+        }
+        if rem == Rat::from_pair(3, 4) || rem == Rat::from_pair(5, 4) {
+            return Expr::neg(Expr::div(Expr::sqrt(Expr::int(2)), Expr::int(2)));
+        }
+        if rem == Rat::from_pair(1, 6) || rem == Rat::from_pair(11, 6) {
+            return Expr::div(Expr::sqrt(Expr::int(3)), Expr::int(2));
+        }
+        if rem == Rat::from_pair(5, 6) || rem == Rat::from_pair(7, 6) {
+            return Expr::neg(Expr::div(Expr::sqrt(Expr::int(3)), Expr::int(2)));
         }
     }
     Expr::cos(c)
@@ -1002,7 +1033,7 @@ fn exp_series(g: Series) -> Option<Series> {
     Some(exph.scale(&ec))
 }
 
-fn ln_series(g: Series) -> Option<Series> {
+pub(crate) fn ln_series(g: Series) -> Option<Series> {
     if g.valuation < 0 {
         return None;
     }
@@ -1131,7 +1162,7 @@ fn pow_series_symbolic(g: Series, alpha: &Expr) -> Option<Series> {
     Some(acc.scale(&c0_pow))
 }
 
-fn pow_series_rational(g: Series, p: i64, q: i64) -> Option<Series> {
+pub(crate) fn pow_series_rational(g: Series, p: i64, q: i64) -> Option<Series> {
     if q <= 0 || g.coeffs.is_empty() || g.valuation % q != 0 {
         return None;
     }
@@ -1331,6 +1362,416 @@ fn expand(expr: &Expr, var: &str, center: &Expr, order: i64) -> Option<Series> {
             let integrand = dg.div(&denom)?.neg();
             integrate_series(&integrand, const_acos(&c))
         }
+        Expr::Abs(arg) => {
+            let g = expand(arg, var, center, order)?;
+            let c = g.constant_term()?;
+            let empty = std::collections::HashMap::new();
+            if let Some(v) = c.eval(&empty)
+                && v != 0.0
+            {
+                return Some(if v > 0.0 { g } else { g.neg() });
+            }
+            None
+        }
+        Expr::Atan2(y, x) => {
+            // Q1/Q4/Q2/Q3 branch-aware expansion via atan(y/x) + branch offset
+            let sy = expand(y, var, center, order + 2)?;
+            let sx = expand(x, var, center, order + 2)?;
+            if sy.coeffs.is_empty() && sx.coeffs.is_empty() {
+                return None;
+            }
+            let empty = std::collections::HashMap::new();
+            if sy.coeffs.is_empty() {
+                let lx = sx.coeff_at(sx.valuation).eval(&empty)?;
+                return Some(Series::constant(
+                    if lx > 0.0 { Expr::int(0) } else { Expr::pi() },
+                    var,
+                    center,
+                    order,
+                ));
+            }
+            if sx.coeffs.is_empty() {
+                let ly = sy.coeff_at(sy.valuation).eval(&empty)?;
+                return Some(Series::constant(
+                    if ly > 0.0 {
+                        Expr::div(Expr::pi(), Expr::int(2))
+                    } else {
+                        Expr::neg(Expr::div(Expr::pi(), Expr::int(2)))
+                    },
+                    var,
+                    center,
+                    order,
+                ));
+            }
+            let vy = sy.valuation;
+            let vx = sx.valuation;
+            let cy0 = sy.coeff_at(vy).eval(&empty)?;
+            let cx0 = sx.coeff_at(vx).eval(&empty)?;
+            if vy >= vx && cx0 > 0.0 {
+                // Q1/Q4 continuous region
+                let ratio = sy.div(&sx)?;
+                let g = expand(&Expr::atan(ratio.to_expr()), var, center, order)?;
+                return Some(g);
+            }
+            if vy > vx && cx0 < 0.0 {
+                // Branch cut on negative real axis: offset = ±pi depending on sign of leading y
+                let offset = if cy0 >= 0.0 {
+                    Expr::pi()
+                } else {
+                    Expr::neg(Expr::pi())
+                };
+                let ratio = sy.div(&sx)?;
+                let g = expand(&Expr::atan(ratio.to_expr()), var, center, order)?;
+                return Some(g.add(&Series::constant(offset, var, center, order)));
+            }
+            if vy < vx {
+                // Approaches ±y-axis: atan2(y, x) = sign(y)*pi/2 - atan(x/y)
+                let offset = if cy0 >= 0.0 {
+                    Expr::div(Expr::pi(), Expr::int(2))
+                } else {
+                    Expr::neg(Expr::div(Expr::pi(), Expr::int(2)))
+                };
+                let ratio = sx.div(&sy)?;
+                let g = expand(&Expr::atan(ratio.to_expr()), var, center, order)?;
+                return Some(Series::constant(offset, var, center, order).sub(&g));
+            }
+            None
+        }
+        Expr::Call(name, args) => expand_call_series(name, args, var, center, order),
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(kind, args) => expand_call_series(kind.as_str(), args, var, center, order),
         _ => None,
     }
+}
+
+fn expand_call_series(
+    name: &str,
+    args: &[Expr],
+    var: &str,
+    center: &Expr,
+    order: i64,
+) -> Option<Series> {
+    match (name, args) {
+        ("sec", [arg]) => Series::constant(Expr::int(1), var, center, order)
+            .div(&cos_series(expand(arg, var, center, order)?)?),
+        ("csc", [arg]) => {
+            let s0 = sin_series(expand(arg, var, center, order)?)?;
+            let extra = 2 * s0.valuation.max(0);
+            let s = sin_series(expand(arg, var, center, order + extra)?)?;
+            s.inv()
+        }
+        ("cot", [arg]) => {
+            let s0 = sin_series(expand(arg, var, center, order)?)?;
+            let extra = 2 * s0.valuation.max(0);
+            let g = expand(arg, var, center, order + extra)?;
+            let s = sin_series(g.clone())?;
+            let c = cos_series(g)?;
+            c.div(&s)
+        }
+        ("sech", [arg]) => Series::constant(Expr::int(1), var, center, order)
+            .div(&cosh_series(expand(arg, var, center, order)?)?),
+        ("csch", [arg]) => {
+            let s0 = sinh_series(expand(arg, var, center, order)?)?;
+            let extra = 2 * s0.valuation.max(0);
+            sinh_series(expand(arg, var, center, order + extra)?)?.inv()
+        }
+        ("coth", [arg]) => {
+            let s0 = sinh_series(expand(arg, var, center, order)?)?;
+            let extra = 2 * s0.valuation.max(0);
+            let g = expand(arg, var, center, order + extra)?;
+            let sh = sinh_series(g.clone())?;
+            let ch = cosh_series(g)?;
+            ch.div(&sh)
+        }
+        ("atanh", [arg]) => {
+            let g = expand(arg, var, center, order + 1)?;
+            let c = g.constant_term()?;
+            let dg = g.diff();
+            let gt = expand(arg, var, center, order)?;
+            let den = Series::constant(Expr::int(1), var, center, order).sub(&gt.mul(&gt));
+            let integrand = dg.div(&den)?;
+            integrate_series(&integrand, Expr::Call("atanh".into(), vec![c]))
+        }
+        ("asinh", [arg]) => {
+            let g = expand(arg, var, center, order + 1)?;
+            let c = g.constant_term()?;
+            let dg = g.diff();
+            let gt = expand(arg, var, center, order)?;
+            let den = pow_series_rational(
+                Series::constant(Expr::int(1), var, center, order).add(&gt.mul(&gt)),
+                1,
+                2,
+            )?;
+            let integrand = dg.div(&den)?;
+            integrate_series(&integrand, Expr::Call("asinh".into(), vec![c]))
+        }
+        ("signum", [arg]) => {
+            let g = expand(arg, var, center, order)?;
+            let c = g.constant_term()?;
+            let empty = std::collections::HashMap::new();
+            let v = c.eval(&empty)?;
+            if v > 0.0 {
+                Some(Series::constant(Expr::int(1), var, center, order))
+            } else if v < 0.0 {
+                Some(Series::constant(Expr::int(-1), var, center, order))
+            } else {
+                None
+            }
+        }
+        ("expintegral_si", [arg]) => {
+            if center.is_zero() && matches!(arg, Expr::Var(v) if v == var) {
+                let n = order.max(0) as usize;
+                let mut coeffs = vec![Expr::int(0); n];
+                let mut k = 0_i64;
+                while 2 * k + 1 < order {
+                    let e = 2 * k + 1;
+                    let sgn = if k % 2 == 0 { 1_i64 } else { -1_i64 };
+                    let f = factorial_expr(e);
+                    coeffs[e as usize] =
+                        fold(Expr::div(Expr::int(sgn), Expr::mul(Expr::int(e), f)));
+                    k += 1;
+                }
+                return Some(
+                    Series {
+                        var: var.to_string(),
+                        center: center.clone(),
+                        valuation: 0,
+                        coeffs,
+                        order,
+                    }
+                    .normalized(),
+                );
+            }
+            None
+        }
+        ("bessel_j", [nu, arg]) => {
+            if center.is_zero()
+                && matches!(arg, Expr::Var(v) if v == var)
+                && !nu.variables().iter().any(|v| v == var)
+                && let Some(r) = const_rat(nu)
+                && Rat::is_integer(&r)
+                && let Some(n_int) = r.numer().to_i64()
+                && n_int >= 0
+            {
+                let n = order.max(0) as usize;
+                let mut coeffs = vec![Expr::int(0); n];
+                let mut k = 0_i64;
+                while 2 * k + n_int < order {
+                    let e = 2 * k + n_int;
+                    let sgn = if k % 2 == 0 { 1_i64 } else { -1_i64 };
+                    let denom = Expr::mul(
+                        Expr::pow(Expr::int(2), Expr::int(e)),
+                        Expr::mul(factorial_expr(k), factorial_expr(k + n_int)),
+                    );
+                    coeffs[e as usize] = fold(Expr::div(Expr::int(sgn), denom));
+                    k += 1;
+                }
+                return Some(
+                    Series {
+                        var: var.to_string(),
+                        center: center.clone(),
+                        valuation: 0,
+                        coeffs,
+                        order,
+                    }
+                    .normalized(),
+                );
+            }
+            None
+        }
+        ("bessel_i", [nu, arg]) => {
+            if center.is_zero()
+                && matches!(arg, Expr::Var(v) if v == var)
+                && let Some(r) = const_rat(nu)
+                && Rat::is_integer(&r)
+                && let Some(n_int) = r.numer().to_i64()
+                && n_int >= 0
+            {
+                let n = order.max(0) as usize;
+                let mut coeffs = vec![Expr::int(0); n];
+                let mut k = 0_i64;
+                while 2 * k + n_int < order {
+                    let e = 2 * k + n_int;
+                    let denom = Expr::mul(
+                        Expr::pow(Expr::int(2), Expr::int(e)),
+                        Expr::mul(factorial_expr(k), factorial_expr(k + n_int)),
+                    );
+                    coeffs[e as usize] = fold(Expr::div(Expr::int(1), denom));
+                    k += 1;
+                }
+                return Some(
+                    Series {
+                        var: var.to_string(),
+                        center: center.clone(),
+                        valuation: 0,
+                        coeffs,
+                        order,
+                    }
+                    .normalized(),
+                );
+            }
+            None
+        }
+        ("gamma", [arg]) => {
+            if center.is_one() && matches!(arg, Expr::Var(v) if v == var) && order <= 3 {
+                let mut coeffs = vec![Expr::int(1)];
+                if order >= 2 {
+                    coeffs.push(Expr::neg(Expr::var("%gamma")));
+                }
+                return Some(
+                    Series {
+                        var: var.to_string(),
+                        center: center.clone(),
+                        valuation: 0,
+                        coeffs,
+                        order,
+                    }
+                    .normalized(),
+                );
+            }
+            None
+        }
+        ("jacobi_sn", [arg, k]) => {
+            if let Expr::Call(n, a) = arg
+                && n == "inverse_jacobi_sn"
+                && a.len() == 2
+                && a[1] == *k
+            {
+                return expand(&a[0], var, center, order);
+            }
+            if center.is_zero() && order <= 24 {
+                let g = expand(arg, var, center, order)?;
+                let (sn, _, _) = jacobi_elliptic_series(var, center, k, order)?;
+                return if g.valuation >= 1 {
+                    sn.compose(&g)
+                } else {
+                    None
+                };
+            }
+            None
+        }
+        ("jacobi_cn", [arg, k]) => {
+            if center.is_zero() && order <= 24 {
+                let g = expand(arg, var, center, order)?;
+                let (_, cn, _) = jacobi_elliptic_series(var, center, k, order)?;
+                return if g.valuation >= 1 {
+                    cn.compose(&g)
+                } else {
+                    None
+                };
+            }
+            None
+        }
+        ("jacobi_dn", [arg, k]) => {
+            if center.is_zero() && order <= 24 {
+                let g = expand(arg, var, center, order)?;
+                let (_, _, dn) = jacobi_elliptic_series(var, center, k, order)?;
+                return if g.valuation >= 1 {
+                    dn.compose(&g)
+                } else {
+                    None
+                };
+            }
+            None
+        }
+        ("jacobi_cd", [arg, k]) => {
+            if center.is_zero() && order <= 24 {
+                let g = expand(arg, var, center, order)?;
+                let (_, cn, dn) = jacobi_elliptic_series(var, center, k, order)?;
+                let cd = cn.div(&dn)?;
+                return if g.valuation >= 1 {
+                    cd.compose(&g)
+                } else {
+                    None
+                };
+            }
+            None
+        }
+        ("inverse_jacobi_sn", [arg, k]) => {
+            if let Expr::Call(n, a) = arg
+                && n == "jacobi_sn"
+                && a.len() == 2
+                && a[1] == *k
+            {
+                return expand(&a[0], var, center, order);
+            }
+            None
+        }
+        ("zeta", [arg]) => {
+            if center.is_zero() && matches!(arg, Expr::Var(v) if v == var) && order <= 2 {
+                let mut coeffs = vec![Expr::frac(-1, 2)];
+                if order >= 2 {
+                    coeffs.push(Expr::neg(Expr::div(
+                        Expr::add(Expr::ln(Expr::pi()), Expr::ln(Expr::int(2))),
+                        Expr::int(2),
+                    )));
+                }
+                return Some(
+                    Series {
+                        var: var.to_string(),
+                        center: center.clone(),
+                        valuation: 0,
+                        coeffs,
+                        order,
+                    }
+                    .normalized(),
+                );
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Compute Jacobian elliptic Taylor series `(sn, cn, dn)` to arbitrary `order` via ODE recurrence:
+/// `sn' = cn * dn`, `cn' = -sn * dn`, `dn' = -k * sn * cn`.
+fn jacobi_elliptic_series(
+    var: &str,
+    center: &Expr,
+    k: &Expr,
+    order: i64,
+) -> Option<(Series, Series, Series)> {
+    let n = order.max(0) as usize;
+    let mut sn = vec![Expr::int(0); n];
+    let mut cn = vec![Expr::int(0); n];
+    let mut dn = vec![Expr::int(0); n];
+    if n > 0 {
+        cn[0] = Expr::int(1);
+        dn[0] = Expr::int(1);
+    }
+    for m in 0..n.saturating_sub(1) {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
+        let mut ds = Expr::int(0);
+        let mut dc = Expr::int(0);
+        let mut dd = Expr::int(0);
+        for j in 0..=m {
+            let l = m - j;
+            if !cn[j].is_zero() && !dn[l].is_zero() {
+                ds = Expr::add(ds, Expr::mul(cn[j].clone(), dn[l].clone()));
+            }
+            if !sn[j].is_zero() && !dn[l].is_zero() {
+                dc = Expr::add(dc, Expr::mul(sn[j].clone(), dn[l].clone()));
+            }
+            if !sn[j].is_zero() && !cn[l].is_zero() {
+                dd = Expr::add(dd, Expr::mul(sn[j].clone(), cn[l].clone()));
+            }
+        }
+        let inv_mp1 = Expr::frac(1, (m + 1) as i64);
+        sn[m + 1] = crate::poly::expand(&Expr::mul(ds, inv_mp1.clone()));
+        cn[m + 1] = crate::poly::expand(&Expr::neg(Expr::mul(dc, inv_mp1.clone())));
+        dn[m + 1] = crate::poly::expand(&Expr::neg(Expr::mul(k.clone(), Expr::mul(dd, inv_mp1))));
+    }
+    let mk = |coeffs: Vec<Expr>| {
+        Series {
+            var: var.to_string(),
+            center: center.clone(),
+            valuation: 0,
+            coeffs,
+            order,
+        }
+        .normalized()
+    };
+    Some((mk(sn), mk(cn), mk(dn)))
 }
