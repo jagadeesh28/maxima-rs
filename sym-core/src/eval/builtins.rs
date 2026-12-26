@@ -1773,7 +1773,11 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     let r = env.resolve_expr(&e);
                     let r = crate::simp::simp_with_ctx(&r, &env.simp_ctx());
                     if name == "radcan" {
-                        Value::Expr(crate::maxima_ops::radcan(&r))
+                        if r.node_count() <= 120 {
+                            Value::Expr(crate::maxima_ops::radcan(&r))
+                        } else {
+                            Value::Expr(r)
+                        }
                     } else if name == "fullratsimp" {
                         let base = crate::poly::fullratsimp(&r);
                         if env.algebraic || !env.tellrat.is_empty() {
@@ -2022,6 +2026,16 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 }
             }
             _ => Err(EvalError::Runtime("content expects 2 args".into())),
+        },
+        "constantp" => match args.as_slice() {
+            [v] => {
+                let res = match v.as_expr() {
+                    Some(e) => crate::poly::is_constant_expr(&env.resolve_expr(&e)),
+                    None => false,
+                };
+                Ok(Value::Bool(res))
+            }
+            _ => Err(EvalError::Runtime("constantp expects 1 argument".into())),
         },
         "polynomialp" => {
             fn val_to_poly_expr(v: &Value) -> Option<Expr> {
@@ -3168,13 +3182,58 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                         crate::integrate::defint::DefiniteResult::Value(val) => {
                             Ok(Value::Expr(val))
                         }
-                        _ => Ok(Value::Call("integrate".into(), args)),
+                        crate::integrate::defint::DefiniteResult::Divergent => {
+                            Err(EvalError::Runtime("integral is divergent".into()))
+                        }
+                        crate::integrate::defint::DefiniteResult::Unevaluated => {
+                            Ok(Value::Call("integrate".into(), args))
+                        }
                     }
                 } else {
                     Ok(Value::Call("integrate".into(), args))
                 }
             }
             _ => Ok(Value::Call("integrate".into(), args)),
+        },
+        "defint" => match args.as_slice() {
+            [f, v, lo, hi] => {
+                if let (Some(fe), Some(var), Some(loe), Some(hie)) =
+                    (f.as_expr(), v.as_symbol_name(), lo.as_expr(), hi.as_expr())
+                {
+                    let resolved_f = env.resolve_expr(&fe);
+                    let resolved_lo = env.resolve_expr(&loe);
+                    let resolved_hi = env.resolve_expr(&hie);
+                    #[cfg(feature = "assume")]
+                    let res = crate::integrate::defint::defint_with_assumptions(
+                        &resolved_f,
+                        var,
+                        &resolved_lo,
+                        &resolved_hi,
+                        Some(&env.assumptions),
+                    );
+                    #[cfg(not(feature = "assume"))]
+                    let res = crate::integrate::defint::defint(
+                        &resolved_f,
+                        var,
+                        &resolved_lo,
+                        &resolved_hi,
+                    );
+                    match res {
+                        crate::integrate::defint::DefiniteResult::Value(val) => {
+                            Ok(Value::Expr(val))
+                        }
+                        crate::integrate::defint::DefiniteResult::Divergent => {
+                            Err(EvalError::Runtime("integral is divergent".into()))
+                        }
+                        crate::integrate::defint::DefiniteResult::Unevaluated => {
+                            Ok(Value::Call("integrate".into(), args))
+                        }
+                    }
+                } else {
+                    Ok(Value::Call("defint".into(), args))
+                }
+            }
+            _ => Ok(Value::Call("defint".into(), args)),
         },
         "risch" => match args.as_slice() {
             [f, v] => {

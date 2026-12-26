@@ -49,6 +49,14 @@ pub(crate) fn try_irinte(
     ) {
         return Some(r);
     }
+    if let Some(r) = try_inv_x_pow_quad_rad(
+        expr,
+        var,
+        #[cfg(feature = "assume")]
+        assumptions,
+    ) {
+        return Some(r);
+    }
     if let Some(r) = try_sqrt_quad_over_x_pow(
         expr,
         var,
@@ -351,6 +359,23 @@ fn int_inv_sqrt_quad(
             if let Some(d_rat) = eval_const(&disc)
                 && d_rat.is_negative()
             {
+                // 4*a*c - b^2 > 0 with a < 0: Q < 0 everywhere on R.
+                // ∫ 1/sqrt(a*x^2+b*x+c) dx = (-i / sqrt(-a)) * asinh((-2*a*x - b) / sqrt(4*a*c - b^2))
+                #[cfg(feature = "complex")]
+                {
+                    let neg_d_pos = simplify_c(q.disc_neg()); // 4*a*c - b^2 > 0
+                    let sqrt_d_pos = sqrt_expr(neg_d_pos);
+                    let num = simplify_c(Expr::neg(two_ax_b));
+                    let arg = Expr::div(num, sqrt_d_pos);
+                    let asinh_term = Expr::Call("asinh".to_string(), vec![arg]);
+                    let coeff = if neg_a.is_one() {
+                        Expr::neg(Expr::I)
+                    } else {
+                        Expr::div(Expr::neg(Expr::I), sqrt_neg_a)
+                    };
+                    return Some(Expr::mul(coeff, asinh_term));
+                }
+                #[cfg(not(feature = "complex"))]
                 return None;
             }
             let sqrt_d = sqrt_expr(disc);
@@ -757,24 +782,10 @@ fn try_over_quad_3_2(expr: &Expr, var: &str) -> Option<Expr> {
     }
     let d_neg = q.disc_neg(); // 4*a*c - b^2
     if d_neg.is_zero() {
-        // Repeated root: ∫ 1/R^(3/2) dx = -2*sqrt(a) / ((2*a*x + b) * abs(2*a*x + b))
-        if is_constant_wrt(num, var) {
-            let two_ax_b = Expr::add(
-                Expr::mul(Expr::int(2), Expr::mul(q.a.clone(), Expr::var(var))),
-                q.b.clone(),
-            );
-            let sqrt_a = sqrt_expr(q.a.clone());
-            let base = Expr::neg(Expr::div(
-                Expr::mul(Expr::int(2), sqrt_a),
-                Expr::mul(two_ax_b.clone(), Expr::abs(two_ax_b)),
-            ));
-            return Some(if num.is_one() {
-                base
-            } else {
-                Expr::mul(num.clone(), base)
-            });
-        }
-        return None;
+        // Repeated root: R = a * t^2 where t = x + b/(2*a).
+        // P(x) / R^(3/2) = P(t - b/(2*a)) * sgn(t) / (a * sqrt(a) * t^3)
+        let coeffs = poly_coeffs_in_var(num, var)?;
+        return integrate_repeated_root_over_odd_half(&q, &coeffs, 1, var);
     }
     let coeffs = poly_coeffs_in_var(num, var)?;
     if coeffs.len() > 2 {
@@ -824,16 +835,14 @@ fn try_over_quad_odd_half_pow(expr: &Expr, var: &str) -> Option<Expr> {
         }
         _ => return None,
     };
-    if !is_constant_wrt(num, var) || p > 5 {
-        return None;
-    }
     let q = extract_quadratic(q_expr, var)?;
     if q.a.is_zero() {
         return None;
     }
     let delta = q.disc_neg();
     if delta.is_zero() {
-        return None;
+        let coeffs = poly_coeffs_in_var(num, var)?;
+        return integrate_repeated_root_over_odd_half(&q, &coeffs, p, var);
     }
     let two_ax_b = Expr::add(
         Expr::mul(Expr::int(2), Expr::mul(q.a.clone(), Expr::var(var))),
@@ -870,8 +879,374 @@ fn try_over_quad_odd_half_pow(expr: &Expr, var: &str) -> Option<Expr> {
     })
 }
 
-/// Integrate `sqrt(R)/x`, `sqrt(R)/x^2`, `sqrt(R^3)/x`, `sqrt(R^3)/x^2`
-/// where `R = a*x^2 + b*x + c` (`a, c != 0`).
+/// Integrate `P(x) / R^((2*m + 1)/2)` when `Δ = 4*a*c - b^2 == 0` (`R = a*(x + b/(2*a))^2`).
+fn integrate_repeated_root_over_odd_half(
+    q: &Quadratic,
+    coeffs: &[Expr],
+    m: u32,
+    var: &str,
+) -> Option<Expr> {
+    if crate::cancel::is_cancelled() || m > 5 {
+        return None;
+    }
+    let two_a = simplify_c(Expr::mul(Expr::int(2), q.a.clone()));
+    let shift = simplify_c(Expr::div(q.b.clone(), two_a)); // b/(2*a)
+    let t_expr = Expr::add(Expr::var(var), shift.clone());
+    // Expand P(t - shift) in a fresh variable `__rr_t`
+    let mut shifted_poly = Expr::int(0);
+    let t_sym = Expr::var("__rr_t");
+    let x_sub = Expr::sub(t_sym.clone(), shift);
+    for (k, ck) in coeffs.iter().enumerate() {
+        if ck.is_zero() {
+            continue;
+        }
+        let term = if k == 0 {
+            ck.clone()
+        } else {
+            Expr::mul(ck.clone(), Expr::pow(x_sub.clone(), Expr::int(k as i64)))
+        };
+        shifted_poly = Expr::add(shifted_poly, term);
+    }
+    let t_coeffs = poly_coeffs_in_var(&expand(&shifted_poly), "__rr_t")?;
+    let two_m = i64::from(2 * m);
+    let mut sum_t = Expr::int(0);
+    for (j, cj) in t_coeffs.iter().enumerate() {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
+        if cj.is_zero() {
+            continue;
+        }
+        let j_i = j as i64;
+        let term = if j_i == two_m {
+            Expr::mul(cj.clone(), Expr::ln(Expr::abs(t_expr.clone())))
+        } else {
+            let new_exp = j_i - two_m;
+            Expr::mul(
+                cj.clone(),
+                Expr::div(
+                    Expr::pow(t_expr.clone(), Expr::int(new_exp)),
+                    Expr::int(new_exp),
+                ),
+            )
+        };
+        sum_t = Expr::add(sum_t, term);
+    }
+    let sqrt_a = sqrt_expr(q.a.clone());
+    let a_pow_m = if m == 0 {
+        Expr::int(1)
+    } else {
+        Expr::pow(q.a.clone(), Expr::int(i64::from(m)))
+    };
+    let sgn_t = Expr::div(
+        Expr::sqrt(q.expr.clone()),
+        Expr::mul(sqrt_a.clone(), t_expr),
+    );
+    let scale = Expr::mul(sqrt_a, a_pow_m);
+    Some(Expr::div(Expr::mul(sgn_t, sum_t), scale))
+}
+
+/// Integrate `k / (x^p * sqrt(R))` and `k / (x^p * R^(3/2))` for `p in {2, 3}`
+/// (and `k * x^(-p) * R^(-1/2)` / `R^(-3/2)`).
+fn try_inv_x_pow_quad_rad(
+    expr: &Expr,
+    var: &str,
+    #[cfg(feature = "assume")] assumptions: Option<&crate::assume::Assumptions>,
+) -> Option<Expr> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
+    // Extract (const_num, x_pow in {2, 3}, is_3_2, q_expr)
+    let (num, x_pow, is_3_2, q_expr): (Expr, u32, bool, &Expr) = match expr {
+        Expr::Div(n, d) if is_constant_wrt(n, var) => {
+            let Expr::Mul(da, db) = d.as_ref() else {
+                return None;
+            };
+            let parse_x_pow = |e: &Expr| -> Option<u32> {
+                match e {
+                    Expr::Pow(b, exp) if matches!(b.as_ref(), Expr::Var(v) if v == var) => {
+                        let r = eval_const(exp)?;
+                        if r == Rat::from_int(2) {
+                            Some(2)
+                        } else if r == Rat::from_int(3) {
+                            Some(3)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                }
+            };
+            fn parse_rad(e: &Expr) -> Option<(bool, &Expr)> {
+                if let Some(q) = match_3_2(e) {
+                    Some((true, q))
+                } else if let Some(q) = match_sqrt(e) {
+                    Some((false, q))
+                } else {
+                    None
+                }
+            }
+            if let (Some(k), Some((is32, q))) = (parse_x_pow(da), parse_rad(db)) {
+                ((**n).clone(), k, is32, q)
+            } else if let (Some(k), Some((is32, q))) = (parse_x_pow(db), parse_rad(da)) {
+                ((**n).clone(), k, is32, q)
+            } else {
+                return None;
+            }
+        }
+        Expr::Mul(a, b) => {
+            let parse_neg_x = |e: &Expr| -> Option<u32> {
+                match e {
+                    Expr::Pow(b, exp) if matches!(b.as_ref(), Expr::Var(v) if v == var) => {
+                        let r = eval_const(exp)?;
+                        if r == Rat::from_int(-2) {
+                            Some(2)
+                        } else if r == Rat::from_int(-3) {
+                            Some(3)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                }
+            };
+            fn parse_neg_rad(e: &Expr) -> Option<(bool, &Expr)> {
+                if let Some(q) = match_inv_3_2(e) {
+                    Some((true, q))
+                } else if let Some(q) = match_inv_sqrt(e) {
+                    Some((false, q))
+                } else {
+                    None
+                }
+            }
+            if let (Some(k), Some((is32, q))) = (parse_neg_x(a), parse_neg_rad(b)) {
+                (Expr::int(1), k, is32, q)
+            } else if let (Some(k), Some((is32, q))) = (parse_neg_x(b), parse_neg_rad(a)) {
+                (Expr::int(1), k, is32, q)
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+
+    let q = extract_quadratic(q_expr, var)?;
+    let x = Expr::var(var);
+    let sqrt_q = Expr::sqrt(q.expr.clone());
+
+    let res = if q.c.is_zero() {
+        if q.b.is_zero() {
+            return None;
+        }
+        if !is_3_2 {
+            // u = 1/x exact closed forms for ∫ dx / (x^k * sqrt(a*x^2 + b*x))
+            match x_pow {
+                2 => {
+                    // -2*(b - 2*a*x)*sqrt(R) / (3*b^2*x^2)
+                    let num_p = Expr::sub(
+                        q.b.clone(),
+                        Expr::mul(Expr::int(2), Expr::mul(q.a.clone(), x.clone())),
+                    );
+                    let den_p = Expr::mul(
+                        Expr::int(3),
+                        Expr::mul(
+                            Expr::pow(q.b.clone(), Expr::int(2)),
+                            Expr::pow(x, Expr::int(2)),
+                        ),
+                    );
+                    Expr::neg(Expr::div(
+                        Expr::mul(Expr::int(2), Expr::mul(num_p, sqrt_q)),
+                        den_p,
+                    ))
+                }
+                3 => {
+                    // -2*(3*b^2 - 4*a*b*x + 8*a^2*x^2)*sqrt(R) / (15*b^3*x^3)
+                    let b2 = Expr::pow(q.b.clone(), Expr::int(2));
+                    let a2 = Expr::pow(q.a.clone(), Expr::int(2));
+                    let x2 = Expr::pow(x.clone(), Expr::int(2));
+                    let poly = Expr::add(
+                        Expr::sub(
+                            Expr::mul(Expr::int(3), b2),
+                            Expr::mul(
+                                Expr::int(4),
+                                Expr::mul(Expr::mul(q.a.clone(), q.b.clone()), x.clone()),
+                            ),
+                        ),
+                        Expr::mul(Expr::int(8), Expr::mul(a2, x2)),
+                    );
+                    let den_p = Expr::mul(
+                        Expr::int(15),
+                        Expr::mul(
+                            Expr::pow(q.b.clone(), Expr::int(3)),
+                            Expr::pow(x, Expr::int(3)),
+                        ),
+                    );
+                    Expr::neg(Expr::div(
+                        Expr::mul(Expr::int(2), Expr::mul(poly, sqrt_q)),
+                        den_p,
+                    ))
+                }
+                _ => return None,
+            }
+        } else {
+            // c = 0, b != 0, R^(-3/2): u = 1/x, w = a + b*u = (a*x + b)/x
+            // -1/b^(k+2) * sum_{j=0}^{k+1} binomial(k+1, j) * (-a)^(k+1-j) * w^(j-1/2) / (j-1/2)
+            let w = Expr::div(Expr::add(Expr::mul(q.a.clone(), x.clone()), q.b.clone()), x);
+            let m = x_pow + 1;
+            let mut binom_c = BigInt::from(1);
+            let mut sum = Expr::int(0);
+            for j in 0..=m {
+                let half_exp =
+                    BigRational::new(BigInt::from(2 * i64::from(j) - 1), BigInt::from(2));
+                let neg_a_pow = if m - j == 0 {
+                    Expr::int(1)
+                } else {
+                    Expr::pow(Expr::neg(q.a.clone()), Expr::int(i64::from(m - j)))
+                };
+                let term = Expr::mul(
+                    Expr::mul(
+                        Expr::constant(BigRational::from_integer(binom_c.clone())),
+                        neg_a_pow,
+                    ),
+                    Expr::div(
+                        Expr::pow(w.clone(), Expr::constant(half_exp.clone())),
+                        Expr::constant(half_exp),
+                    ),
+                );
+                sum = Expr::add(sum, term);
+                if j < m {
+                    binom_c = (&binom_c * BigInt::from(m - j)) / BigInt::from(j + 1);
+                }
+            }
+            Expr::neg(Expr::div(
+                sum,
+                Expr::pow(q.b.clone(), Expr::int(i64::from(m + 1))),
+            ))
+        }
+    } else {
+        // c != 0 (Gradshteyn-Ryzhik 2.266 / 2.269 recurrences)
+        let j1 = try_inv_x_sqrt_quad(
+            &Expr::div(Expr::int(1), Expr::mul(x.clone(), sqrt_q.clone())),
+            var,
+            #[cfg(feature = "assume")]
+            assumptions,
+        )?;
+        let c = q.c.clone();
+        let b = q.b.clone();
+        let a = q.a.clone();
+        if !is_3_2 {
+            match x_pow {
+                2 => {
+                    // J_2 = -sqrt(R)/(c*x) - (b/(2*c))*J_1
+                    let t1 = Expr::neg(Expr::div(sqrt_q, Expr::mul(c.clone(), x)));
+                    if b.is_zero() {
+                        t1
+                    } else {
+                        Expr::sub(t1, Expr::mul(Expr::div(b, Expr::mul(Expr::int(2), c)), j1))
+                    }
+                }
+                3 => {
+                    // J_3 = -sqrt(R)/(2*c*x^2) + 3*b*sqrt(R)/(4*c^2*x) + (3*b^2 - 4*a*c)/(8*c^2)*J_1
+                    let c2 = Expr::pow(c.clone(), Expr::int(2));
+                    let t1 = Expr::neg(Expr::div(
+                        sqrt_q.clone(),
+                        Expr::mul(
+                            Expr::int(2),
+                            Expr::mul(c, Expr::pow(x.clone(), Expr::int(2))),
+                        ),
+                    ));
+                    let t2 = Expr::div(
+                        Expr::mul(Expr::int(3), Expr::mul(b.clone(), sqrt_q)),
+                        Expr::mul(Expr::int(4), Expr::mul(c2.clone(), x)),
+                    );
+                    let coeff = Expr::div(
+                        Expr::sub(
+                            Expr::mul(Expr::int(3), Expr::pow(b, Expr::int(2))),
+                            Expr::mul(Expr::int(4), Expr::mul(a, q.c)),
+                        ),
+                        Expr::mul(Expr::int(8), c2),
+                    );
+                    Expr::add(Expr::add(t1, t2), Expr::mul(coeff, j1))
+                }
+                _ => return None,
+            }
+        } else {
+            let delta = q.disc_neg();
+            if delta.is_zero() {
+                return None;
+            }
+            let two_ax_b = Expr::add(
+                Expr::mul(Expr::int(2), Expr::mul(a.clone(), x.clone())),
+                b.clone(),
+            );
+            let k0 = Expr::div(
+                Expr::mul(Expr::int(2), two_ax_b),
+                Expr::mul(delta, sqrt_q.clone()),
+            );
+            let k1 = Expr::sub(
+                Expr::add(
+                    Expr::div(Expr::int(1), Expr::mul(c.clone(), sqrt_q.clone())),
+                    Expr::div(j1, c.clone()),
+                ),
+                Expr::mul(
+                    Expr::div(b.clone(), Expr::mul(Expr::int(2), c.clone())),
+                    k0.clone(),
+                ),
+            );
+            let k2 = Expr::sub(
+                Expr::sub(
+                    Expr::neg(Expr::div(
+                        Expr::int(1),
+                        Expr::mul(c.clone(), Expr::mul(x.clone(), sqrt_q.clone())),
+                    )),
+                    Expr::mul(
+                        Expr::div(
+                            Expr::mul(Expr::int(3), b.clone()),
+                            Expr::mul(Expr::int(2), c.clone()),
+                        ),
+                        k1.clone(),
+                    ),
+                ),
+                Expr::mul(Expr::div(Expr::mul(Expr::int(2), a.clone()), c.clone()), k0),
+            );
+            match x_pow {
+                2 => k2,
+                3 => Expr::sub(
+                    Expr::sub(
+                        Expr::neg(Expr::div(
+                            Expr::int(1),
+                            Expr::mul(
+                                Expr::int(2),
+                                Expr::mul(c.clone(), Expr::mul(Expr::pow(x, Expr::int(2)), sqrt_q)),
+                            ),
+                        )),
+                        Expr::mul(
+                            Expr::div(
+                                Expr::mul(Expr::int(5), b),
+                                Expr::mul(Expr::int(4), c.clone()),
+                            ),
+                            k2,
+                        ),
+                    ),
+                    Expr::mul(
+                        Expr::div(Expr::mul(Expr::int(3), a), Expr::mul(Expr::int(2), c)),
+                        k1,
+                    ),
+                ),
+                _ => return None,
+            }
+        }
+    };
+
+    Some(if num.is_one() {
+        res
+    } else {
+        Expr::mul(num, res)
+    })
+}
+
+/// Integrate `sqrt(R)/x`, `sqrt(R)/x^2`, `sqrt(R)/x^3`, `sqrt(R^3)/x`, `sqrt(R^3)/x^2`, `sqrt(R^3)/x^3`
+/// where `R = a*x^2 + b*x + c` (`a != 0`).
 fn try_sqrt_quad_over_x_pow(
     expr: &Expr,
     var: &str,
@@ -886,16 +1261,18 @@ fn try_sqrt_quad_over_x_pow(
             let r = eval_const(e)?;
             if r == Rat::from_int(2) {
                 2u32
+            } else if r == Rat::from_int(3) {
+                3u32
             } else {
                 return None;
             }
         }
         _ => return None,
     };
-    let (is_3_2, q_expr) = if let Some(q) = match_sqrt(num) {
-        (false, q)
-    } else if let Some(q) = match_3_2(num) {
+    let (is_3_2, q_expr) = if let Some(q) = match_3_2(num) {
         (true, q)
+    } else if let Some(q) = match_sqrt(num) {
+        (false, q)
     } else {
         return None;
     };
@@ -934,6 +1311,24 @@ fn try_sqrt_quad_over_x_pow(
         return match (is_3_2, x_pow) {
             (false, 1) => Some(int_z_sqrt_over_x()),
             (false, 2) => Some(int_z_sqrt_over_x2()),
+            (false, 3) => {
+                // c == 0: ∫ sqrt(a*x^2 + b*x)/x^3 dx
+                if q.b.is_zero() {
+                    return Some(Expr::neg(Expr::div(sqrt_expr(q.a), Expr::var(var))));
+                }
+                let t1 = Expr::neg(Expr::div(
+                    Expr::mul(Expr::int(2), Expr::pow(q.expr.clone(), Expr::frac(3, 2))),
+                    Expr::mul(
+                        Expr::int(3),
+                        Expr::mul(q.b.clone(), Expr::pow(Expr::var(var), Expr::int(3))),
+                    ),
+                ));
+                let t2 = Expr::mul(
+                    Expr::div(q.a.clone(), Expr::mul(Expr::int(3), q.b.clone())),
+                    int_z_sqrt_over_x2(),
+                );
+                Some(Expr::add(t1, t2))
+            }
             (true, 1) => {
                 // (a*x^2 + b*x)*sqrt(R)/x = (a*x + b)*sqrt(R)
                 let poly_part = Expr::add(Expr::mul(q.a.clone(), Expr::var(var)), q.b.clone());
@@ -955,6 +1350,14 @@ fn try_sqrt_quad_over_x_pow(
                 let mut res = Expr::mul(q.a.clone(), j0);
                 if !q.b.is_zero() {
                     res = Expr::add(res, Expr::mul(q.b.clone(), int_z_sqrt_over_x()));
+                }
+                Some(res)
+            }
+            (true, 3) => {
+                // (a*x^2 + b*x)*sqrt(R)/x^3 = a*sqrt(R)/x + b*sqrt(R)/x^2
+                let mut res = Expr::mul(q.a.clone(), int_z_sqrt_over_x());
+                if !q.b.is_zero() {
+                    res = Expr::add(res, Expr::mul(q.b.clone(), int_z_sqrt_over_x2()));
                 }
                 Some(res)
             }
@@ -997,9 +1400,40 @@ fn try_sqrt_quad_over_x_pow(
         res
     };
 
+    let int_sqrt_over_x3 = || -> Option<Expr> {
+        // sqrt(R)/x^3 = c/(x^3*sqrt(R)) + b/(x^2*sqrt(R)) + a/(x*sqrt(R))
+        let j3 = try_inv_x_pow_quad_rad(
+            &Expr::div(
+                Expr::int(1),
+                Expr::mul(Expr::pow(Expr::var(var), Expr::int(3)), sqrt_q.clone()),
+            ),
+            var,
+            #[cfg(feature = "assume")]
+            assumptions,
+        )?;
+        let j2 = try_inv_x_pow_quad_rad(
+            &Expr::div(
+                Expr::int(1),
+                Expr::mul(Expr::pow(Expr::var(var), Expr::int(2)), sqrt_q.clone()),
+            ),
+            var,
+            #[cfg(feature = "assume")]
+            assumptions,
+        )?;
+        let mut res = Expr::add(
+            Expr::mul(q.c.clone(), j3),
+            Expr::mul(q.a.clone(), i_x_sqrt.clone()),
+        );
+        if !q.b.is_zero() {
+            res = Expr::add(res, Expr::mul(q.b.clone(), j2));
+        }
+        Some(res)
+    };
+
     match (is_3_2, x_pow) {
         (false, 1) => Some(int_sqrt_over_x()),
         (false, 2) => Some(int_sqrt_over_x2()),
+        (false, 3) => int_sqrt_over_x3(),
         (true, 1) => {
             // R^(3/2)/x = (a*x + b)*sqrt(R) + c*sqrt(R)/x
             let poly_part = Expr::add(Expr::mul(q.a.clone(), Expr::var(var)), q.b.clone());
@@ -1025,6 +1459,18 @@ fn try_sqrt_quad_over_x_pow(
             );
             if !q.b.is_zero() {
                 res = Expr::add(res, Expr::mul(q.b.clone(), int_sqrt_over_x()));
+            }
+            Some(res)
+        }
+        (true, 3) => {
+            // R^(3/2)/x^3 = a*sqrt(R)/x + b*sqrt(R)/x^2 + c*sqrt(R)/x^3
+            let s3 = int_sqrt_over_x3()?;
+            let mut res = Expr::add(
+                Expr::mul(q.a.clone(), int_sqrt_over_x()),
+                Expr::mul(q.c.clone(), s3),
+            );
+            if !q.b.is_zero() {
+                res = Expr::add(res, Expr::mul(q.b.clone(), int_sqrt_over_x2()));
             }
             Some(res)
         }
@@ -1152,7 +1598,7 @@ fn try_inv_x_sqrt_quad(
         if c_rat.is_positive() {
             let sqrt_c = sqrt_expr(Expr::constant(c_rat));
             Expr::neg(Expr::div(
-                Expr::ln(Expr::div(Expr::add(sqrt_c.clone(), sqrt_q), x)),
+                Expr::ln(Expr::div(Expr::add(sqrt_c.clone(), sqrt_q), Expr::abs(x))),
                 sqrt_c,
             ))
         } else {
@@ -1165,7 +1611,7 @@ fn try_inv_x_sqrt_quad(
     } else {
         let sqrt_c = Expr::sqrt(q.c.clone());
         Expr::neg(Expr::div(
-            Expr::ln(Expr::div(Expr::add(sqrt_c.clone(), sqrt_q), x)),
+            Expr::ln(Expr::div(Expr::add(sqrt_c.clone(), sqrt_q), Expr::abs(x))),
             sqrt_c,
         ))
     };
@@ -1190,6 +1636,10 @@ fn subst_var_local(e: &Expr, var: &str, rep: &Expr) -> Expr {
         Expr::Asin(a) => Expr::asin(subst_var_local(a, var, rep)),
         Expr::Atan(a) => Expr::atan(subst_var_local(a, var, rep)),
         Expr::Abs(a) => Expr::abs(subst_var_local(a, var, rep)),
+        Expr::Call(n, args) => Expr::Call(
+            n.clone(),
+            args.iter().map(|a| subst_var_local(a, var, rep)).collect(),
+        ),
         _ => e.clone(),
     }
 }

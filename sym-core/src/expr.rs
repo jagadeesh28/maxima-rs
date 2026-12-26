@@ -766,6 +766,151 @@ impl Expr {
                 ("asinh", [a]) => Some(a.eval(env)?.asinh()),
                 ("acosh", [a]) => Some(a.eval(env)?.acosh()),
                 ("atanh", [a]) => Some(a.eval(env)?.atanh()),
+                ("erfi", [a]) => {
+                    let x = a.eval(env)?;
+                    if !x.is_finite() {
+                        return None;
+                    }
+                    let ax = x.abs();
+                    let sqrt_pi = std::f64::consts::PI.sqrt();
+                    let val = if ax <= 4.0 {
+                        let mut term = x;
+                        let mut sum = x;
+                        let x2 = x * x;
+                        for k in 1..=50_usize {
+                            term *= x2 / (k as f64);
+                            let add = term / ((2 * k + 1) as f64);
+                            sum += add;
+                            if add.abs() < 1e-15 * sum.abs() {
+                                break;
+                            }
+                        }
+                        (2.0 / sqrt_pi) * sum
+                    } else {
+                        let inv_x2 = 1.0 / (x * x);
+                        let asymp = 1.0 + inv_x2 * (0.5 + inv_x2 * (0.75 + inv_x2 * 1.875));
+                        x.signum() * (x * x).exp() / (sqrt_pi * ax) * asymp
+                    };
+                    val.is_finite().then_some(val)
+                }
+                ("expintegral_ei", [a]) => {
+                    let x = a.eval(env)?;
+                    if !x.is_finite() || x == 0.0 {
+                        return None;
+                    }
+                    const EULER_GAMMA: f64 = 0.577_215_664_901_532_9;
+                    let val = if x < 0.0 {
+                        let t = -x;
+                        if t <= 1.0 {
+                            let mut term = 1.0_f64;
+                            let mut sum = 0.0_f64;
+                            for k in 1..=60_usize {
+                                term *= -t / (k as f64);
+                                let add = term / (k as f64);
+                                sum += add;
+                                if add.abs() < 1e-15 * (1.0 + sum.abs()) {
+                                    break;
+                                }
+                            }
+                            EULER_GAMMA + t.ln() + sum
+                        } else {
+                            // E_1(t) via continued fraction; Ei(-t) = -E_1(t)
+                            let mut b = t + 1.0;
+                            let mut c = 1.0 / 1e-30;
+                            let mut d = 1.0 / b;
+                            let mut h = d;
+                            for i in 1..=100_usize {
+                                let ai = -((i * i) as f64);
+                                b += 2.0;
+                                d = ai * d + b;
+                                if d.abs() < 1e-30 {
+                                    d = 1e-30;
+                                }
+                                c = b + ai / c;
+                                if c.abs() < 1e-30 {
+                                    c = 1e-30;
+                                }
+                                d = 1.0 / d;
+                                let del = d * c;
+                                h *= del;
+                                if (del - 1.0).abs() < 1e-15 {
+                                    break;
+                                }
+                            }
+                            -(-t).exp() * h
+                        }
+                    } else if x <= 20.0 {
+                        let mut term = 1.0_f64;
+                        let mut sum = 0.0_f64;
+                        for k in 1..=80_usize {
+                            term *= x / (k as f64);
+                            let add = term / (k as f64);
+                            sum += add;
+                            if add.abs() < 1e-15 * (1.0 + sum.abs()) {
+                                break;
+                            }
+                        }
+                        EULER_GAMMA + x.ln() + sum
+                    } else {
+                        let inv_x = 1.0 / x;
+                        let mut term = 1.0_f64;
+                        let mut sum = 1.0_f64;
+                        for k in 1..=10_usize {
+                            term *= (k as f64) * inv_x;
+                            sum += term;
+                        }
+                        x.exp() * inv_x * sum
+                    };
+                    val.is_finite().then_some(val)
+                }
+                #[cfg(feature = "specfn")]
+                ("gamma_incomplete", [a_e, z_e]) => {
+                    let a = a_e.eval(env)?;
+                    let z = z_e.eval(env)?;
+                    crate::specfn::gamma::gamma_incomplete_f64(a, z)
+                }
+                #[cfg(feature = "specfn")]
+                ("erf", [a_e]) => {
+                    let x = a_e.eval(env)?;
+                    if !x.is_finite() {
+                        return None;
+                    }
+                    let g = crate::specfn::gamma::gamma_incomplete_f64(0.5, x * x)?;
+                    let erfc_pos = g / std::f64::consts::PI.sqrt();
+                    Some(if x >= 0.0 {
+                        1.0 - erfc_pos
+                    } else {
+                        erfc_pos - 1.0
+                    })
+                }
+                #[cfg(feature = "specfn")]
+                ("erfc", [a_e]) => {
+                    let x = a_e.eval(env)?;
+                    if !x.is_finite() {
+                        return None;
+                    }
+                    let g = crate::specfn::gamma::gamma_incomplete_f64(0.5, x * x)?;
+                    let erfc_pos = g / std::f64::consts::PI.sqrt();
+                    Some(if x >= 0.0 { erfc_pos } else { 2.0 - erfc_pos })
+                }
+                #[cfg(feature = "specfn")]
+                ("gamma", [a_e]) => {
+                    let x = a_e.eval(env)?;
+                    crate::specfn::gamma::gamma_f64(x)
+                }
+                #[cfg(feature = "specfn")]
+                ("beta", [a_e, b_e]) => {
+                    let a = a_e.eval(env)?;
+                    let b = b_e.eval(env)?;
+                    let ga = crate::specfn::gamma::gamma_f64(a)?;
+                    let gb = crate::specfn::gamma::gamma_f64(b)?;
+                    let gab = crate::specfn::gamma::gamma_f64(a + b)?;
+                    if gab == 0.0 {
+                        return None;
+                    }
+                    let v = ga * gb / gab;
+                    v.is_finite().then_some(v)
+                }
                 ("binomial", [n_e, k_e]) => {
                     let n = n_e.eval(env)?;
                     let k = k_e.eval(env)?;

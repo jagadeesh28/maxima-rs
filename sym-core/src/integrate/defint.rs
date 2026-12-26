@@ -121,6 +121,100 @@ fn has_transcendental_pole(expr: &Expr, var: &str, lo: f64, hi: f64) -> bool {
     }
 }
 
+fn is_convergent_symmetric_odd(expr: &Expr, var: &str, a: &Expr, b: &Expr) -> bool {
+    // Reject odd integrands with a pole at 0 (e.g. 1/x on [-1, 1]).
+    let zero_pt = Expr::int(0);
+    if let Some((rat_roots, _)) = rational_poles(expr, var)
+        && rat_roots.iter().any(|r| r.is_zero())
+    {
+        return false;
+    }
+    let a_inf = matches!(point_f64(a), Some(v) if !v.is_finite());
+    let b_inf = matches!(point_f64(b), Some(v) if !v.is_finite());
+    if (a_inf || b_inf) && is_pure_rational_in(expr, var) {
+        let mut names = expr.variables();
+        names.sort();
+        let mut ctx = VarContext::new();
+        for n in &names {
+            ctx.add(n);
+        }
+        if let Ok(frac) = to_fraction(expr, &ctx) {
+            let f = frac.reduce();
+            if f.num.is_zero() {
+                return true;
+            }
+            let dp = f.num.degree() as i64;
+            let dq = f.den.degree() as i64;
+            // For (minf, inf), improper integral diverges unless deg(P) <= deg(Q) - 2.
+            if dp > dq - 2 {
+                return false;
+            }
+        }
+    }
+    let _ = zero_pt;
+    true
+}
+
+fn is_pure_rational_in(e: &Expr, var: &str) -> bool {
+    match e {
+        Expr::Const(_) => true,
+        Expr::Var(v) => v == var,
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Div(a, b) => {
+            is_pure_rational_in(a, var) && is_pure_rational_in(b, var)
+        }
+        Expr::Neg(a) => is_pure_rational_in(a, var),
+        Expr::Pow(b, exp) => {
+            is_pure_rational_in(b, var)
+                && matches!(exp.as_ref(), Expr::Const(r) if Rat::is_integer(r))
+        }
+        _ => false,
+    }
+}
+
+fn check_rational_divergence(expr: &Expr, var: &str, a: &Expr, b: &Expr) -> Option<DefiniteResult> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
+    let mut names = expr.variables();
+    if names.iter().any(|v| v != var) || !names.iter().any(|v| v == var) {
+        return None;
+    }
+    if !is_pure_rational_in(expr, var) {
+        return None;
+    }
+    names.sort();
+    let mut ctx = VarContext::new();
+    for n in &names {
+        ctx.add(n);
+    }
+    let f = to_fraction(expr, &ctx).ok()?.reduce();
+    if f.num.is_zero() {
+        return None;
+    }
+    let af = point_f64(a);
+    let bf = point_f64(b);
+    let inf_bound =
+        matches!(af, Some(v) if !v.is_finite()) || matches!(bf, Some(v) if !v.is_finite());
+    if inf_bound {
+        let dp = f.num.degree() as i64;
+        let dq = f.den.degree() as i64;
+        if dp >= dq - 1 {
+            return Some(DefiniteResult::Divergent);
+        }
+    }
+    // Check finite endpoint poles of order >= 1.
+    let rat_roots = distinct_rational_roots(&f.den).unwrap_or_default();
+    for r in &rat_roots {
+        let rf = Rat::to_f64(r);
+        let at_a = af.is_some_and(|v| v.is_finite() && (v - rf).abs() < 1e-12);
+        let at_b = bf.is_some_and(|v| v.is_finite() && (v - rf).abs() < 1e-12);
+        if at_a || at_b {
+            return Some(DefiniteResult::Divergent);
+        }
+    }
+    None
+}
+
 fn has_interior_pole(expr: &Expr, var: &str, a: &Expr, b: &Expr) -> bool {
     let (Some(af), Some(bf)) = (point_f64(a), point_f64(b)) else {
         return false;
@@ -273,6 +367,10 @@ fn defint_impl(
     if crate::cancel::is_cancelled() {
         return DefiniteResult::Unevaluated;
     }
+    // Equal bounds: ∫_a^a f(x) dx = 0 (including minf..minf and inf..inf, matching rtestint #271-#273).
+    if a == b || crate::simp::simp(&Expr::sub(a.clone(), b.clone())).is_zero() {
+        return DefiniteResult::Value(Expr::int(0));
+    }
     // Interval reversal: if a > b (e.g., (inf, 0)), negate defint(f, x, b, a).
     if let (Some(af), Some(bf)) = (point_f64(a), point_f64(b))
         && af > bf
@@ -292,6 +390,10 @@ fn defint_impl(
     if has_interior_pole(expr, var, a, b) {
         return DefiniteResult::Divergent;
     }
+    // Endpoint pole / rational infinity divergence checks.
+    if let Some(div_res) = check_rational_divergence(expr, var, a, b) {
+        return div_res;
+    }
     // Symmetric interval parity: when a + b == 0 (or (minf, inf)).
     let is_symmetric = matches!(
         (a, b),
@@ -299,17 +401,36 @@ fn defint_impl(
     ) || crate::simp::simp(&Expr::add(a.clone(), b.clone())).is_zero();
     if is_symmetric {
         let f_neg = super::contour::subst_var(expr, var, &Expr::neg(Expr::var(var)));
-        if crate::simp::simp(&Expr::add(expr.clone(), f_neg.clone())).is_zero() {
+        let sum_sym = crate::simp::simp(&Expr::add(
+            crate::poly::expand(expr),
+            crate::poly::expand(&f_neg),
+        ));
+        if (sum_sym.is_zero() || crate::poly::ratsimp(&sum_sym).is_ok_and(|z| z.is_zero()))
+            && is_convergent_symmetric_odd(expr, var, a, b)
+        {
             return DefiniteResult::Value(Expr::int(0));
         }
         if crate::simp::simp(&Expr::sub(expr.clone(), f_neg)).is_zero()
-            && let Some(DefiniteResult::Value(v)) =
-                super::contour::try_contour_defint(expr, var, &Expr::int(0), b)
+            && let Some(DefiniteResult::Value(v)) = super::contour::try_contour_defint(
+                expr,
+                var,
+                &Expr::int(0),
+                b,
+                #[cfg(feature = "assume")]
+                assumptions,
+            )
         {
             return DefiniteResult::Value(fold_const(Expr::mul(Expr::int(2), v)));
         }
     }
-    if let Some(contour_res) = super::contour::try_contour_defint(expr, var, a, b) {
+    if let Some(contour_res) = super::contour::try_contour_defint(
+        expr,
+        var,
+        a,
+        b,
+        #[cfg(feature = "assume")]
+        assumptions,
+    ) {
         return contour_res;
     }
     if crate::cancel::is_cancelled() {

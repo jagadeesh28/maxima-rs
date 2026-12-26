@@ -694,12 +694,18 @@ fn is_neg_pair(a: &Expr, b: &Expr, depth: usize) -> bool {
         (Expr::Div(n1, d1), Expr::Div(n2, d2)) => {
             structurally_equivalent(d1, d2, depth + 1) && is_neg_pair(n1, n2, depth + 1)
         }
+        (Expr::Mul(l1, r1), Expr::Mul(l2, r2)) => {
+            (is_neg_pair(l1, l2, depth + 1) && structurally_equivalent(r1, r2, depth + 1))
+                || (is_neg_pair(r1, r2, depth + 1) && structurally_equivalent(l1, l2, depth + 1))
+                || (is_neg_pair(l1, r2, depth + 1) && structurally_equivalent(r1, l2, depth + 1))
+                || (is_neg_pair(r1, l2, depth + 1) && structurally_equivalent(l1, r2, depth + 1))
+        }
         _ => false,
     }
 }
 
 fn structurally_equivalent(actual: &Expr, expected: &Expr, depth: usize) -> bool {
-    if depth > 32 {
+    if depth > 48 {
         return false;
     }
     if actual == expected {
@@ -792,6 +798,13 @@ fn structurally_equivalent(actual: &Expr, expected: &Expr, depth: usize) -> bool
             structurally_equivalent(f1, &cargs[0], depth + 1)
                 && structurally_equivalent(v1, &cargs[1], depth + 1)
         }
+        (Expr::Call(n1, a1), Expr::Call(n2, a2))
+            if n1 == "integrate" && n2 == "integrate" && a1.len() == a2.len() =>
+        {
+            a1.iter()
+                .zip(a2.iter())
+                .all(|(x, y)| structurally_equivalent(x, y, depth + 1))
+        }
         (Expr::Derivative(f1, v1), Expr::Call(n, cargs))
         | (Expr::Call(n, cargs), Expr::Derivative(f1, v1))
             if n == "diff" && cargs.len() == 2 =>
@@ -816,6 +829,30 @@ fn structurally_equivalent(actual: &Expr, expected: &Expr, depth: usize) -> bool
                 .zip(a2.iter())
                 .all(|(x, y)| structurally_equivalent(x, y, depth + 1))
         }
+        (Expr::Call(n1, a1), Expr::Call(n2, a2))
+            if (n1 == "psi"
+                && a1.len() == 2
+                && n2 == "psi[0]"
+                && a2.len() == 1
+                && a1[0].is_zero())
+                || (n2 == "psi"
+                    && a2.len() == 2
+                    && n1 == "psi[0]"
+                    && a1.len() == 1
+                    && a2[0].is_zero()) =>
+        {
+            if a1.len() == 2 {
+                structurally_equivalent(&a1[1], &a2[0], depth + 1)
+            } else {
+                structurally_equivalent(&a1[0], &a2[1], depth + 1)
+            }
+        }
+        (Expr::SpecialFn(sym_core::specfn::SpecialFnKind::Psi, a1), Expr::Call(n2, a2))
+        | (Expr::Call(n2, a2), Expr::SpecialFn(sym_core::specfn::SpecialFnKind::Psi, a1))
+            if n2 == "psi[0]" && a1.len() == 2 && a2.len() == 1 && a1[0].is_zero() =>
+        {
+            structurally_equivalent(&a1[1], &a2[0], depth + 1)
+        }
         (Expr::Neg(a1), Expr::Neg(a2)) => structurally_equivalent(a1, a2, depth + 1),
         (Expr::Mul(_, _), Expr::Mul(_, _)) => {
             let mut xs = Vec::new();
@@ -834,6 +871,183 @@ fn structurally_equivalent(actual: &Expr, expected: &Expr, depth: usize) -> bool
         (Expr::Div(a1, b1), Expr::Div(a2, b2)) | (Expr::Pow(a1, b1), Expr::Pow(a2, b2)) => {
             structurally_equivalent(a1, a2, depth + 1) && structurally_equivalent(b1, b2, depth + 1)
         }
+        (Expr::Exp(a1), Expr::Pow(b2, e2)) | (Expr::Pow(b2, e2), Expr::Exp(a1))
+            if matches!(b2.as_ref(), Expr::E)
+                || matches!(b2.as_ref(), Expr::Var(v) if v == "%e") =>
+        {
+            structurally_equivalent(a1, e2, depth + 1)
+        }
+        // `exp(ln(d) * u) <=> d^u` (e.g. `exp(-b^2*ln(d)/(4*a)) <=> d^(-b^2/(4*a))`)
+        (Expr::Exp(a1), Expr::Pow(b2, e2)) | (Expr::Pow(b2, e2), Expr::Exp(a1)) => {
+            let matches_ln_mul = |exp_arg: &Expr, base: &Expr, exp: &Expr| -> bool {
+                let mut fs = Vec::new();
+                flatten_mul_signed(exp_arg, &mut fs);
+                let mut matched_ln = false;
+                let mut rest: Option<Expr> = None;
+                for f in fs {
+                    if !matched_ln {
+                        if let Expr::Ln(inner) = f
+                            && structurally_equivalent(inner, base, depth + 1)
+                        {
+                            matched_ln = true;
+                            continue;
+                        }
+                        if let Expr::Call(n, args) = f
+                            && (n == "ln" || n == "log")
+                            && args.len() == 1
+                            && structurally_equivalent(&args[0], base, depth + 1)
+                        {
+                            matched_ln = true;
+                            continue;
+                        }
+                    }
+                    rest = Some(match rest {
+                        Some(p) => Expr::mul(p, f.clone()),
+                        None => f.clone(),
+                    });
+                }
+                matched_ln && rest.is_some_and(|r| structurally_equivalent(&r, exp, depth + 1))
+            };
+            matches_ln_mul(a1, b2, e2)
+                || matches!(a1.as_ref(), Expr::Div(n, d) if matches_ln_mul(n, b2, &Expr::mul((**e2).clone(), (**d).clone())))
+        }
+        (Expr::Sum(b1, i1, l1, h1), Expr::Sum(b2, i2, l2, h2)) => {
+            i1 == i2
+                && structurally_equivalent(l1, l2, depth + 1)
+                && structurally_equivalent(h1, h2, depth + 1)
+                && structurally_equivalent(b1, b2, depth + 1)
+        }
+        (Expr::Sum(b1, i1, l1, h1), Expr::Call(n, cargs))
+        | (Expr::Call(n, cargs), Expr::Sum(b1, i1, l1, h1))
+            if n == "sum" && cargs.len() == 4 =>
+        {
+            structurally_equivalent(i1, &cargs[1], depth + 1)
+                && structurally_equivalent(l1, &cargs[2], depth + 1)
+                && structurally_equivalent(h1, &cargs[3], depth + 1)
+                && structurally_equivalent(b1, &cargs[0], depth + 1)
+        }
+        (Expr::Exp(a1), Expr::Exp(a2))
+        | (Expr::Ln(a1), Expr::Ln(a2))
+        | (Expr::Sqrt(a1), Expr::Sqrt(a2))
+        | (Expr::Sin(a1), Expr::Sin(a2))
+        | (Expr::Cos(a1), Expr::Cos(a2))
+        | (Expr::Tan(a1), Expr::Tan(a2))
+        | (Expr::Sinh(a1), Expr::Sinh(a2))
+        | (Expr::Cosh(a1), Expr::Cosh(a2))
+        | (Expr::Tanh(a1), Expr::Tanh(a2))
+        | (Expr::Asin(a1), Expr::Asin(a2))
+        | (Expr::Acos(a1), Expr::Acos(a2))
+        | (Expr::Atan(a1), Expr::Atan(a2))
+        | (Expr::Abs(a1), Expr::Abs(a2)) => structurally_equivalent(a1, a2, depth + 1),
+        (Expr::Sin(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Sin(a1))
+            if n == "sin" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Cos(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Cos(a1))
+            if n == "cos" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Tan(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Tan(a1))
+            if n == "tan" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Sinh(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Sinh(a1))
+            if n == "sinh" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Cosh(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Cosh(a1))
+            if n == "cosh" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Tanh(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Tanh(a1))
+            if n == "tanh" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Asin(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Asin(a1))
+            if n == "asin" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Acos(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Acos(a1))
+            if n == "acos" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Atan(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Atan(a1))
+            if n == "atan" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Exp(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Exp(a1))
+            if n == "exp" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Ln(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Ln(a1))
+            if (n == "ln" || n == "log") && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Sqrt(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Sqrt(a1))
+            if n == "sqrt" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Abs(a1), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Abs(a1))
+            if n == "abs" && cargs.len() == 1 =>
+        {
+            structurally_equivalent(a1, &cargs[0], depth + 1)
+        }
+        (Expr::Div(n, d), Expr::Call(name, cargs)) | (Expr::Call(name, cargs), Expr::Div(n, d))
+            if cargs.len() == 1 =>
+        {
+            match name.as_str() {
+                "cot" => {
+                    matches!((n.as_ref(), d.as_ref()), (Expr::Cos(a), Expr::Sin(b)) if structurally_equivalent(a, &cargs[0], depth + 1) && structurally_equivalent(b, &cargs[0], depth + 1))
+                }
+                "coth" => {
+                    matches!((n.as_ref(), d.as_ref()), (Expr::Cosh(a), Expr::Sinh(b)) if structurally_equivalent(a, &cargs[0], depth + 1) && structurally_equivalent(b, &cargs[0], depth + 1))
+                }
+                "sec" => {
+                    n.is_one()
+                        && matches!(d.as_ref(), Expr::Cos(a) if structurally_equivalent(a, &cargs[0], depth + 1))
+                }
+                "csc" => {
+                    n.is_one()
+                        && matches!(d.as_ref(), Expr::Sin(a) if structurally_equivalent(a, &cargs[0], depth + 1))
+                }
+                "sech" => {
+                    n.is_one()
+                        && matches!(d.as_ref(), Expr::Cosh(a) if structurally_equivalent(a, &cargs[0], depth + 1))
+                }
+                "csch" => {
+                    n.is_one()
+                        && matches!(d.as_ref(), Expr::Sinh(a) if structurally_equivalent(a, &cargs[0], depth + 1))
+                }
+                _ => false,
+            }
+        }
+        (Expr::Atan(a), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Atan(a))
+            if n == "acot" && cargs.len() == 1 =>
+        {
+            matches!(a.as_ref(), Expr::Div(num, den) if num.is_one() && structurally_equivalent(den, &cargs[0], depth + 1))
+        }
+        (Expr::Asin(a), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Asin(a))
+            if n == "acsc" && cargs.len() == 1 =>
+        {
+            matches!(a.as_ref(), Expr::Div(num, den) if num.is_one() && structurally_equivalent(den, &cargs[0], depth + 1))
+        }
+        (Expr::Acos(a), Expr::Call(n, cargs)) | (Expr::Call(n, cargs), Expr::Acos(a))
+            if n == "asec" && cargs.len() == 1 =>
+        {
+            matches!(a.as_ref(), Expr::Div(num, den) if num.is_one() && structurally_equivalent(den, &cargs[0], depth + 1))
+        }
         _ => false,
     }
 }
@@ -842,15 +1056,32 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     if actual == expected || structurally_equivalent(actual, expected, 0) {
         return true;
     }
+    // Handle `Sub(A, B) == 0` and `Add(A, Neg(B)) == 0` symmetrically.
+    if expected.is_zero() {
+        let pair = match actual {
+            Expr::Sub(a, b) => Some((a.as_ref(), b.as_ref())),
+            Expr::Add(a, b) => match (a.as_ref(), b.as_ref()) {
+                (x, Expr::Neg(y)) => Some((x, y.as_ref())),
+                (Expr::Neg(y), x) => Some((x, y.as_ref())),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((a, b)) = pair
+            && structurally_equivalent(a, b, 0)
+        {
+            return true;
+        }
+    }
     if sym_core::cancel::is_cancelled() {
         return false;
     }
     let diff = Expr::sub(actual.clone(), expected.clone());
-    if diff.node_count() <= 512 && sym_core::simp::simp(&diff).is_zero() {
+    if diff.node_count() <= 256 && sym_core::simp::simp(&diff).is_zero() {
         return true;
     }
     if !sym_core::cancel::is_cancelled()
-        && diff.node_count() <= 1024
+        && diff.node_count() <= 120
         && let Ok(rat) = ratsimp(&diff)
         && rat.is_zero()
     {
@@ -861,11 +1092,11 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     let abs_e = abstract_opaque_calls(expected, &mut call_table);
     if !call_table.is_empty() && !sym_core::cancel::is_cancelled() {
         let abs_diff = Expr::sub(abs_a, abs_e);
-        if abs_diff.node_count() <= 512 && sym_core::simp::simp(&abs_diff).is_zero() {
+        if abs_diff.node_count() <= 256 && sym_core::simp::simp(&abs_diff).is_zero() {
             return true;
         }
         if !sym_core::cancel::is_cancelled()
-            && abs_diff.node_count() <= 1024
+            && abs_diff.node_count() <= 120
             && let Ok(rat) = ratsimp(&abs_diff)
             && rat.is_zero()
         {
@@ -877,7 +1108,7 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     }
     USED_NUMERIC_PROBE.with(|f| f.set(true));
     let vars = diff.variables();
-    if vars.len() > 7 {
+    if vars.len() > 14 {
         return false;
     }
     let mut matched = 0usize;
@@ -919,7 +1150,7 @@ fn exprs_equivalent(actual: &Expr, expected: &Expr) -> bool {
     let mut pos_matched = 0usize;
     let mut pos_failed = 0usize;
 
-    for (idx, &p) in [-1.7_f64, -0.5, 0.3, 1.1, 2.3].iter().enumerate() {
+    for (idx, &p) in [-1.7_f64, -0.5, 0.3, 1.1, 2.3, 2.41].iter().enumerate() {
         let mut env = HashMap::new();
         for (vi, v) in vars.iter().enumerate() {
             env.insert(v.clone(), p + vi as f64 * 0.13 + idx as f64 * 0.03);
@@ -2940,8 +3171,21 @@ fn eval_values_equivalent(
         (Value::Eq(a1, a2), Value::Eq(b1, b2)) => {
             eval_values_equivalent(a1, b1) && eval_values_equivalent(a2, b2)
         }
-        (Value::Rel(op1, a1, a2), Value::Rel(op2, b1, b2)) => {
-            op1 == op2 && eval_values_equivalent(a1, b1) && eval_values_equivalent(a2, b2)
+        (Value::Rel(op1, l1, r1), Value::Rel(op2, l2, r2)) => {
+            if op1 != op2 {
+                return false;
+            }
+            if eval_values_equivalent(l1, l2) && eval_values_equivalent(r1, r2) {
+                return true;
+            }
+            if let (Some(le1), Some(re1), Some(le2), Some(re2)) =
+                (l1.as_expr(), r1.as_expr(), l2.as_expr(), r2.as_expr())
+            {
+                let d1 = Expr::sub(le1, re1);
+                let d2 = Expr::sub(le2, re2);
+                return exprs_equivalent(&d1, &d2);
+            }
+            false
         }
         (Value::BoolExpr(op1, a), Value::BoolExpr(op2, b)) => {
             op1 == op2
@@ -2951,6 +3195,23 @@ fn eval_values_equivalent(
                     .all(|(x, y)| eval_values_equivalent(x, y))
         }
         (Value::Call(n1, a1), Value::Call(n2, a2)) => {
+            if n1 == "notequal"
+                && n2 == "notequal"
+                && a1.len() == 2
+                && a2.len() == 2
+                && let (Some(l1), Some(r1), Some(l2), Some(r2)) = (
+                    a1[0].as_expr(),
+                    a1[1].as_expr(),
+                    a2[0].as_expr(),
+                    a2[1].as_expr(),
+                )
+            {
+                let d1 = Expr::sub(l1, r1);
+                let d2 = Expr::sub(l2, r2);
+                if exprs_equivalent(&d1, &d2) || exprs_equivalent(&d1, &Expr::neg(d2)) {
+                    return true;
+                }
+            }
             n1 == n2
                 && a1.len() == a2.len()
                 && a1
@@ -3127,6 +3388,7 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
                 let mut exp_env = sym_core::eval::Env::new();
                 exp_env.ibase = 10;
                 exp_env.assumptions = session.env.assumptions.clone();
+                exp_env.globals = session.env.globals.clone();
                 match sym_core::eval::eval_stmt(&mut exp_env, &expected_stmt) {
                     Ok(v) => v,
                     Err(_) => sym_core::eval::eval_quoted(&session.env, &expected_stmt),
@@ -3145,8 +3407,12 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
                 && !expr_contains_integral(&ae)
                 && !expr_contains_integral(&be)
             {
-                let da = sym_core::simp::simp(&sym_core::diff::differentiate(&ae, &var));
-                let de = sym_core::simp::simp(&sym_core::diff::differentiate(&be, &var));
+                let da = sym_core::simp::simp(&cancel_sqrt_squares(
+                    &sym_core::diff::differentiate(&ae, &var),
+                ));
+                let de = sym_core::simp::simp(&cancel_sqrt_squares(
+                    &sym_core::diff::differentiate(&be, &var),
+                ));
                 if !sym_core::cancel::is_cancelled() && exprs_equivalent(&da, &de) {
                     return true;
                 }
@@ -3320,6 +3586,49 @@ fn expr_contains_integral(e: &Expr) -> bool {
         Expr::Call(_, args) => args.iter().any(expr_contains_integral),
         Expr::Matrix(rows) => rows.iter().any(|r| r.iter().any(expr_contains_integral)),
         _ => false,
+    }
+}
+
+/// Distribute even integer exponent `2` over `Mul`/`Div`/`Neg` and fold `(sqrt(u))^2 -> u`
+/// (exact identity on all of C \ {0}).
+fn cancel_sqrt_squares(e: &Expr) -> Expr {
+    match e {
+        Expr::Pow(b, exp) if **exp == Expr::int(2) => {
+            let nb = cancel_sqrt_squares(b);
+            match nb {
+                Expr::Sqrt(u) => *u,
+                Expr::Neg(u) => cancel_sqrt_squares(&Expr::pow(*u, Expr::int(2))),
+                Expr::Div(n, d) => Expr::div(
+                    cancel_sqrt_squares(&Expr::pow(*n, Expr::int(2))),
+                    cancel_sqrt_squares(&Expr::pow(*d, Expr::int(2))),
+                ),
+                Expr::Mul(l, r) => Expr::mul(
+                    cancel_sqrt_squares(&Expr::pow(*l, Expr::int(2))),
+                    cancel_sqrt_squares(&Expr::pow(*r, Expr::int(2))),
+                ),
+                Expr::I => Expr::int(-1),
+                other => Expr::pow(other, Expr::int(2)),
+            }
+        }
+        Expr::Add(a, b) => Expr::add(cancel_sqrt_squares(a), cancel_sqrt_squares(b)),
+        Expr::Sub(a, b) => Expr::sub(cancel_sqrt_squares(a), cancel_sqrt_squares(b)),
+        Expr::Mul(a, b) => Expr::mul(cancel_sqrt_squares(a), cancel_sqrt_squares(b)),
+        Expr::Div(a, b) => Expr::div(cancel_sqrt_squares(a), cancel_sqrt_squares(b)),
+        Expr::Pow(a, b) => Expr::pow(cancel_sqrt_squares(a), cancel_sqrt_squares(b)),
+        Expr::Neg(a) => Expr::neg(cancel_sqrt_squares(a)),
+        Expr::Exp(a) => Expr::exp(cancel_sqrt_squares(a)),
+        Expr::Ln(a) => Expr::ln(cancel_sqrt_squares(a)),
+        Expr::Sqrt(a) => Expr::sqrt(cancel_sqrt_squares(a)),
+        Expr::Sin(a) => Expr::sin(cancel_sqrt_squares(a)),
+        Expr::Cos(a) => Expr::cos(cancel_sqrt_squares(a)),
+        Expr::Tan(a) => Expr::tan(cancel_sqrt_squares(a)),
+        Expr::Sinh(a) => Expr::sinh(cancel_sqrt_squares(a)),
+        Expr::Cosh(a) => Expr::cosh(cancel_sqrt_squares(a)),
+        Expr::Tanh(a) => Expr::tanh(cancel_sqrt_squares(a)),
+        Expr::Call(n, args) => {
+            Expr::Call(n.clone(), args.iter().map(cancel_sqrt_squares).collect())
+        }
+        _ => e.clone(),
     }
 }
 
