@@ -138,6 +138,9 @@ fn pttest(a_expr: &Expr, x: &str) -> Option<(Expr, Expr)> {
 }
 
 pub(crate) fn solve_exact2(a1: &Expr, a2: &Expr, a3: &Expr, x: &str) -> Option<OdeSolution> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     let residual_expr = Expr::add(
         Expr::sub(
             crate::diff::differentiate(&crate::diff::differentiate(a1, x), x),
@@ -683,7 +686,9 @@ pub(crate) fn solve_freeofy(a: &Expr, b: &Expr, q: &Expr, x: &str) -> Option<Ode
     #[cfg(feature = "integrate")]
     {
         let p_sol = super::ode_first::solve_first_linear(a, b, q, x)?;
-        let p_expr = crate::simp::simp(&p_sol.solution);
+        let p_expr = crate::simp::simp(&super::ode_first::combine_exp_products(
+            &crate::poly::expand(&crate::simp::simp(&p_sol.solution)),
+        ));
         let p_try = |e: &Expr| -> Option<Expr> {
             let int_one = |term: &Expr| -> Option<Expr> { integrate_with_erf(term, x) };
             if let Some(d) = int_one(e) {
@@ -893,6 +898,9 @@ pub(crate) fn solve_xformtoconstcoeff(
 /// of the form `a*y'' + b*(y')^k = 0` (e.g., `x*y'' + (y')^2 = 0`, `y*y'' + (y')^2 = 0`,
 /// `y'' + y*(y')^3 = 0`).
 pub(crate) fn solve_nonlinear_second(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     #[cfg(feature = "integrate")]
     {
         use crate::integrate::{contains_integral, integrate};
@@ -943,10 +951,9 @@ pub(crate) fn solve_nonlinear_second(ode: &Expr, y: &str, x: &str) -> Option<Ode
                 && Rat::is_integer(r)
                 && let Some(k) = r.numer().to_i64()
                 && k >= 2
+                && is_y_deriv(base, y, x, 1)
             {
-                if is_y_deriv(base, y, x, 1) {
-                    return Some((1, k, Expr::int(1)));
-                }
+                return Some((1, k, Expr::int(1)));
             }
             match e {
                 Expr::Neg(a) => {
@@ -954,15 +961,15 @@ pub(crate) fn solve_nonlinear_second(ode: &Expr, y: &str, x: &str) -> Option<Ode
                     Some((o, k, Expr::neg(c)))
                 }
                 Expr::Mul(a, b) => {
-                    if let Some((o, k, c)) = peel_order_factor(a, y, x) {
-                        if !contains_any_deriv(b) {
-                            return Some((o, k, Expr::mul(c, (**b).clone())));
-                        }
+                    if let Some((o, k, c)) = peel_order_factor(a, y, x)
+                        && !contains_any_deriv(b)
+                    {
+                        return Some((o, k, Expr::mul(c, (**b).clone())));
                     }
-                    if let Some((o, k, c)) = peel_order_factor(b, y, x) {
-                        if !contains_any_deriv(a) {
-                            return Some((o, k, Expr::mul((**a).clone(), c)));
-                        }
+                    if let Some((o, k, c)) = peel_order_factor(b, y, x)
+                        && !contains_any_deriv(a)
+                    {
+                        return Some((o, k, Expr::mul((**a).clone(), c)));
                     }
                     None
                 }
@@ -1087,6 +1094,9 @@ pub(crate) fn solve_nonlinear_second(ode: &Expr, y: &str, x: &str) -> Option<Ode
 
 /// Solve `a·y'' + b·y' + c·y = 0`.
 pub(crate) fn solve_second(a: &Expr, b: &Expr, c: &Expr, x: &str) -> Option<OdeSolution> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     #[cfg(feature = "assume")]
     let bases = solve_second_bases(a, b, c, x, None);
     #[cfg(not(feature = "assume"))]

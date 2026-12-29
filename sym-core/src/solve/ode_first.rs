@@ -200,7 +200,7 @@ fn integrate_ode_rhs(expr: &Expr, x: &str) -> Option<Expr> {
 /// Uses closed-form `y = _C1·exp(-(b/a)·x)` when `a, b` are constant and `q == 0`,
 /// and integrating factor `mu(x) = exp(∫ (b(x)/a(x)) dx)` in the general case.
 pub(crate) fn solve_first_linear(a: &Expr, b: &Expr, q: &Expr, x: &str) -> Option<OdeSolution> {
-    if a.is_zero() {
+    if crate::cancel::is_cancelled() || a.is_zero() {
         return None;
     }
     let a_has_x = a.variables().iter().any(|v| v == x);
@@ -233,12 +233,12 @@ pub(crate) fn solve_first_linear(a: &Expr, b: &Expr, q: &Expr, x: &str) -> Optio
             if contains_integral(&r) {
                 return None;
             }
-            r
+            crate::simp::simp(&r)
         };
         let mu = if int_p.is_zero() {
             Expr::int(1)
         } else {
-            simplify_exp_ln(Expr::exp(int_p))
+            crate::simp::simp(&simplify_exp_ln(Expr::exp(int_p)))
         };
         if q.is_zero() {
             let solution = Expr::div(Expr::var("_C1"), mu);
@@ -389,6 +389,9 @@ fn split_power_y_rhs(e: &Expr, y: &str) -> Option<(Expr, i64)> {
 
 /// Solve $y' + P(x)y = Q(x)y^n$ by the Bernoulli substitution $v=y^{1-n}$.
 pub(crate) fn solve_bernoulli(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     fn collect_sum(e: &Expr, neg: bool, out: &mut Vec<Expr>) {
         match e {
             Expr::Add(a, b) => {
@@ -469,6 +472,9 @@ pub(crate) fn solve_bernoulli(ode: &Expr, y: &str, x: &str) -> Option<OdeSolutio
 
 /// Attempt separable (`y' - f(x)*g(y) = 0`) or exact (`M(x,y) + N(x,y)*y' = 0`) 1st-order ODEs.
 pub(crate) fn solve_separable_or_exact(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     #[cfg(feature = "integrate")]
     {
         let (m_expr, n_expr) = extract_pfaffian(ode, y, x)?;
@@ -654,7 +660,7 @@ fn desimp_pfaffian(m: &Expr, n: &Expr) -> (Expr, Expr) {
 }
 
 #[cfg(feature = "integrate")]
-fn combine_exp_products(e: &Expr) -> Expr {
+pub(crate) fn combine_exp_products(e: &Expr) -> Expr {
     fn flat_mul(ex: &Expr, out: &mut Vec<Expr>) {
         match ex {
             Expr::Mul(a, b) => {

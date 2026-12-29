@@ -224,6 +224,9 @@ fn linear_terms(e: &Expr, y: &str, x: &str) -> Option<Vec<(u8, Expr)>> {
 
 /// Solve a first- or second-order ODE `ode = 0` for `y(x)`.
 pub fn ode2(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     ode2_inner(ode, y, x, None)
 }
 
@@ -234,6 +237,9 @@ pub fn ode2_with_assumptions(
     x: &str,
     assumptions: Option<&crate::assume::Assumptions>,
 ) -> Option<OdeSolution> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     ode2_inner(ode, y, x, assumptions)
 }
 

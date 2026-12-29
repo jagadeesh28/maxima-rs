@@ -7,6 +7,15 @@ pub(crate) fn isolate(expr: &Expr, var: &str) -> Option<Expr> {
     let (lhs, rhs) = match expr {
         Expr::Sub(a, b) => ((**a).clone(), (**b).clone()),
         Expr::Add(a, b) => ((**a).clone(), Expr::neg((**b).clone())),
+        Expr::Asin(_)
+        | Expr::Acos(_)
+        | Expr::Atan(_)
+        | Expr::Sin(_)
+        | Expr::Cos(_)
+        | Expr::Tan(_)
+        | Expr::Sinh(_)
+        | Expr::Tanh(_)
+        | Expr::Sqrt(_) => (expr.clone(), Expr::int(0)),
         _ => return None,
     };
 
@@ -25,10 +34,40 @@ pub(crate) fn isolate(expr: &Expr, var: &str) -> Option<Expr> {
 
     let (inner, target) = match func_side {
         Expr::Exp(u) => (*u, Expr::ln(const_side)),
+        Expr::Pow(base, u) if !base.variables().iter().any(|v| v == var) && !base.is_zero() => {
+            // Exact integer power fast-path: e.g. 5^u = 125 => u = 3 (#37)
+            if let (Some(br), Some(cr)) = (
+                crate::simp::as_const_rat(&base),
+                crate::simp::as_const_rat(&const_side),
+            ) && br.is_integer()
+                && cr.is_integer()
+                && br.numer() > &num_bigint::BigInt::from(1)
+                && cr.numer() > &num_bigint::BigInt::from(0)
+            {
+                let b_int = br.to_integer();
+                let c_int = cr.to_integer();
+                if c_int == num_bigint::BigInt::from(1) {
+                    return solve_linear_pair(&u, &Expr::int(0), var);
+                }
+                let mut cur = b_int.clone();
+                let mut k = 1i64;
+                while cur < c_int && k < 1000 {
+                    cur *= &b_int;
+                    k += 1;
+                }
+                if cur == c_int {
+                    return solve_linear_pair(&u, &Expr::int(k), var);
+                }
+            }
+            (*u, Expr::div(Expr::ln(const_side), Expr::ln(*base)))
+        }
         Expr::Ln(u) => (*u, Expr::exp(const_side)),
         Expr::Sin(u) => (*u, Expr::asin(const_side)),
         Expr::Cos(u) => (*u, Expr::acos(const_side)),
         Expr::Tan(u) => (*u, Expr::atan(const_side)),
+        Expr::Asin(u) => (*u, crate::simp::simp(&Expr::sin(const_side))),
+        Expr::Acos(u) => (*u, crate::simp::simp(&Expr::cos(const_side))),
+        Expr::Atan(u) => (*u, crate::simp::simp(&Expr::tan(const_side))),
         Expr::Sinh(u) => (*u, Expr::Call("asinh".into(), vec![const_side])),
         Expr::Cosh(u) => (*u, Expr::Call("acosh".into(), vec![const_side])),
         Expr::Tanh(u) => (*u, Expr::Call("atanh".into(), vec![const_side])),
@@ -38,7 +77,7 @@ pub(crate) fn isolate(expr: &Expr, var: &str) -> Option<Expr> {
     if target.variables().iter().any(|v| v == var) {
         return None;
     }
-    solve_linear_pair(&inner, &target, var)
+    solve_linear_pair(&inner, &target, var).or_else(|| isolate(&Expr::sub(inner, target), var))
 }
 
 /// Solve `lhs = rhs` where `lhs` is linear in `var` (`var`, `a*var + b`, `b - var`, etc.).

@@ -2,12 +2,16 @@
 //!
 //! Upstream reference: `References/maxima-5.50.0/src/desoln.lisp` (`$desolve`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(feature = "transform")]
+use std::collections::BTreeSet;
 
 use crate::expr::Expr;
+#[cfg(feature = "transform")]
 use crate::solve::alg::linsolve_with_opts;
 
 /// Substitute initial-condition `atvalues` into a Laplace-transformed expression.
+#[cfg(feature = "transform")]
 fn subst_atvalues(expr: &Expr, atvalues: &BTreeMap<(String, usize, String), Expr>) -> Expr {
     match expr {
         Expr::Call(name, args) if args.len() == 1 => {
@@ -78,6 +82,7 @@ fn subst_atvalues(expr: &Expr, atvalues: &BTreeMap<(String, usize, String), Expr
 
 /// Replace `laplace(f_i(t), t, s)` calls with dummy variable `__Lf_i` so `linsolve`
 /// can solve the resulting linear algebraic system cleanly.
+#[cfg(feature = "transform")]
 fn replace_laplace_calls(expr: &Expr, funcs: &[(String, String)], s_var: &str) -> Expr {
     if let Expr::Call(name, args) = expr
         && name == "laplace"
@@ -127,6 +132,7 @@ fn replace_laplace_calls(expr: &Expr, funcs: &[(String, String)], s_var: &str) -
 
 /// Convert `Expr::Derivative(f(t), t)` (including nested) and `f(t)` to quoted `'diff(f(t), t, k)`
 /// so `transform::laplace::try_laplace` applies the exact derivative rule.
+#[cfg(feature = "transform")]
 fn normalize_ode_calls_for_laplace(expr: &Expr, t_var: &str) -> Expr {
     match expr {
         Expr::Derivative(inner, dv) if matches!(dv.as_ref(), Expr::Var(v) if v == t_var) => {

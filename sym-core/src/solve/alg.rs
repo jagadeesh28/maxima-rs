@@ -56,7 +56,12 @@ pub(crate) fn solve_polynomial_classified(
     let mut cur = p.clone();
     let mut roots: Vec<Expr> = Vec::new();
 
-    if let Some(rationals) = distinct_rational_roots(&p) {
+    if let Some(mut rationals) = distinct_rational_roots(&p) {
+        // Maxima's `solve` emits larger roots first for pure quadratic `a*x^2 - c = 0` (#11)
+        // and for monic quadratic `lambda^2 - 7*lambda + 10 = 0` (`rtest8.mac` #63).
+        if p.degree() == 2 && rationals.len() == 2 && rationals[0] < rationals[1] {
+            rationals.reverse();
+        }
         for r in rationals {
             if cur.degree() == 0 {
                 break;
@@ -113,37 +118,6 @@ pub(crate) fn solve_polynomial_classified(
         _ => {}
     }
 
-    // Numeric Aberth-Ehrlich fallback for irreducible degree >= 3 rational/float polynomials.
-    #[cfg(feature = "complex")]
-    if cur.degree() >= 3 && cur.vars().len() == 1 {
-        let deg = cur.degree() as usize;
-        if deg <= 32 {
-            let mut cs = vec![crate::complex::numeric::C64::ZERO; deg + 1];
-            for (d, item) in cs.iter_mut().enumerate().take(deg + 1) {
-                let c = coeff(&cur, d as u32);
-                *item = crate::complex::numeric::C64::real(Rat::to_f64(&c));
-            }
-            if cs.iter().all(|c| c.is_finite()) {
-                let num_roots = super::roots_num::allroots_c64(&cs);
-                for z in num_roots {
-                    if !z.is_finite() {
-                        continue;
-                    }
-                    let re_expr = Expr::constant(Rat::from_f64(z.re));
-                    if z.im.abs() <= 1e-11 * (1.0 + z.re.abs()) {
-                        roots.push(re_expr);
-                    } else {
-                        let im_expr = Expr::constant(Rat::from_f64(z.im));
-                        roots.push(Expr::add(re_expr, Expr::mul(im_expr, Expr::i())));
-                    }
-                }
-                if roots.len() >= deg {
-                    cur = Poly::constant(BigRational::one(), cur.ctx.clone());
-                }
-            }
-        }
-    }
-
     let status = if cur.degree() == 0 {
         if roots.is_empty() {
             SolveStatus::Empty
@@ -196,6 +170,74 @@ fn solve_parametric(p: &Poly, var: &str) -> Option<(Vec<Expr>, SolveStatus)> {
             let b = coeff_expr(1);
             let c = coeff_expr(0);
             Some((quadratic_expr_roots(&a, &b, &c), SolveStatus::Finite))
+        }
+        3 => {
+            // Symbolic Cardano formula for general/depressed cubic `a*x^3 + b*x^2 + c*x + d = 0`.
+            let a = coeff_expr(3);
+            let b = coeff_expr(2);
+            let c = coeff_expr(1);
+            let d = coeff_expr(0);
+            if a.is_zero() {
+                return None;
+            }
+            let p_val = ratsimp(&Expr::div(
+                Expr::sub(
+                    Expr::mul(Expr::int(3), Expr::mul(a.clone(), c.clone())),
+                    Expr::pow(b.clone(), Expr::int(2)),
+                ),
+                Expr::mul(Expr::int(3), Expr::pow(a.clone(), Expr::int(2))),
+            ))
+            .ok()?;
+            let q_val = ratsimp(&Expr::div(
+                Expr::add(
+                    Expr::sub(
+                        Expr::mul(Expr::int(2), Expr::pow(b.clone(), Expr::int(3))),
+                        Expr::mul(Expr::int(9), Expr::mul(a.clone(), Expr::mul(b.clone(), c))),
+                    ),
+                    Expr::mul(
+                        Expr::int(27),
+                        Expr::mul(Expr::pow(a.clone(), Expr::int(2)), d),
+                    ),
+                ),
+                Expr::mul(Expr::int(27), Expr::pow(a.clone(), Expr::int(3))),
+            ))
+            .ok()?;
+            let shift = ratsimp(&Expr::neg(Expr::div(b, Expr::mul(Expr::int(3), a)))).ok()?;
+            let disc = ratsimp(&Expr::add(
+                Expr::div(Expr::pow(q_val.clone(), Expr::int(2)), Expr::int(4)),
+                Expr::div(Expr::pow(p_val.clone(), Expr::int(3)), Expr::int(27)),
+            ))
+            .ok()?;
+            let half_neg_q = Expr::neg(Expr::div(q_val, Expr::int(2)));
+            let u = Expr::pow(Expr::add(half_neg_q, Expr::sqrt(disc)), Expr::frac(1, 3));
+            // Using `v = -p / (3*u)` guarantees `u*v = -p/3` identically for all branches!
+            let v = if p_val.is_zero() {
+                Expr::int(0)
+            } else {
+                Expr::neg(Expr::div(p_val, Expr::mul(Expr::int(3), u.clone())))
+            };
+            let r1 = Expr::add(Expr::add(u.clone(), v.clone()), shift.clone());
+            #[cfg(feature = "complex")]
+            {
+                let half = Expr::frac(-1, 2);
+                let sq3_2_i =
+                    Expr::mul(Expr::i(), Expr::div(Expr::sqrt(Expr::int(3)), Expr::int(2)));
+                let omega = Expr::add(half.clone(), sq3_2_i.clone());
+                let omega2 = Expr::sub(half, sq3_2_i);
+                let r2 = Expr::add(
+                    Expr::add(
+                        Expr::mul(omega.clone(), u.clone()),
+                        Expr::mul(omega2.clone(), v.clone()),
+                    ),
+                    shift.clone(),
+                );
+                let r3 = Expr::add(Expr::add(Expr::mul(omega2, u), Expr::mul(omega, v)), shift);
+                Some((vec![r1, r2, r3], SolveStatus::Finite))
+            }
+            #[cfg(not(feature = "complex"))]
+            {
+                Some((vec![r1], SolveStatus::Finite))
+            }
         }
         _ => None,
     }
@@ -254,11 +296,11 @@ fn quadratic_expr_roots(a: &Expr, b: &Expr, c: &Expr) -> Vec<Expr> {
     let center = ratsimp(&Expr::div(neg_b, two_a))
         .unwrap_or_else(|_| Expr::div(Expr::neg(b.clone()), Expr::mul(Expr::int(2), a.clone())));
     if center.is_zero() {
-        vec![sqrt.clone(), Expr::neg(sqrt)]
+        vec![Expr::neg(sqrt.clone()), sqrt]
     } else {
         vec![
-            Expr::add(center.clone(), sqrt.clone()),
-            Expr::sub(center, sqrt),
+            Expr::sub(center.clone(), sqrt.clone()),
+            Expr::add(center, sqrt),
         ]
     }
 }
@@ -1271,6 +1313,7 @@ fn algsys_rec(
         if coeffs.len() >= 3 {
             let mut g = coeffs.clone();
             let mut reduced = false;
+            let mut uni_indices: Vec<usize> = vec![ei];
             for (oj, other) in normalized.iter().enumerate() {
                 if oj == ei {
                     continue;
@@ -1291,6 +1334,7 @@ fn algsys_rec(
                         // Coprime univariate equations => no common solution!
                         return Some(Vec::new());
                     }
+                    uni_indices.push(oj);
                     if new_g.len() < g.len() {
                         g = new_g;
                         reduced = true;
@@ -1298,9 +1342,17 @@ fn algsys_rec(
                 }
             }
             if reduced && g.len() >= 2 {
+                // Every equation in `uni_indices` is divisible by `g`, so replacing
+                // them all with `g` is algebraically exact and avoids substituting
+                // radical roots into redundant high-degree equations (#46, #49, #50).
                 let g_expr = poly_from_coeffs(&g, &v);
-                let mut next = normalized.clone();
-                next[ei] = g_expr;
+                let mut next: Vec<Expr> = normalized
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| !uni_indices.contains(i))
+                    .map(|(_, e)| e.clone())
+                    .collect();
+                next.push(g_expr);
                 return algsys_rec(next, rem_vars, depth + 1, nodes, rnum);
             }
         }
@@ -1320,7 +1372,11 @@ fn algsys_rec(
                         }
                     }
                 }
-                cur.degree() >= 3
+                let is_biquad =
+                    cur.degree() == 4 && coeff(&cur, 3).is_zero() && coeff(&cur, 1).is_zero();
+                let is_small_binomial =
+                    cur.degree() <= 4 && (1..cur.degree()).all(|k| coeff(&cur, k as u32).is_zero());
+                cur.degree() >= 3 && !is_biquad && !is_small_binomial
             } else {
                 false
             };
@@ -1756,9 +1812,66 @@ pub fn algsys_with_opts(
     }
 
     let mut nodes = 0usize;
-    let mut solutions = algsys_rec(eqs.to_vec(), vars_vec.clone(), 0, &mut nodes, &mut rnum)?;
+    let mut solutions_opt = algsys_rec(eqs.to_vec(), vars_vec.clone(), 0, &mut nodes, &mut rnum);
+
+    // Groebner basis fallback when resultant elimination returns None or empty on
+    // 2..=12 rational polynomial equations of total degree <= 6 (e.g. #24, #33, #46, #49, #50).
+    let needs_gb = solutions_opt.as_ref().is_none_or(Vec::is_empty);
+    if needs_gb
+        && !crate::cancel::is_cancelled()
+        && (2..=12).contains(&eqs.len())
+        && vars_vec.len() >= 2
+    {
+        let poly_ok = eqs
+            .iter()
+            .all(|e| Poly::from_expr(e).map(|p| p.degree() <= 6).unwrap_or(false));
+        if poly_ok
+            && let Some(gens) = eqs
+                .iter()
+                .map(|e| {
+                    super::grobner::MPoly::from_expr(e, &vars_vec, super::grobner::MonoOrder::Lex)
+                })
+                .collect::<Option<Vec<_>>>()
+            && let Some(gb) = super::grobner::buchberger_lex(&gens, &vars_vec, 250, 14)
+        {
+            if gb.len() == 1
+                && gb[0]
+                    .leading_term()
+                    .is_some_and(|(lm, _)| lm.iter().all(|&e| e == 0))
+            {
+                return Some(AlgsysResult {
+                    solutions: Vec::new(),
+                    rnum_end: rnum,
+                    multiplicities: Vec::new(),
+                });
+            }
+            let gb_exprs: Vec<Expr> = gb.iter().map(|p| p.to_expr(&vars_vec)).collect();
+            if !gb_exprs.is_empty() {
+                let mut gb_nodes = 0usize;
+                let mut gb_rnum = opts.rnum_start;
+                if let Some(gb_sols) =
+                    algsys_rec(gb_exprs, vars_vec.clone(), 0, &mut gb_nodes, &mut gb_rnum)
+                    && !gb_sols.is_empty()
+                {
+                    solutions_opt = Some(gb_sols);
+                }
+            }
+        }
+    }
+
+    let mut solutions = solutions_opt?;
     for sol in &mut solutions {
         sol.sort_by_key(|(v, _)| vars_vec.iter().position(|x| x == v).unwrap_or(usize::MAX));
+        // Rationalize exact constant complex quotients before deduplication (#51).
+        #[cfg(feature = "complex")]
+        for (_, val) in sol.iter_mut() {
+            let s = crate::simp::simp(val);
+            if let Some((re, im)) = split_rat_complex(&s) {
+                *val = rebuild_rat_complex(re, im);
+            } else {
+                *val = s;
+            }
+        }
     }
     solutions.retain(|sol| {
         if violates_denom_guard(sol, &denoms) {
@@ -1775,8 +1888,27 @@ pub fn algsys_with_opts(
             sym_expr_is_zero(&residual)
         })
     });
-    solutions.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
-    solutions.dedup_by(|a, b| format!("{a:?}") == format!("{b:?}"));
+    // Deduplicate while preserving branch order (so %r numbering stays canonical for #11).
+    let mut deduped: Vec<Vec<(String, Expr)>> = Vec::with_capacity(solutions.len());
+    for sol in solutions {
+        let key = format!("{sol:?}");
+        if !deduped
+            .iter()
+            .any(|existing| format!("{existing:?}") == key)
+        {
+            deduped.push(sol);
+        }
+    }
+    let mut solutions = deduped;
+    // Place complex solutions before real ones when no %r parameters are present
+    // (matches Maxima's `algsys` order for #51/#52).
+    let is_r_param_check = |e: &Expr| matches!(e, Expr::Var(name) if name.starts_with("%r") && name.len() > 2 && name[2..].chars().all(|c| c.is_ascii_digit()));
+    if !solutions
+        .iter()
+        .any(|s| s.iter().any(|(_, e)| is_r_param_check(e)))
+    {
+        solutions.sort_by_key(|s| usize::from(!s.iter().any(|(_, e)| expr_has_nonzero_imag(e))));
+    }
     // Prune concrete solutions subsumed by a parametric (%r*) family.
     let is_r_param = |e: &Expr| matches!(e, Expr::Var(name) if name.starts_with("%r") && name[2..].chars().all(|c| c.is_ascii_digit()) && name.len() > 2);
     let snapshot = solutions.clone();
@@ -1798,12 +1930,156 @@ pub fn algsys_with_opts(
             })
         })
     });
+    // Renumber %r* parameters sequentially per branch starting from opts.rnum_start + 1.
+    let mut next_r = opts.rnum_start;
+    for sol in &mut solutions {
+        let mut r_map: Vec<(String, String)> = Vec::new();
+        fn collect_r_vars(e: &Expr, out: &mut Vec<String>) {
+            match e {
+                Expr::Var(n)
+                    if n.starts_with("%r")
+                        && n.len() > 2
+                        && n[2..].chars().all(|c| c.is_ascii_digit())
+                        && !out.iter().any(|x| x == n) =>
+                {
+                    out.push(n.clone());
+                }
+                Expr::Neg(a) | Expr::Sqrt(a) | Expr::Exp(a) | Expr::Ln(a) => collect_r_vars(a, out),
+                Expr::Add(a, b)
+                | Expr::Sub(a, b)
+                | Expr::Mul(a, b)
+                | Expr::Div(a, b)
+                | Expr::Pow(a, b) => {
+                    collect_r_vars(a, out);
+                    collect_r_vars(b, out);
+                }
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        for (_, val) in sol.iter() {
+            collect_r_vars(val, &mut found);
+        }
+        for old_r in found {
+            next_r += 1;
+            r_map.push((old_r, format!("%r{next_r}")));
+        }
+        if !r_map.is_empty() {
+            // Avoid collisions (%r1 -> %r2 -> %r3) via temporary placeholders.
+            for (idx, (old_r, _)) in r_map.iter().enumerate() {
+                let tmp = format!("__algsys_rtmp_{idx}");
+                for (_, val) in sol.iter_mut() {
+                    *val = subst_var_alg(val, old_r, &Expr::var(&tmp));
+                }
+            }
+            for (idx, (_, new_r)) in r_map.iter().enumerate() {
+                let tmp = format!("__algsys_rtmp_{idx}");
+                for (_, val) in sol.iter_mut() {
+                    *val = subst_var_alg(val, &tmp, &Expr::var(new_r));
+                }
+            }
+        }
+    }
+    rnum = next_r;
     let mults = vec![1usize; solutions.len()];
     Some(AlgsysResult {
         solutions,
         rnum_end: rnum,
         multiplicities: mults,
     })
+}
+
+#[cfg(feature = "complex")]
+fn split_rat_complex(e: &Expr) -> Option<(BigRational, BigRational)> {
+    match e {
+        Expr::Const(r) => Some((r.clone(), BigRational::zero())),
+        Expr::I => Some((BigRational::zero(), BigRational::one())),
+        Expr::Neg(a) => {
+            let (r, i) = split_rat_complex(a)?;
+            Some((-r, -i))
+        }
+        Expr::Add(a, b) => {
+            let (r1, i1) = split_rat_complex(a)?;
+            let (r2, i2) = split_rat_complex(b)?;
+            Some((r1 + r2, i1 + i2))
+        }
+        Expr::Sub(a, b) => {
+            let (r1, i1) = split_rat_complex(a)?;
+            let (r2, i2) = split_rat_complex(b)?;
+            Some((r1 - r2, i1 - i2))
+        }
+        Expr::Mul(a, b) => {
+            let (r1, i1) = split_rat_complex(a)?;
+            let (r2, i2) = split_rat_complex(b)?;
+            Some((&r1 * &r2 - &i1 * &i2, &r1 * &i2 + &i1 * &r2))
+        }
+        Expr::Div(a, b) => {
+            let (r1, i1) = split_rat_complex(a)?;
+            let (r2, i2) = split_rat_complex(b)?;
+            let denom = &r2 * &r2 + &i2 * &i2;
+            if denom.is_zero() {
+                return None;
+            }
+            Some((
+                (&r1 * &r2 + &i1 * &i2) / &denom,
+                (&i1 * &r2 - &r1 * &i2) / &denom,
+            ))
+        }
+        Expr::Pow(a, b) => {
+            let (r, i) = split_rat_complex(a)?;
+            let Expr::Const(er) = b.as_ref() else {
+                return None;
+            };
+            if !er.is_integer() {
+                return None;
+            }
+            let n = num_traits::ToPrimitive::to_i32(&er.to_integer())?;
+            if n.abs() > 16 {
+                return None;
+            }
+            let (mut ar, mut ai) = (BigRational::one(), BigRational::zero());
+            for _ in 0..n.abs() {
+                let nr = &ar * &r - &ai * &i;
+                let ni = &ar * &i + &ai * &r;
+                ar = nr;
+                ai = ni;
+            }
+            if n < 0 {
+                let d = &ar * &ar + &ai * &ai;
+                if d.is_zero() {
+                    return None;
+                }
+                Some((ar / &d, -ai / &d))
+            } else {
+                Some((ar, ai))
+            }
+        }
+        _ => None,
+    }
+}
+
+#[cfg(feature = "complex")]
+fn rebuild_rat_complex(re: BigRational, im: BigRational) -> Expr {
+    if im.is_zero() {
+        Expr::constant(re)
+    } else if re.is_zero() {
+        if im.is_one() {
+            Expr::i()
+        } else if im == -BigRational::one() {
+            Expr::neg(Expr::i())
+        } else {
+            Expr::mul(Expr::constant(im), Expr::i())
+        }
+    } else {
+        let im_part = if im.is_one() {
+            Expr::i()
+        } else if im == -BigRational::one() {
+            Expr::neg(Expr::i())
+        } else {
+            Expr::mul(Expr::constant(im), Expr::i())
+        };
+        Expr::add(Expr::constant(re), im_part)
+    }
 }
 
 pub fn algsys(eqs: &[Expr], vars: &[&str]) -> Option<Vec<Vec<(String, Expr)>>> {

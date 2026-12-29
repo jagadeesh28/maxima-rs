@@ -332,6 +332,30 @@ fn eval_stmt_inner(env: &mut Env, stmt: &Stmt) -> EvalResult {
                     "subscript out of bounds: {idx}"
                 )));
             }
+            if let Value::Matrix(ref rows) = base_val {
+                if sub_vals.len() == 1
+                    && let Some(r) = sub_vals[0].as_i64()
+                {
+                    if r >= 1 && (r as usize) <= rows.len() {
+                        return Ok(Value::List(rows[r as usize - 1].clone()));
+                    }
+                    return Err(EvalError::Runtime(format!("subscript out of bounds: {r}")));
+                }
+                if sub_vals.len() == 2
+                    && let (Some(r), Some(c)) = (sub_vals[0].as_i64(), sub_vals[1].as_i64())
+                {
+                    if r >= 1
+                        && (r as usize) <= rows.len()
+                        && c >= 1
+                        && (c as usize) <= rows[r as usize - 1].len()
+                    {
+                        return Ok(rows[r as usize - 1][c as usize - 1].clone());
+                    }
+                    return Err(EvalError::Runtime(format!(
+                        "matrix subscript out of bounds: [{r}, {c}]"
+                    )));
+                }
+            }
             if let Some(name) = base_val.as_symbol_name() {
                 if let Some(v) = env.arrays.get(&(name.to_string(), sub_vals.clone())) {
                     return Ok(v.clone());

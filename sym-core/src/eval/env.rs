@@ -669,6 +669,26 @@ impl Env {
             "prederror" => Some(Value::Bool(false)),
             "listarith" => Some(Value::Bool(true)),
             "simp" => Some(Value::Bool(true)),
+            "float_approx_equal_tolerance" => Some(Value::Expr(Expr::constant(
+                crate::rational::Rat::from_f64(1e-12),
+            ))),
+            "find_root_abs" => Some(Value::Expr(Expr::constant(crate::rational::Rat::from_f64(
+                0.0,
+            )))),
+            "find_root_rel" => Some(Value::Expr(Expr::constant(crate::rational::Rat::from_f64(
+                0.0,
+            )))),
+            "find_root_error" => Some(Value::Bool(true)),
+            "bf_find_root_abs" => Some(Value::Expr(Expr::int(0))),
+            "bf_find_root_rel" => Some(Value::Expr(Expr::int(0))),
+            "bf_find_root_error" => Some(Value::Bool(true)),
+            "polyfactor" => Some(Value::Bool(false)),
+            "rootsepsilon" => Some(Value::Expr(Expr::constant(crate::rational::Rat::from_f64(
+                1e-7,
+            )))),
+            "programmode" => Some(Value::Bool(true)),
+            "solveradcan" => Some(Value::Bool(false)),
+            "realonly" => Some(Value::Bool(false)),
             _ => None,
         }
     }

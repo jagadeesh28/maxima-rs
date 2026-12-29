@@ -611,6 +611,7 @@ pub fn rectform(expr: &Expr) -> (Expr, Expr) {
             }
             (expr.clone(), Expr::int(0))
         }
+        #[cfg(feature = "specfn")]
         Expr::SpecialFn(_, _) => (expr.clone(), Expr::int(0)),
         Expr::Call(_, _) => (expr.clone(), Expr::int(0)),
     }

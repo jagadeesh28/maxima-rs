@@ -24,6 +24,9 @@ fn is_bvp_zero(e: &Expr) -> bool {
 ///
 /// Maxima `src/ode2.lisp` (`$ic1`).
 pub fn ic1(sol: &Expr, x_var: &str, c_var: &str, x0: &Expr, y0: &Expr) -> Result<Expr, String> {
+    if crate::cancel::is_cancelled() {
+        return Err("cancelled".to_string());
+    }
     // Evaluate y(x0, C)
     let y_at_x0 = subst(sol, x_var, x0);
 
@@ -53,6 +56,9 @@ pub fn ic1_eq(
     x0: &Expr,
     y0: &Expr,
 ) -> Result<(Expr, Expr), String> {
+    if crate::cancel::is_cancelled() {
+        return Err("cancelled".to_string());
+    }
     let eq = Expr::sub(lhs.clone(), rhs.clone());
     let at_ic = subst(&subst(&eq, x_var, x0), y_var, y0);
     // Try exact solve for c_var first (handles nonlinear %c too).
@@ -87,6 +93,9 @@ pub fn ic2_eq(
     y0: &Expr,
     dy0: &Expr,
 ) -> Result<(Expr, Expr), String> {
+    if crate::cancel::is_cancelled() {
+        return Err("cancelled".to_string());
+    }
     if matches!(lhs, Expr::Var(v) if v == y_var) {
         let solved = ic2(rhs, x_var, c1_var, c2_var, x0, y0, dy0)?;
         return Ok((lhs.clone(), solved));
@@ -125,6 +134,9 @@ pub fn bc2_eq(
     bc0: (&Expr, &Expr),
     bc1: (&Expr, &Expr),
 ) -> Result<(Expr, Expr), String> {
+    if crate::cancel::is_cancelled() {
+        return Err("cancelled".to_string());
+    }
     if matches!(lhs, Expr::Var(v) if v == y_var) {
         let solved = bc2(rhs, x_var, c1_var, c2_var, bc0, bc1)?;
         return Ok((lhs.clone(), solved));
@@ -172,6 +184,9 @@ pub fn ic2(
     y0: &Expr,
     dy0: &Expr,
 ) -> Result<Expr, String> {
+    if crate::cancel::is_cancelled() {
+        return Err("cancelled".to_string());
+    }
     let y_at_x0 = subst(sol, x_var, x0);
     let dy_expr = differentiate(sol, x_var);
     let dy_at_x0 = subst(&dy_expr, x_var, x0);
@@ -272,6 +287,9 @@ pub fn bc2(
     bc0: (&Expr, &Expr),
     bc1: (&Expr, &Expr),
 ) -> Result<Expr, String> {
+    if crate::cancel::is_cancelled() {
+        return Err("cancelled".to_string());
+    }
     let (x0, y0) = bc0;
     let (x1, y1) = bc1;
     let y_at_x0 = subst(sol, x_var, x0);

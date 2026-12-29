@@ -6,9 +6,9 @@ Converts legacy Maxima algebraic knowledge into an [`egg`](https://crates.io/cra
 
 ---
 
-## Current Status: Phase F08 Complete ✅ (v0.2.0)
+## Current Status: Phase F09 Complete ✅ (v0.2.0)
 
-Live upstream Maxima 5.50.0 `.mac` parity scoreboard ([`docs/audits/PARITY_SCOREBOARD.md`](docs/audits/PARITY_SCOREBOARD.md)): **5,792 / 8,780 total pairs (66.0% total, 75.6% supported)**.
+Live upstream Maxima 5.50.0 `.mac` parity scoreboard ([`docs/audits/PARITY_SCOREBOARD.md`](docs/audits/PARITY_SCOREBOARD.md)): **6,141 / 9,159 total pairs (67.0% total, 75.9% supported)**.
 
 ### Roadmap: Phases F03–F10 (1:1 Maxima 5.50.0 Core Parity)
 
@@ -17,11 +17,11 @@ Live upstream Maxima 5.50.0 `.mac` parity scoreboard ([`docs/audits/PARITY_SCORE
 | **F03** | Simplifier, Ordering, Branch Cuts & Pattern Rules | `G-F03` | ✅ Closed | Canonical n-ary `simp/`, `great`, `sqrtdenest`, `round`, `diff_invtrig`, `pattern/` (`matchdeclare`, `tellsimp*`, `defrule`) |
 | **F04** | Deductive Assumptions, Complex Split & Number Theory | `G-F04` | ✅ Closed | `assume` contexts, `compar`/`db`, `rectform`/`conjugate`, `numth`/`ifactor` |
 | **F05** | CRE, Algebraic Number Fields & Multivariate Factoring | `G-F05` | ✅ Closed | `rat3a`–`rat3e` CRE, `ezgcd`, multivariate `factor`, `algfac`, `bfloat`, `eval` |
-| **F06** | Transcendental Risch, Irrational & Contour Integration | `G-F06` | ✅ Closed | `risch`, `irinte`, `defint` contour residues (`rtest_integrate` 754/887 = 85.0%, `rtestint` 247/356 = 69.4% scoreboard / 248/356 = 69.7% gate, `rtest_integrate_special` 50/53 = 94.3%) |
-| **F07** | Gruntz/Tlimit Limits, Puiseux/Padé Series & Symbolic Sums | `G-F07` | ✅ Closed | `limit/{mod,mrv,tlimit}.rs`, `series/{mod,puiseux,pade,powerseries}.rs`, `sum/{mod,simpsum,gosper}.rs`, `Value::Taylor` (`rtest_limit` 218/289 = 75.4%, `rtest_limit_gruntz` 78/103 = 75.7% scoreboard / 79/103 = 76.7% gate, `rtest_limit_wester` 13/16 = 81.2%, `rtest_taylor` 171/242 = 70.7%, `rtest_powerseries` 48/73 = 65.8%, `rtestsum` 216/343 = 63.0%) |
-| **F08** | Special Functions, Elliptic, ExpIntegral, Hypergeometric & Laplace | `G-F08` | ✅ Closed | `gamma`, `double_factorial`, `beta_incomplete*`, `bessel`, `ellipt` + Carlson `R_{C,F,D,J}`, `expintegral`, `hgfred`/`specint`, `laplac`/`ilt` (`rtest_ilt` 31/31 = 100.0%, `rtest_lambert_w` 59/61 = 96.7%, `rtest_zeta` 30/32 = 93.8%, `rtest_sinc` 41/48 = 85.4%, `rtest_hstep` 51/60 = 85.0%, `rtest_laplace` 87/112 = 77.7%, `rtest_gamma` 633/862 = 73.4%, `rtest_expintegral` 151/222 = 68.0%, `rtest_elliptic` 156/255 = 61.2%, `rtest_hypgeo` 170/300 = 56.7%, `rtesthyp` 235/424 = 55.4%) |
-| **F09** | Groebner/Subresultant `algsys`, Numerical Roots, ODE & Matrix/Dot | `G-F09` | ⏳ Next | `algsys`, `cpoly`, `ode2`/`desolve`, `matrix`/`mdot` |
-| **F10** | Display/Export, High-Value `share/` & Full CI Parity | `G-F10` | ⏳ Planned | `mactex`, `displa`, `grind`, `fortran`, `testsuite.lisp`, `share/` |
+| **F06** | Transcendental Risch, Irrational & Contour Integration | `G-F06` | ✅ Closed | `risch`, `irinte`, `defint` contour residues (`rtest_integrate` 755/887 = 85.1%, `rtestint` 247/356 = 69.4% scoreboard / 248/356 = 69.7% gate, `rtest_integrate_special` 50/53 = 94.3%) |
+| **F07** | Gruntz/Tlimit Limits, Puiseux/Padé Series & Symbolic Sums | `G-F07` | ✅ Closed | `limit/{mod,mrv,tlimit}.rs`, `series/{mod,puiseux,pade,powerseries}.rs`, `sum/{mod,simpsum,gosper}.rs`, `Value::Taylor` (`rtest_limit` 219/289 = 75.8%, `rtest_limit_gruntz` 79/103 = 76.7%, `rtest_limit_wester` 13/16 = 81.2%, `rtest_taylor` 171/242 = 70.7%, `rtest_powerseries` 48/73 = 65.8%, `rtestsum` 216/343 = 63.0%) |
+| **F08** | Special Functions, Elliptic, ExpIntegral, Hypergeometric & Laplace | `G-F08` | ✅ Closed | `gamma`, `double_factorial`, `beta_incomplete*`, `bessel`, `ellipt` + Carlson `R_{C,F,D,J}`, `expintegral`, `hgfred`/`specint`, `laplac`/`ilt` (`rtest_ilt` 31/31 = 100.0%, `rtest_lambert_w` 59/61 = 96.7%, `rtest_zeta` 30/32 = 93.8%, `rtest_sinc` 41/48 = 85.4%, `rtest_hstep` 51/60 = 85.0%, `rtest_laplace` 88/112 = 78.6%, `rtest_gamma` 631/862 = 73.2%, `rtest_expintegral` 151/222 = 68.0%, `rtest_elliptic` 156/255 = 61.2%, `rtest_hypgeo` 170/300 = 56.7%, `rtesthyp` 235/424 = 55.4%) |
+| **F09** | Groebner/Subresultant `algsys`, Numerical Roots, ODE & Matrix/Dot | `G-F09` | ✅ Closed | `grobner`, `algsys`, `tmlinsolve`, `roots_num` + QUADPACK (`qag`/`qags`/`qagi`/`qawc`/`qawo`/`qawf`/`qaws`), `ode2`/`desolve`, `matrix/{dot,decomp,eigen}` (`rtest_tmlinsolve` 11/11 = 100.0%, `rtestode` 96/109 = 88.1%, `rtest_algsys` 60/75 = 80.0%, `rtest_dot` 56/72 = 77.8%, `rtestode_zp` 23/30 = 76.7%, `rtest8` 154/215 = 71.6%, `rtest_nfloat` 35/51 = 68.6%) |
+| **F10** | Display/Export, High-Value `share/` & Full CI Parity | `G-F10` | ⏳ Next | `mactex`, `displa`, `grind`, `fortran`, `testsuite.lisp`, `share/` |
 
 ### Historical Foundation: Phases 1–53 Complete ✅
 

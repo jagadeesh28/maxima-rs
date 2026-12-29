@@ -942,3 +942,372 @@ where
     }
     (sign * total_res, total_err, neval, err_code)
 }
+
+/// Adaptive quadrature with rule key selector (`quad_qag`).
+/// Currently dispatches to the adaptive Gauss-Kronrod engine (`quad_qags_f64`).
+pub fn quad_qag_f64<F>(
+    f: F,
+    a: f64,
+    b: f64,
+    _key: i32,
+    epsrel: f64,
+    epsabs: f64,
+    limit: usize,
+) -> (f64, f64, usize, i32)
+where
+    F: FnMut(f64) -> Option<f64>,
+{
+    quad_qags_f64(f, a, b, epsrel, epsabs, limit)
+}
+
+/// Infinite-interval bounds kind for [`quad_qagi_f64`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum QagiBounds {
+    /// `[a, +inf)`
+    ToPosInf(f64),
+    /// `(-inf, b]`
+    FromNegInf(f64),
+    /// `(-inf, +inf)`
+    BothInf,
+}
+
+/// Adaptive quadrature on infinite or semi-infinite intervals (`quad_qagi`).
+pub fn quad_qagi_f64<F>(
+    mut f: F,
+    bounds: QagiBounds,
+    epsrel: f64,
+    epsabs: f64,
+    limit: usize,
+) -> (f64, f64, usize, i32)
+where
+    F: FnMut(f64) -> Option<f64>,
+{
+    quad_qags_f64(
+        |t| {
+            if t <= 1e-300 {
+                return Some(0.0);
+            }
+            let u = (1.0 - t) / t;
+            let jac = 1.0 / (t * t);
+            let val = match bounds {
+                QagiBounds::ToPosInf(a) => f(a + u)? * jac,
+                QagiBounds::FromNegInf(b) => f(b - u)? * jac,
+                QagiBounds::BothInf => (f(u)? + f(-u)?) * jac,
+            };
+            if val.is_finite() {
+                Some(val)
+            } else {
+                Some(0.0)
+            }
+        },
+        0.0,
+        1.0,
+        epsrel,
+        epsabs,
+        limit,
+    )
+}
+
+/// Cauchy principal-value quadrature `P.V. ∫_a^b f(x) / (x - c) dx` (`quad_qawc`).
+pub fn quad_qawc_f64<F>(
+    mut f: F,
+    c: f64,
+    a: f64,
+    b: f64,
+    epsrel: f64,
+    epsabs: f64,
+    limit: usize,
+) -> (f64, f64, usize, i32)
+where
+    F: FnMut(f64) -> Option<f64>,
+{
+    if a == b {
+        return (0.0, 0.0, 0, 0);
+    }
+    let sign = if b < a { -1.0 } else { 1.0 };
+    let (lo, hi) = if b < a { (b, a) } else { (a, b) };
+    if c <= lo || c >= hi {
+        let (v, e, n, code) = quad_qags_f64(
+            |x| {
+                let d = x - c;
+                if d.abs() <= 1e-300 {
+                    return None;
+                }
+                Some(f(x)? / d)
+            },
+            lo,
+            hi,
+            epsrel,
+            epsabs,
+            limit,
+        );
+        return (sign * v, e, n, code);
+    }
+    let delta = (c - lo).min(hi - c);
+    let (mut val, mut err, mut neval, mut code) = quad_qags_f64(
+        |t| {
+            if t <= 1e-14 {
+                let h = 1e-7 * delta.max(1.0);
+                let fp = f(c + h)?;
+                let fm = f(c - h)?;
+                return Some((fp - fm) / h);
+            }
+            let fp = f(c + t)?;
+            let fm = f(c - t)?;
+            Some((fp - fm) / t)
+        },
+        0.0,
+        delta,
+        epsrel,
+        epsabs,
+        limit,
+    );
+    if c - delta > lo {
+        let (tv, te, tn, tc) = quad_qags_f64(
+            |x| Some(f(x)? / (x - c)),
+            lo,
+            c - delta,
+            epsrel,
+            epsabs,
+            limit,
+        );
+        val += tv;
+        err += te;
+        neval += tn;
+        if tc != 0 && code == 0 {
+            code = tc;
+        }
+    }
+    if c + delta < hi {
+        let (tv, te, tn, tc) = quad_qags_f64(
+            |x| Some(f(x)? / (x - c)),
+            c + delta,
+            hi,
+            epsrel,
+            epsabs,
+            limit,
+        );
+        val += tv;
+        err += te;
+        neval += tn;
+        if tc != 0 && code == 0 {
+            code = tc;
+        }
+    }
+    (sign * val, err, neval, code)
+}
+
+/// Oscillatory quadrature `∫_a^b f(x) * trig(omega * x) dx` (`quad_qawo`).
+#[allow(clippy::too_many_arguments)]
+pub fn quad_qawo_f64<F>(
+    mut f: F,
+    a: f64,
+    b: f64,
+    omega: f64,
+    is_sin: bool,
+    epsrel: f64,
+    epsabs: f64,
+    limit: usize,
+) -> (f64, f64, usize, i32)
+where
+    F: FnMut(f64) -> Option<f64>,
+{
+    if a == b {
+        return (0.0, 0.0, 0, 0);
+    }
+    let sign = if b < a { -1.0 } else { 1.0 };
+    let (lo, hi) = if b < a { (b, a) } else { (a, b) };
+    let mut g = |x: f64| {
+        let fx = f(x)?;
+        let w = if is_sin {
+            (omega * x).sin()
+        } else {
+            (omega * x).cos()
+        };
+        Some(fx * w)
+    };
+    if (omega * (hi - lo)).abs() <= 4.0 * std::f64::consts::PI || omega == 0.0 {
+        let (v, e, n, c) = quad_qags_f64(&mut g, lo, hi, epsrel, epsabs, limit);
+        return (sign * v, e, n, c);
+    }
+    let h = std::f64::consts::PI / omega.abs();
+    let panels = (((hi - lo) / h).ceil() as usize).clamp(1, limit.max(1));
+    let step = (hi - lo) / (panels as f64);
+    let mut total_v = 0.0;
+    let mut total_e = 0.0;
+    let mut total_n = 0usize;
+    let mut code = 0i32;
+    for k in 0..panels {
+        if crate::cancel::is_cancelled() {
+            code = 1;
+            break;
+        }
+        let x0 = lo + (k as f64) * step;
+        let x1 = if k + 1 == panels {
+            hi
+        } else {
+            lo + ((k + 1) as f64) * step
+        };
+        let (v, e, n, c) = quad_qags_f64(&mut g, x0, x1, epsrel, epsabs, 32);
+        total_v += v;
+        total_e += e;
+        total_n += n;
+        if c != 0 && code == 0 {
+            code = c;
+        }
+    }
+    (sign * total_v, total_e, total_n, code)
+}
+
+/// Wynn's epsilon algorithm for accelerating alternating series partial sums.
+fn wynn_epsilon(partial_sums: &[f64]) -> (f64, f64) {
+    let n = partial_sums.len();
+    if n == 0 {
+        return (0.0, f64::NAN);
+    }
+    if n == 1 {
+        return (partial_sums[0], partial_sums[0].abs());
+    }
+    let mut prev = vec![0.0; n];
+    let mut cur = partial_sums.to_vec();
+    let mut best = cur[n - 1];
+    let mut best_err = (cur[n - 1] - cur[n - 2]).abs();
+    for k in 1..n {
+        let len = n - k;
+        let mut next = vec![0.0; len];
+        for i in 0..len {
+            let diff = cur[i + 1] - cur[i];
+            if diff.abs() <= 1e-300 {
+                next[i] = cur[i + 1];
+            } else {
+                next[i] = prev[i + 1] + 1.0 / diff;
+            }
+        }
+        if k % 2 == 0 {
+            let cand = next[len - 1];
+            if cand.is_finite() {
+                let err = (cand - best).abs();
+                if err < best_err || !best.is_finite() {
+                    best = cand;
+                    best_err = err;
+                }
+            }
+        }
+        prev = cur;
+        cur = next;
+    }
+    (best, best_err)
+}
+
+/// Semi-infinite Fourier quadrature `∫_a^∞ f(x) * trig(omega * x) dx` (`quad_qawf`).
+pub fn quad_qawf_f64<F>(
+    mut f: F,
+    a: f64,
+    omega: f64,
+    is_sin: bool,
+    epsabs: f64,
+    limit: usize,
+) -> (f64, f64, usize, i32)
+where
+    F: FnMut(f64) -> Option<f64>,
+{
+    if omega == 0.0 {
+        if is_sin {
+            return (0.0, 0.0, 0, 0);
+        }
+        return quad_qagi_f64(f, QagiBounds::ToPosInf(a), 1e-8, epsabs, limit);
+    }
+    let h = std::f64::consts::PI / omega.abs();
+    let mut g = |x: f64| {
+        let fx = f(x)?;
+        let w = if is_sin {
+            (omega * x).sin()
+        } else {
+            (omega * x).cos()
+        };
+        Some(fx * w)
+    };
+    let mut partials = Vec::new();
+    let mut acc = 0.0;
+    let mut neval = 0usize;
+    let mut best_val = 0.0;
+    let mut best_err = f64::INFINITY;
+    let tol = epsabs.max(1e-10);
+    let max_k = limit.clamp(8, 48);
+    for k in 0..max_k {
+        if crate::cancel::is_cancelled() {
+            return (best_val, best_err, neval, 1);
+        }
+        let x0 = a + (k as f64) * h;
+        let x1 = a + ((k + 1) as f64) * h;
+        let (vk, _ek, nk, _ck) = quad_qags_f64(&mut g, x0, x1, 1e-10, 0.0, 64);
+        if !vk.is_finite() {
+            break;
+        }
+        acc += vk;
+        neval += nk;
+        partials.push(acc);
+        if partials.len() >= 4 {
+            let (est, err) = wynn_epsilon(&partials);
+            if est.is_finite() {
+                best_val = est;
+                best_err = err;
+                if k >= 6 && err <= tol {
+                    return (best_val, best_err, neval, 0);
+                }
+            }
+        } else {
+            best_val = acc;
+        }
+    }
+    let code = if best_err <= tol { 0 } else { 1 };
+    (best_val, best_err, neval, code)
+}
+
+/// Endpoint-weighted quadrature `∫_a^b f(x) * (x-a)^alpha * (b-x)^beta * w_log(x) dx` (`quad_qaws`).
+#[allow(clippy::too_many_arguments)]
+pub fn quad_qaws_f64<F>(
+    mut f: F,
+    a: f64,
+    b: f64,
+    alpha: f64,
+    beta: f64,
+    wfun: i32,
+    epsrel: f64,
+    epsabs: f64,
+    limit: usize,
+) -> (f64, f64, usize, i32)
+where
+    F: FnMut(f64) -> Option<f64>,
+{
+    if a == b {
+        return (0.0, 0.0, 0, 0);
+    }
+    quad_qags_f64(
+        |x| {
+            let dx = x - a;
+            let db = b - x;
+            if dx <= 0.0 || db <= 0.0 {
+                return Some(0.0);
+            }
+            let w_alg = dx.powf(alpha) * db.powf(beta);
+            let w_log = match wfun {
+                2 => dx.ln(),
+                3 => db.ln(),
+                4 => dx.ln() * db.ln(),
+                _ => 1.0,
+            };
+            let val = f(x)? * w_alg * w_log;
+            if val.is_finite() {
+                Some(val)
+            } else {
+                Some(0.0)
+            }
+        },
+        a,
+        b,
+        epsrel,
+        epsabs,
+        limit,
+    )
+}
