@@ -16,7 +16,7 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 
 use crate::expr::Expr;
 use crate::rational::Rat;
-#[cfg(feature = "complex")]
+#[cfg(any(feature = "complex", feature = "assume"))]
 use crate::simp::flatten_mul;
 use crate::simp::great::{as_const_rat, is_zero_const};
 use crate::simp::{SimpContext, TrigInversesMode, flatten_add, simp_with_ctx};
@@ -203,12 +203,12 @@ fn halfangle_trig_sign(u: &Expr, is_cos: bool, ctx: &SimpContext) -> i8 {
             }
         }
         if has_i && !im_terms.is_empty() {
-            let im_sum = im_terms
-                .into_iter()
-                .reduce(Expr::add)
-                .unwrap_or_else(|| Expr::int(0));
             #[cfg(feature = "assume")]
             {
+                let im_sum = im_terms
+                    .into_iter()
+                    .reduce(Expr::add)
+                    .unwrap_or_else(|| Expr::int(0));
                 ctx.assumptions
                     .is_some_and(|a| matches!(a.csign(&im_sum), crate::assume::Sign::Neg))
             }

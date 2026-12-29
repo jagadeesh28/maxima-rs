@@ -52,7 +52,20 @@ fn div_by_c(numer: Expr, c: Expr) -> Expr {
 }
 
 fn call_fn(name: &str, args: Vec<Expr>) -> Expr {
+    #[cfg(feature = "specfn")]
+    if let Some(kind) = crate::specfn::SpecialFnKind::from_name(name) {
+        return Expr::SpecialFn(kind, args);
+    }
     Expr::Call(name.to_string(), args)
+}
+
+fn as_fn_call(expr: &Expr) -> Option<(&str, &[Expr])> {
+    match expr {
+        Expr::Call(name, args) => Some((name.as_str(), args.as_slice())),
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(kind, args) => Some((kind.as_str(), args.as_slice())),
+        _ => None,
+    }
 }
 
 /// Try to integrate a special-function expression with respect to `var`.
@@ -60,8 +73,10 @@ pub(crate) fn try_integrate_special(expr: &Expr, var: &str) -> Option<Expr> {
     if crate::cancel::is_cancelled() {
         return None;
     }
+    if let Some((name, args)) = as_fn_call(expr) {
+        return try_single_call(name, args, var);
+    }
     match expr {
-        Expr::Call(name, args) => try_single_call(name, args, var),
         Expr::Mul(a, b) => {
             try_product_special(a, b, var).or_else(|| try_product_special(b, a, var))
         }
@@ -285,10 +300,8 @@ fn try_integrate_ei_arg(arg: &Expr, var: &str) -> Option<Expr> {
 }
 
 fn try_product_special(fac: &Expr, other: &Expr, var: &str) -> Option<Expr> {
-    let Expr::Call(name, args) = fac else {
-        return None;
-    };
-    match (name.as_str(), args.as_slice()) {
+    let (name, args) = as_fn_call(fac)?;
+    match (name, args) {
         ("expintegral_ei", [u]) => {
             // z * expintegral_ei(a*z)
             if matches!(other, Expr::Var(v) if v == var)
@@ -444,9 +457,9 @@ fn try_product_special(fac: &Expr, other: &Expr, var: &str) -> Option<Expr> {
 
 fn try_quotient_special(num: &Expr, den: &Expr, var: &str) -> Option<Expr> {
     // expintegral_ei(a*z) / z^2 -> a * gamma_incomplete(-1, -a*z) - expintegral_ei(a*z) / z
-    if let Expr::Call(name, args) = num
+    if let Some((name, args)) = as_fn_call(num)
         && name == "expintegral_ei"
-        && let [u] = args.as_slice()
+        && let [u] = args
         && let Some((a, d)) = linear_in_symbolic(u, var)
         && !a.is_zero()
         && d.is_zero()
@@ -466,9 +479,9 @@ fn try_quotient_special(num: &Expr, den: &Expr, var: &str) -> Option<Expr> {
 
     // exp(u) * expintegral_ei(u) / u -> Ei(u)^2 / 2
     if let Expr::Mul(a, b) = num {
-        if let Expr::Call(name, args) = a.as_ref()
+        if let Some((name, args)) = as_fn_call(a.as_ref())
             && name == "expintegral_ei"
-            && let [u] = args.as_slice()
+            && let [u] = args
             && let Some(k) = ei_du_match(b, den, u, var)
         {
             return Some(Expr::mul(
@@ -479,9 +492,9 @@ fn try_quotient_special(num: &Expr, den: &Expr, var: &str) -> Option<Expr> {
                 ),
             ));
         }
-        if let Expr::Call(name, args) = b.as_ref()
+        if let Some((name, args)) = as_fn_call(b.as_ref())
             && name == "expintegral_ei"
-            && let [u] = args.as_slice()
+            && let [u] = args
             && let Some(k) = ei_du_match(a, den, u, var)
         {
             return Some(Expr::mul(

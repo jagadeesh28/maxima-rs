@@ -561,6 +561,16 @@ impl Assumptions {
                     Sign::Neg
                 }
             }
+            #[cfg(feature = "bfloat")]
+            Expr::Bfloat(bf) => {
+                if bf.is_pos() {
+                    Sign::Pos
+                } else if bf.is_neg() {
+                    Sign::Neg
+                } else {
+                    Sign::Zero
+                }
+            }
             Expr::Pi | Expr::E => Sign::Pos,
             #[cfg(feature = "complex")]
             Expr::I => Sign::Imaginary,

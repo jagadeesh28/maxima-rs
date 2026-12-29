@@ -4374,6 +4374,40 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     return Value::Expr(Expr::Const(num_rational::BigRational::from_integer(n)));
                 }
 
+                // Bigfloat constant (including negated bigfloat).
+                #[cfg(feature = "bfloat")]
+                {
+                    let bf_opt = match &re {
+                        Expr::Bfloat(bf) => Some((bf, false)),
+                        Expr::Neg(inner) => match inner.as_ref() {
+                            Expr::Bfloat(bf) => Some((bf, true)),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    if let Some((bf, negated)) = bf_opt {
+                        if bf.value == dashu_float::DBig::ZERO {
+                            return Value::Expr(Expr::int(0));
+                        }
+                        let raw_val = bf.to_f64();
+                        let val = if negated { -raw_val } else { raw_val };
+                        if val.is_finite() && val.abs() < (i128::MAX as f64) {
+                            let n_f64 = match name {
+                                "floor" => val.floor(),
+                                "ceiling" => val.ceil(),
+                                "round" => val.round_ties_even(),
+                                "truncate" => val.trunc(),
+                                _ => unreachable!(),
+                            };
+                            return Value::Expr(Expr::Const(
+                                num_rational::BigRational::from_integer(num_bigint::BigInt::from(
+                                    n_f64 as i128,
+                                )),
+                            ));
+                        }
+                    }
+                }
+
                 // Infinitesimals & infinities.
                 if let Expr::Var(sym) = &re {
                     match (name, sym.as_str()) {

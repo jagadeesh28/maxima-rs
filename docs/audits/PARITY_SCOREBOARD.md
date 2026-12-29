@@ -10,11 +10,11 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 | `rtest_limit.mac` | 289 | 218 | 205 / 13 | 70 | 1 | 75.7% | 75.4% |
 | `rtest_taylor.mac` | 242 | 171 | 159 / 12 | 71 | 0 | 70.7% | 70.7% |
 | `rtest_carg.mac` | 55 | 55 | 53 / 2 | 0 | 0 | 100.0% | 100.0% |
-| `rtest_sign.mac` | 656 | 487 | 487 / 0 | 169 | 0 | 74.2% | 74.2% |
+| `rtest_sign.mac` | 656 | 493 | 493 / 0 | 163 | 0 | 75.2% | 75.2% |
 | `rtest_laplace.mac` | 112 | 87 | 85 / 2 | 23 | 2 | 79.1% | 77.7% |
 | `rtestode.mac` | 109 | 56 | 52 / 4 | 12 | 41 | 82.4% | 51.4% |
 | `rtest_algsys.mac` | 75 | 37 | 14 / 23 | 13 | 25 | 74.0% | 49.3% |
-| `rtest_abs.mac` | 154 | 126 | 107 / 19 | 28 | 0 | 81.8% | 81.8% |
+| `rtest_abs.mac` | 154 | 126 | 108 / 18 | 28 | 0 | 81.8% | 81.8% |
 | `rtest_atan2.mac` | 79 | 72 | 53 / 19 | 7 | 0 | 91.1% | 91.1% |
 | `rtest_log.mac` | 140 | 42 | 35 / 7 | 7 | 91 | 85.7% | 30.0% |
 | `rtest_power.mac` | 72 | 35 | 24 / 11 | 23 | 14 | 60.3% | 48.6% |
@@ -25,16 +25,16 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 | `rtest_allnummod.mac` | 572 | 44 | 44 / 0 | 9 | 519 | 83.0% | 7.7% |
 | `rtest_rules.mac` | 241 | 158 | 158 / 0 | 81 | 2 | 66.1% | 65.6% |
 | `rtest_great.mac` | 31 | 28 | 28 / 0 | 3 | 0 | 90.3% | 90.3% |
-| `rtest_round.mac` | 101 | 80 | 80 / 0 | 21 | 0 | 79.2% | 79.2% |
+| `rtest_round.mac` | 101 | 81 | 81 / 0 | 20 | 0 | 80.2% | 80.2% |
 | `rtest_diff_invtrig.mac` | 22 | 22 | 14 / 8 | 0 | 0 | 100.0% | 100.0% |
 | `rtest_equal.mac` | 208 | 157 | 157 / 0 | 51 | 0 | 75.5% | 75.5% |
 | `rtestconjugate.mac` | 272 | 211 | 208 / 3 | 61 | 0 | 77.6% | 77.6% |
 | `rtest_scalarp.mac` | 20 | 17 | 17 / 0 | 3 | 0 | 85.0% | 85.0% |
 | `rtestifactor.mac` | 34 | 33 | 33 / 0 | 1 | 0 | 97.1% | 97.1% |
 | `rtest_numth.mac` | 223 | 170 | 169 / 1 | 42 | 11 | 80.2% | 76.2% |
-| `rtestint.mac` | 356 | 248 | 183 / 65 | 105 | 3 | 70.3% | 69.7% |
-| `rtest_integrate_special.mac` | 53 | 15 | 15 / 0 | 38 | 0 | 28.3% | 28.3% |
-| `rtest_limit_gruntz.mac` | 103 | 79 | 77 / 2 | 24 | 0 | 76.7% | 76.7% |
+| `rtestint.mac` | 356 | 247 | 182 / 65 | 106 | 3 | 70.0% | 69.4% |
+| `rtest_integrate_special.mac` | 53 | 50 | 50 / 0 | 3 | 0 | 94.3% | 94.3% |
+| `rtest_limit_gruntz.mac` | 103 | 78 | 76 / 2 | 25 | 0 | 75.7% | 75.7% |
 | `rtest_limit_wester.mac` | 16 | 13 | 13 / 0 | 3 | 0 | 81.2% | 81.2% |
 | `rtest_powerseries.mac` | 73 | 48 | 48 / 0 | 25 | 0 | 65.8% | 65.8% |
 | `rtestsum.mac` | 343 | 216 | 188 / 28 | 126 | 1 | 63.2% | 63.0% |
@@ -48,7 +48,7 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 | `rtest_ilt.mac` | 31 | 31 | 24 / 7 | 0 | 0 | 100.0% | 100.0% |
 | `rtesthyp.mac` | 424 | 235 | 158 / 77 | 187 | 2 | 55.7% | 55.4% |
 | `rtest_hypgeo.mac` | 300 | 170 | 101 / 69 | 129 | 1 | 56.9% | 56.7% |
-| **Total** | **8780** | **5752** | **4745 / 1007** | **1905** | **1123** | **75.1%** | **65.5%** |
+| **Total** | **8780** | **5792** | **4786 / 1006** | **1865** | **1123** | **75.6%** | **66.0%** |
 
 ---
 
@@ -148,20 +148,20 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 
 ### `rtest_sign.mac`
 - **Sample mismatches:**
-  - Pair #5: `sign(-1.0b0)` — expected `neg`, got `pnz`
-  - Pair #8: `sign(0.0b0)` — expected `zero`, got `pnz`
-  - Pair #11: `sign(1.0b0)` — expected `pos`, got `pnz`
   - Pair #94: `create_list(errcatch(sign(x^y)),
             x, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz],
             y, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz, xeven, xodd])` — expected `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pn],[pn],[pn],[pn],[pn],[pos],[pn],[pos],[neg],[pz],[pos],[pz],[pos],[pz],[pos],[pz],[pz],[pz],[pnz],[pn],[pnz],[pn],[pnz],[pos],[pnz],[pz],[nz],[pn],[pn],[pn],[pn],[pn],[pos],[pn],[pos],[pn],[zero],[],[zero],[],[zero],[],[zero],[zero],[zero],[pnz],[pn],[pnz],[pn],[pnz],[pos],[pnz],[pz],[pnz]]`, got `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pn],[pn],[pn],[pn],[pn],[pos],[pn],[pos],[neg],[pz],[pos],[pz],[pos],[pnz],[pz],[pnz],[pz],[pz],[pnz],[pnz],[pnz],[pnz],[pnz],[pos],[pnz],[pz],[nz],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz],[zero],[],[pnz],[],[pnz],[],[pnz],[pnz],[pnz],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz]]`
   - Pair #115: `sqrt(a/(xx-1)^2)` — expected `(sqrt(a)/(1+-xx))`, got `sqrt((a / (((-1) + xx) ^ 2)))`
-  - Pair #120: `csign(-1.0b0)` — expected `neg`, got `pnz`
-  - Pair #123: `csign(0.0b0)` — expected `zero`, got `pnz`
-  - Pair #126: `csign(1.0b0)` — expected `pos`, got `pnz`
   - Pair #145: `csign(x^2 + 2 * x * y + y^2 + 1)` — expected `pos`, got `pnz`
   - Pair #217: `create_list(errcatch(csign(x^y)),
             x, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz, ximag, xcomplex],
             y, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz, xeven, xodd, ximag, xcomplex])` — expected `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pos],[neg],[complex],[complex],[pz],[pos],[pz],[pos],[pz],[pos],[pz],[pz],[pz],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pz],[nz],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pos],[pn],[complex],[complex],[zero],[],[zero],[],[zero],[],[zero],[zero],[zero],[zero],[zero],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pz],[pnz],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[complex],[complex],[complex],[complex]]`, got `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pos],[neg],[complex],[complex],[pz],[pnz],[pz],[pnz],[pnz],[pz],[pnz],[pz],[pz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pos],[pnz],[pz],[nz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz],[complex],[complex],[zero],[],[pnz],[],[pnz],[],[pnz],[pnz],[pnz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[imaginary],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex]]`
+  - Pair #267: `assume(a>0,abs(x)<a)` — expected `[a > 0,a > abs(x)]`, got `[a > 0,abs(x) < a]`
+  - Pair #270: `forget(abs(x)<a)` — expected `[a > abs(x)]`, got `[abs(x) < a]`
+  - Pair #273: `sign(1/a-x)` — expected `pos`, got `pnz`
+  - Pair #274: `sign(x-1/a)` — expected `neg`, got `pnz`
+  - Pair #276: `assume(abs(x)<2*a+1)` — expected `[((1+(2*a))+-abs(x)) > 0]`, got `[abs(x) < (1+(2*a))]`
+  - Pair #278: `sign(2*a+1+x)` — expected `pos`, got `pnz`
 
 ### `rtest_laplace.mac`
 - **Top unsupported:** `expected_eval_quote_error` (1), `parse:Parse error: Expected ',' or ')' at '::= buildq ...` (1)
@@ -339,11 +339,11 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #33: `round(o-1/2)` — expected `(-1+o)`, got `o`
   - Pair #39: `round(x) + round(-x)` — expected `0`, got `(round(x)+round(-x))`
   - Pair #40: `round(a-b) + round(b-a)` — expected `0`, got `(round((-a+b))+round((a+-b)))`
-  - Pair #49: `truncate(0.0b0)` — expected `0`, got `truncate(0b0)`
   - Pair #69: `truncate(n!)` — expected `(n)!`, got `truncate((n)!)`
   - Pair #72: `truncate(x) + truncate(-x)` — expected `0`, got `(truncate(x)+truncate(-x))`
   - Pair #73: `truncate(a-b) + truncate(b-a)` — expected `0`, got `(truncate((-a+b))+truncate((a+-b)))`
   - Pair #81: `truncate(-x)` — expected `-%pi`, got `truncate(-x)`
+  - Pair #83: `round(-x)` — expected `-sqrt(3)`, got `round(-x)`
 
 ### `rtest_equal.mac`
 - **Sample mismatches:**
@@ -415,20 +415,14 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 
 ### `rtest_integrate_special.mac`
 - **Sample mismatches:**
-  - Pair #3: `integrate(gamma_incomplete(a,z),z)` — expected `((z*gamma_incomplete(a,z))+-gamma_incomplete((1+a),z))`, got `integrate(gamma_incomplete(a, z), z)`
-  - Pair #6: `integrate(expintegral_e(v,a*z),z)` — expected `-(expintegral_e((1+v),(a*z))/a)`, got `integrate(expintegral_e(v, (a * z)), z)`
-  - Pair #7: `integrate(expintegral_e(v,z),z)` — expected `-expintegral_e((1+v),z)`, got `integrate(expintegral_e(v, z), z)`
-  - Pair #9: `integrate(expintegral_e1(a*z),z)` — expected `-(expintegral_e(2,(a*z))/a)`, got `integrate(expintegral_e1((a * z)), z)`
-  - Pair #10: `integrate(expintegral_e1(z),z)` — expected `-expintegral_e(2,z)`, got `integrate(expintegral_e1(z), z)`
-  - Pair #12: `integrate(expintegral_ei(z),z)` — expected `((z*expintegral_ei(z))+-exp(z))`, got `integrate(expintegral_ei(z), z)`
-  - Pair #13: `integrate(expintegral_ei(a*z),z)` — expected `((((a*z)*expintegral_ei((a*z)))+-exp((a * z)))/a)`, got `integrate(expintegral_ei((a * z)), z)`
-  - Pair #14: `integrate(expintegral_ei(a*z+b),z)` — expected `((((b+(a*z))*expintegral_ei((b+(a*z))))+-exp((b + (a * z))))/a)`, got `integrate(expintegral_ei((b + (a * z))), z)`
-  - Pair #16: `integrate(z*expintegral_ei(a*z),z)` — expected `(-(((1/2*(-1+(a*z)))*exp((a * z)))/(a^2))+(1/2*((z^2)*expintegral_ei((a*z)))))`, got `integrate((z * expintegral_ei((a * z))), z)`
-  - Pair #18: `integrate(expintegral_ei(a*z)/z^2,z)` — expected `(-(expintegral_ei((a*z))/z)+(a*gamma_incomplete(-1,-(a*z))))`, got `integrate((expintegral_ei((a * z)) / (z ^ 2)), z)`
+  - Pair #50: `integrate(bessel_j(2,x),x)` — expected `(((x^3)/24)*hypergeometric([(3/2)],[(5/2),3],(-(x^2)/4)))`, got `integrate(bessel_j(2, x), x)`
+  - Pair #52: `integrate(psi[0](x),x)` — expected `log_gamma(x)`, got `integrate(psi[0](x), x)`
+  - Pair #53: `integrate(psi[1](x),x)` — expected `psi[0](x)`, got `integrate(psi[1](x), x)`
 
 ### `rtest_limit_gruntz.mac`
 - **Sample mismatches:**
   - Pair #5: `limit(exp(exp(x - exp(-x))/(1 - 1/x)) - exp(exp(x)), x, inf)` — expected `inf`, got `limit((exp((exp((x + (-exp((-x))))) / (1 + (-(1 / x)))))+-exp(exp(x))),x,inf)`
+  - Pair #8: `limit(exp(exp(exp(x))) / exp(exp(exp(x - exp(-exp(exp(x)))))), x, inf)` — expected `1`, got `limit((exp(exp(exp(x)))/exp(exp(exp((x + (-exp((-exp(exp(x)))))))))),x,inf)`
   - Pair #11: `limit((x*log(x)*(log(x*exp(x) - x^2))^2)/(log(log(x^2 + 2*exp(exp(3*x^3*log(x)))))), x, inf)` — expected `1/3`, got `limit((((x*ln(x))*(ln(((-(x ^ 2)) + (x * exp(x))))^2))/ln(ln(((x ^ 2) + (2 * exp(exp(((3 * (x ^ 3)) * ln(x))))))))),x,inf)`
   - Pair #20: `limit(exp((log(log(x + exp(log(x)*log(log(x))))))/(log(log(log(exp(x) + x + log(x)))))), x, inf)` — expected `%e`, got `limit(exp((ln(ln((x + exp((ln(x) * ln(ln(x))))))) / ln(ln(ln(((x + exp(x)) + ln(x))))))),x,inf)`
   - Pair #22: `limit(exp(exp(exp(x)/(1 - 1/x))) - exp(exp(exp(x)/(1 - 1/x - log(x)^(-log(x))))), x, inf)` — expected `minf`, got `inf`
@@ -438,7 +432,6 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #28: `limit(exp(exp(psi[0](psi[0](x))))/x, x, inf)` — expected `exp(-1/2)`, got `0`
   - Pair #29: `limit(exp(exp(psi[0](log(x))))/x, x, inf)` — expected `exp(-1/2)`, got `0`
   - Pair #32: `limit(((gamma(x + 1/gamma(x)) - gamma(x))/log(x) - cos(1/x))* x*log(x), x, inf)` — expected `-1/2`, got `limit(((x*(((-gamma(x)+gamma((x+(1/gamma(x)))))/ln(x))+-cos((1 / x))))*ln(x)),x,inf)`
-  - Pair #33: `limit(x * (gamma(x - 1/gamma(x)) - gamma(x) + log(x)), x, inf)` — expected `1/2`, got `limit((x*((-gamma(x)+gamma((x+-(1/gamma(x)))))+ln(x))),x,inf)`
 
 ### `rtest_limit_wester.mac`
 - **Sample mismatches:**
@@ -498,7 +491,7 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #48: `relerror(
   factorial(factlim),
   factorial(bfloat(factlim)),
-  1b-58)` — expected `true`, got `if (abs(((-2.824229407960347874293421578024535518477494926091224850578918087b456573) + (100000)!))/abs(2.824229407960347874293421578024535518477494926091224850578918087b456573)) < 1b-58 then true else abse`
+  1b-58)` — expected `true`, got `if (abs(((-2.824229407960347874293421578024535518477494926091224850578918087b456573) + (100000)!))/2.824229407960347874293421578024535518477494926091224850578918087b456573) < 1b-58 then true else abse`
   - Pair #51: `closeto(
   factorial(1.3),
   1.166711905198160345041881441202917938533994349719468893970206664b0,
