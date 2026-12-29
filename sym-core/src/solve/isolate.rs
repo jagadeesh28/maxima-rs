@@ -29,6 +29,9 @@ pub(crate) fn isolate(expr: &Expr, var: &str) -> Option<Expr> {
         Expr::Sin(u) => (*u, Expr::asin(const_side)),
         Expr::Cos(u) => (*u, Expr::acos(const_side)),
         Expr::Tan(u) => (*u, Expr::atan(const_side)),
+        Expr::Sinh(u) => (*u, Expr::Call("asinh".into(), vec![const_side])),
+        Expr::Cosh(u) => (*u, Expr::Call("acosh".into(), vec![const_side])),
+        Expr::Tanh(u) => (*u, Expr::Call("atanh".into(), vec![const_side])),
         Expr::Sqrt(u) => (*u, Expr::pow(const_side, Expr::int(2))),
         _ => return None,
     };

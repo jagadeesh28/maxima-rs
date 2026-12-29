@@ -43,6 +43,110 @@ pub fn ic1(sol: &Expr, x_var: &str, c_var: &str, x0: &Expr, y0: &Expr) -> Result
     Ok(simplify_bvp_expr(&subst(sol, c_var, &c_val)))
 }
 
+/// Solve 1st-order IVP for a general equation `lhs(x, y, C) = rhs(x, y, C)` (explicit or implicit).
+pub fn ic1_eq(
+    lhs: &Expr,
+    rhs: &Expr,
+    x_var: &str,
+    y_var: &str,
+    c_var: &str,
+    x0: &Expr,
+    y0: &Expr,
+) -> Result<(Expr, Expr), String> {
+    let eq = Expr::sub(lhs.clone(), rhs.clone());
+    let at_ic = subst(&subst(&eq, x_var, x0), y_var, y0);
+    // Try exact solve for c_var first (handles nonlinear %c too).
+    let sols = crate::solve::solve(&at_ic, c_var);
+    let c_val = if let Some(first) = sols.0.into_iter().next() {
+        simplify_bvp_expr(&first)
+    } else {
+        // Fallback: linear extraction a*C + b = 0
+        let b = subst(&at_ic, c_var, &Expr::int(0));
+        let a = Expr::sub(subst(&at_ic, c_var, &Expr::int(1)), b.clone());
+        if is_bvp_zero(&a) {
+            return Err("Constant of integration does not affect initial value".to_string());
+        }
+        simplify_bvp_expr(&Expr::neg(Expr::div(b, a)))
+    };
+    Ok((
+        simplify_bvp_expr(&subst(lhs, c_var, &c_val)),
+        simplify_bvp_expr(&subst(rhs, c_var, &c_val)),
+    ))
+}
+
+/// Solve 2nd-order IVP for a general equation `lhs(x, y, C1, C2) = rhs(x, y, C1, C2)`.
+#[allow(clippy::too_many_arguments)]
+pub fn ic2_eq(
+    lhs: &Expr,
+    rhs: &Expr,
+    x_var: &str,
+    y_var: &str,
+    c1_var: &str,
+    c2_var: &str,
+    x0: &Expr,
+    y0: &Expr,
+    dy0: &Expr,
+) -> Result<(Expr, Expr), String> {
+    if matches!(lhs, Expr::Var(v) if v == y_var) {
+        let solved = ic2(rhs, x_var, c1_var, c2_var, x0, y0, dy0)?;
+        return Ok((lhs.clone(), solved));
+    }
+    let f = Expr::sub(lhs.clone(), rhs.clone());
+    let eq1 = subst(&subst(&f, x_var, x0), y_var, y0);
+    // Implicit derivative: dF/dx + dF/dy * y' = 0
+    let df_dx = differentiate(&f, x_var);
+    let df_dy = differentiate(&f, y_var);
+    let df_total = Expr::add(df_dx, Expr::mul(df_dy, dy0.clone()));
+    let eq2 = subst(&subst(&df_total, x_var, x0), y_var, y0);
+    let pairs = crate::solve::alg::linsolve_with_opts(&[eq1, eq2], &[c1_var, c2_var], 0)
+        .map(|(p, _)| p)
+        .ok_or_else(|| "Could not solve implicit initial value system".to_string())?;
+    if pairs.len() != 2 {
+        return Err("Singular implicit initial value system".to_string());
+    }
+    let mut new_l = lhs.clone();
+    let mut new_r = rhs.clone();
+    for (cv, val) in pairs {
+        new_l = subst(&new_l, &cv, &val);
+        new_r = subst(&new_r, &cv, &val);
+    }
+    Ok((simplify_bvp_expr(&new_l), simplify_bvp_expr(&new_r)))
+}
+
+/// Solve 2nd-order BVP for a general equation `lhs(x, y, C1, C2) = rhs(x, y, C1, C2)`.
+#[allow(clippy::too_many_arguments)]
+pub fn bc2_eq(
+    lhs: &Expr,
+    rhs: &Expr,
+    x_var: &str,
+    y_var: &str,
+    c1_var: &str,
+    c2_var: &str,
+    bc0: (&Expr, &Expr),
+    bc1: (&Expr, &Expr),
+) -> Result<(Expr, Expr), String> {
+    if matches!(lhs, Expr::Var(v) if v == y_var) {
+        let solved = bc2(rhs, x_var, c1_var, c2_var, bc0, bc1)?;
+        return Ok((lhs.clone(), solved));
+    }
+    let f = Expr::sub(lhs.clone(), rhs.clone());
+    let eq1 = subst(&subst(&f, x_var, bc0.0), y_var, bc0.1);
+    let eq2 = subst(&subst(&f, x_var, bc1.0), y_var, bc1.1);
+    let pairs = crate::solve::alg::linsolve_with_opts(&[eq1, eq2], &[c1_var, c2_var], 0)
+        .map(|(p, _)| p)
+        .ok_or_else(|| "Could not solve implicit boundary value system".to_string())?;
+    if pairs.len() != 2 {
+        return Err("Singular implicit boundary value system".to_string());
+    }
+    let mut new_l = lhs.clone();
+    let mut new_r = rhs.clone();
+    for (cv, val) in pairs {
+        new_l = subst(&new_l, &cv, &val);
+        new_r = subst(&new_r, &cv, &val);
+    }
+    Ok((simplify_bvp_expr(&new_l), simplify_bvp_expr(&new_r)))
+}
+
 /// Solve 1st-order IVP directly from an [`OdeSolution`].
 pub fn ic1_ode(ode: &OdeSolution, x_var: &str, x0: &Expr, y0: &Expr) -> Result<Expr, String> {
     let c_var = ode

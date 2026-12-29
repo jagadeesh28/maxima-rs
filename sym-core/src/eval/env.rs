@@ -350,6 +350,16 @@ pub struct Env {
     pub dependencies: BTreeMap<String, Vec<String>>,
     /// Custom derivatives from `gradef(f(x, y), dx, dy)`.
     pub gradefs: BTreeMap<String, (Vec<String>, Vec<Expr>)>,
+    /// Stored `atvalue(f(x), x=0, v)` / `atvalue('diff(f(x), x, k), x=0, v)` entries for `desolve`.
+    pub atvalues: BTreeMap<(String, usize, String), Expr>,
+    /// Non-commutative dot algebra flags (`mdot.lisp`).
+    pub dotassoc: bool,
+    pub dotdistrib: bool,
+    pub dotexptsimp: bool,
+    pub dotscrules: bool,
+    pub dotconstrules: bool,
+    pub dot1simp: bool,
+    pub dotident: Expr,
     /// Flag: `rootsconmode` (`false`, `true`, `all`).
     pub rootsconmode: String,
     /// Flag: `fpprec` (default `16`).
@@ -479,6 +489,14 @@ impl Env {
             rng_state: 0x9e37_79b9_7f4a_7c15,
             dependencies: BTreeMap::new(),
             gradefs: BTreeMap::new(),
+            atvalues: BTreeMap::new(),
+            dotassoc: true,
+            dotdistrib: false,
+            dotexptsimp: true,
+            dotscrules: false,
+            dotconstrules: true,
+            dot1simp: true,
+            dotident: Expr::int(1),
             rootsconmode: "true".to_string(),
             fpprec: 16,
             fpprintprec: 0,
@@ -910,6 +928,7 @@ impl Env {
         self.arrays.clear();
         self.dependencies.clear();
         self.gradefs.clear();
+        self.atvalues.clear();
         self.tellrat.clear();
         self.index_properties.clear();
         self.pattern = crate::pattern::PatternEngine::new();

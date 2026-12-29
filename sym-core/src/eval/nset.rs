@@ -598,9 +598,34 @@ fn flatten_collection_for_quantifier(v: &Value) -> Option<Vec<Value>> {
 /// Maxima `every(f, x1, ..., xn)` and `some(f, x1, ..., xn)`.
 /// Reference: `References/maxima-5.50.0/src/nset.lisp`, `tests/rtest_everysome.mac`.
 fn eval_every_some(env: &mut Env, args: &[Value], is_every: bool) -> EvalResult {
+    if args.len() == 1 {
+        let Some(items) = flatten_collection_for_quantifier(&args[0]) else {
+            return Err(EvalError::Runtime(format!(
+                "{} expects lists, sets, or matrices",
+                if is_every { "every" } else { "some" }
+            )));
+        };
+        let mut saw_unknown = false;
+        for item in items {
+            if crate::cancel::is_cancelled() {
+                return Err(EvalError::Cancelled);
+            }
+            match eval_predicate(env, &item) {
+                Some(true) if !is_every => return Ok(Value::Bool(true)),
+                Some(false) if is_every => return Ok(Value::Bool(false)),
+                Some(_) => {}
+                None => saw_unknown = true,
+            }
+        }
+        return if saw_unknown {
+            Ok(Value::Symbol("unknown".to_string()))
+        } else {
+            Ok(Value::Bool(is_every))
+        };
+    }
     if args.len() < 2 {
         return Err(EvalError::Runtime(format!(
-            "{} expects at least 2 arguments",
+            "{} expects at least 1 argument",
             if is_every { "every" } else { "some" }
         )));
     }

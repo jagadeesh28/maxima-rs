@@ -285,6 +285,30 @@ pub fn simp_pow(base: &Expr, exp: &Expr, ctx: &SimpContext) -> Expr {
         let new_e = Expr::Const(er / BigRational::from_integer(BigInt::from(2)));
         return simp_pow(inner_b, &new_e, ctx);
     }
+    // exp(u)^n -> exp(n*u) for exact integer n (always valid, no branch cut)
+    if let Expr::Exp(u) = base
+        && let Some(er) = as_const_rat(exp)
+        && er.is_integer()
+    {
+        return Expr::exp(simp_with_ctx(
+            &Expr::mul(Expr::Const(er), u.as_ref().clone()),
+            ctx,
+        ));
+    }
+    // (sqrt(a) * b)^(2k) -> a^k * b^(2k) for exact even integer 2k
+    if let Expr::Mul(a, b) = base
+        && let Some(er) = as_const_rat(exp)
+        && er.is_integer()
+        && let Some(n) = er.numer().to_i64()
+        && n != 0
+        && n % 2 == 0
+        && (matches!(a.as_ref(), Expr::Sqrt(_)) || matches!(b.as_ref(), Expr::Sqrt(_)))
+    {
+        return simp_with_ctx(
+            &Expr::mul(simp_pow(a, exp, ctx), simp_pow(b, exp, ctx)),
+            ctx,
+        );
+    }
 
     Expr::pow(base.clone(), exp.clone())
 }

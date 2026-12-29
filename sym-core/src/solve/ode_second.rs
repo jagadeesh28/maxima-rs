@@ -549,6 +549,542 @@ pub(crate) fn solve_euler_cauchy(
     ))
 }
 
+/// Integrate `term` with a fast-path for Gaussian `c * exp(-a*x^2)` -> `c * sqrt(%pi)/(2*sqrt(a)) * erf(sqrt(a)*x)`.
+#[cfg(feature = "integrate")]
+fn integrate_with_erf(term: &Expr, x: &str) -> Option<Expr> {
+    #[cfg(feature = "specfn")]
+    {
+        fn flat_mul(ex: &Expr, out: &mut Vec<Expr>) {
+            match ex {
+                Expr::Mul(u, v) => {
+                    flat_mul(u, out);
+                    flat_mul(v, out);
+                }
+                Expr::Neg(u) => {
+                    out.push(Expr::int(-1));
+                    flat_mul(u, out);
+                }
+                _ => out.push(ex.clone()),
+            }
+        }
+        let s = crate::simp::simp(term);
+        let mut fs = Vec::new();
+        flat_mul(&s, &mut fs);
+        let mut cs = Vec::new();
+        let mut gauss_a: Option<Expr> = None;
+        let mut ok = true;
+        for f in fs {
+            if !f.variables().iter().any(|v| v == x) {
+                cs.push(f);
+            } else if gauss_a.is_none()
+                && let Expr::Exp(arg) = &f
+            {
+                let neg_arg = match arg.as_ref() {
+                    Expr::Neg(pos) => Some(pos.as_ref().clone()),
+                    Expr::Mul(u, v) if matches!(u.as_ref(), Expr::Const(r) if r.is_negative()) => {
+                        Some(Expr::mul(Expr::neg((**u).clone()), (**v).clone()))
+                    }
+                    Expr::Mul(u, v) if matches!(v.as_ref(), Expr::Const(r) if r.is_negative()) => {
+                        Some(Expr::mul((**u).clone(), Expr::neg((**v).clone())))
+                    }
+                    Expr::Div(num, den)
+                        if matches!(num.as_ref(), Expr::Neg(_))
+                            || matches!(num.as_ref(), Expr::Const(r) if r.is_negative()) =>
+                    {
+                        Some(Expr::div(Expr::neg((**num).clone()), (**den).clone()))
+                    }
+                    _ => None,
+                };
+                if let Some(pos) = neg_arg {
+                    let mut af = Vec::new();
+                    flat_mul(&pos, &mut af);
+                    let mut ac = Vec::new();
+                    let mut saw_x2 = false;
+                    for item in af {
+                        if !item.variables().iter().any(|v| v == x) {
+                            ac.push(item);
+                        } else if !saw_x2
+                            && let Expr::Pow(b, p) = &item
+                            && matches!(b.as_ref(), Expr::Var(v) if v == x)
+                            && *p.as_ref() == Expr::int(2)
+                        {
+                            saw_x2 = true;
+                        } else if !saw_x2
+                            && let Expr::Div(num, den) = &item
+                            && !den.variables().iter().any(|v| v == x)
+                            && let Expr::Pow(b, p) = num.as_ref()
+                            && matches!(b.as_ref(), Expr::Var(v) if v == x)
+                            && *p.as_ref() == Expr::int(2)
+                        {
+                            ac.push(Expr::div(Expr::int(1), (**den).clone()));
+                            saw_x2 = true;
+                        } else {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if ok && saw_x2 {
+                        gauss_a = Some(crate::simp::simp(
+                            &ac.into_iter()
+                                .reduce(Expr::mul)
+                                .unwrap_or_else(|| Expr::int(1)),
+                        ));
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                } else {
+                    ok = false;
+                    break;
+                }
+            } else if gauss_a.is_none()
+                && let Expr::Div(num, den) = &f
+                && !num.variables().iter().any(|v| v == x)
+                && let Expr::Exp(arg) = den.as_ref()
+                && let Expr::Pow(b, p) = arg.as_ref()
+                && matches!(b.as_ref(), Expr::Var(v) if v == x)
+                && *p.as_ref() == Expr::int(2)
+            {
+                cs.push(num.as_ref().clone());
+                gauss_a = Some(Expr::int(1));
+            } else {
+                ok = false;
+                break;
+            }
+        }
+        if ok && let Some(a) = gauss_a {
+            let c = cs
+                .into_iter()
+                .reduce(Expr::mul)
+                .unwrap_or_else(|| Expr::int(1));
+            let sq_a = crate::simp::simp(&Expr::sqrt(a));
+            return Some(crate::simp::simp(&Expr::mul(
+                c,
+                Expr::mul(
+                    Expr::div(
+                        Expr::sqrt(Expr::pi()),
+                        Expr::mul(Expr::int(2), sq_a.clone()),
+                    ),
+                    Expr::erf(Expr::mul(sq_a, Expr::var(x))),
+                ),
+            )));
+        }
+    }
+    let d = crate::integrate::integrate(term, x);
+    if !crate::integrate::contains_integral(&d) {
+        return Some(d);
+    }
+    None
+}
+
+/// Solve 2nd-order linear ODE missing `y` (`freeofy`): `a(x)*y'' + b(x)*y' = q(x)`.
+/// Reduces to 1st-order linear ODE for `p = y'`, then integrates `p(x)`.
+pub(crate) fn solve_freeofy(a: &Expr, b: &Expr, q: &Expr, x: &str) -> Option<OdeSolution> {
+    #[cfg(feature = "integrate")]
+    {
+        let p_sol = super::ode_first::solve_first_linear(a, b, q, x)?;
+        let p_expr = crate::simp::simp(&p_sol.solution);
+        let p_try = |e: &Expr| -> Option<Expr> {
+            let int_one = |term: &Expr| -> Option<Expr> { integrate_with_erf(term, x) };
+            if let Some(d) = int_one(e) {
+                return Some(d);
+            }
+            let exp_e = crate::simp::simp(&crate::poly::expand(e));
+            if let Some(d2) = int_one(&exp_e) {
+                return Some(d2);
+            }
+            // Split additive terms after expanding `(_C1 + int_rhs) / mu`
+            match &exp_e {
+                Expr::Add(u, v) => {
+                    return Some(Expr::add(int_one(u)?, int_one(v)?));
+                }
+                Expr::Sub(u, v) => {
+                    return Some(Expr::sub(int_one(u)?, int_one(v)?));
+                }
+                Expr::Div(num, den) => {
+                    if let Expr::Add(u, v) = num.as_ref() {
+                        let t1 = crate::simp::simp(&Expr::div((**u).clone(), (**den).clone()));
+                        let t2 = crate::simp::simp(&Expr::div((**v).clone(), (**den).clone()));
+                        return Some(Expr::add(int_one(&t1)?, int_one(&t2)?));
+                    }
+                }
+                Expr::Mul(a, b) => {
+                    if let Expr::Add(u, v) = a.as_ref() {
+                        let t1 = crate::simp::simp(&Expr::mul((**u).clone(), (**b).clone()));
+                        let t2 = crate::simp::simp(&Expr::mul((**v).clone(), (**b).clone()));
+                        return Some(Expr::add(int_one(&t1)?, int_one(&t2)?));
+                    }
+                    if let Expr::Add(u, v) = b.as_ref() {
+                        let t1 = crate::simp::simp(&Expr::mul((**a).clone(), (**u).clone()));
+                        let t2 = crate::simp::simp(&Expr::mul((**a).clone(), (**v).clone()));
+                        return Some(Expr::add(int_one(&t1)?, int_one(&t2)?));
+                    }
+                }
+                _ => {}
+            }
+            None
+        };
+        let y_expr = p_try(&p_expr)?;
+        // Map _C1 -> _C1 (or keep constant of p) and add _C2 from outer integration.
+        let sol_expr = crate::poly::ratsimp(&Expr::add(y_expr.clone(), Expr::var("_C2")))
+            .unwrap_or_else(|_| Expr::add(y_expr, Expr::var("_C2")));
+        Some(OdeSolution::explicit(sol_expr, constants2(), "freeofy"))
+    }
+    #[cfg(not(feature = "integrate"))]
+    {
+        let _ = (a, b, q, x);
+        None
+    }
+}
+
+/// Solve generalized shifted Euler-Cauchy: `(m*x+d)^2 * y'' + k1*m*(m*x+d)*y' + k2*m^2*y = 0`.
+pub(crate) fn solve_shifted_euler_cauchy(
+    a_coeff: &Expr,
+    b_coeff: &Expr,
+    c_coeff: &Expr,
+    x: &str,
+) -> Option<OdeSolution> {
+    // First try standard Euler-Cauchy `a*x^2*y'' + b*x*y' + c*y = 0`.
+    if let Some(s) = solve_euler_cauchy(a_coeff, b_coeff, c_coeff, x) {
+        return Some(s);
+    }
+    use crate::diff::differentiate;
+    use crate::poly::ratsimp;
+    // Detect `a_coeff = s0 * (m*x + d)^2` via its derivatives.
+    let d1 = differentiate(a_coeff, x);
+    let d2 = differentiate(&d1, x);
+    let d3 = differentiate(&d2, x);
+    if !ratsimp(&d3).unwrap_or_else(|_| d3.clone()).is_zero() {
+        return None;
+    }
+    let a2 = ratsimp(&Expr::div(d2, Expr::int(2))).ok()?;
+    if a2.is_zero() || a2.variables().iter().any(|v| v == x) {
+        return None;
+    }
+    // Check that `a_coeff` is a perfect square: d1^2 - 4*a2*a_coeff == 0
+    let a_lin_ratio = ratsimp(&Expr::div(d1.clone(), Expr::mul(Expr::int(2), a2.clone()))).ok()?;
+    let rem = ratsimp(&Expr::sub(
+        a_coeff.clone(),
+        Expr::mul(a2.clone(), Expr::pow(a_lin_ratio.clone(), Expr::int(2))),
+    ))
+    .ok()?;
+    if !rem.is_zero() {
+        return None;
+    }
+    // Let u = a_lin_ratio = x + d/m (monic in x), so du/dx = 1!
+    // Check b_coeff / (a2 * u) is free of x and c_coeff / a2 is free of x.
+    let k1 = ratsimp(&Expr::div(
+        b_coeff.clone(),
+        Expr::mul(a2.clone(), a_lin_ratio.clone()),
+    ))
+    .ok()?;
+    let k2 = ratsimp(&Expr::div(c_coeff.clone(), a2)).ok()?;
+    if k1.variables().iter().any(|v| v == x) || k2.variables().iter().any(|v| v == x) {
+        return None;
+    }
+    // Indicial equation: r*(r-1) + k1*r + k2 = 0  =>  r^2 + (k1 - 1)*r + k2 = 0
+    let cb = ratsimp(&Expr::sub(k1, Expr::int(1))).ok()?;
+    let disc = ratsimp(&Expr::sub(
+        Expr::pow(cb.clone(), Expr::int(2)),
+        Expr::mul(Expr::int(4), k2),
+    ))
+    .ok()?;
+    let u = a_lin_ratio;
+    if disc.is_zero() {
+        let r = ratsimp(&Expr::div(Expr::neg(cb), Expr::int(2))).ok()?;
+        let y1 = Expr::pow(u.clone(), r.clone());
+        let y2 = Expr::mul(Expr::ln(u.clone()), Expr::pow(u, r));
+        return Some(OdeSolution::explicit(
+            Expr::add(
+                Expr::mul(Expr::var("_C1"), y1),
+                Expr::mul(Expr::var("_C2"), y2),
+            ),
+            constants2(),
+            "euler",
+        ));
+    }
+    let sq = crate::simp::simp(&Expr::sqrt(disc));
+    let r1 = ratsimp(&Expr::div(
+        Expr::add(Expr::neg(cb.clone()), sq.clone()),
+        Expr::int(2),
+    ))
+    .ok()?;
+    let r2 = ratsimp(&Expr::div(Expr::sub(Expr::neg(cb), sq), Expr::int(2))).ok()?;
+    // Only accept clean (radical-free or rational) exponents.
+    if matches!(&r1, Expr::Const(_)) && matches!(&r2, Expr::Const(_)) {
+        let y1 = Expr::pow(u.clone(), r1);
+        let y2 = Expr::pow(u, r2);
+        return Some(OdeSolution::explicit(
+            Expr::add(
+                Expr::mul(Expr::var("_C1"), y1),
+                Expr::mul(Expr::var("_C2"), y2),
+            ),
+            constants2(),
+            "euler",
+        ));
+    }
+    None
+}
+
+/// Liouville transformation (`xformtoconstcoeff` in `ode2.mac`):
+/// for `y'' + p(x)*y' + q(x)*y = 0`, if `(q' + 2*p*q) / (2 * |q|^(3/2))` is constant,
+/// substitute `z = ∫ sqrt(|q(x)|) dx` to reduce to constant-coefficient ODE.
+pub(crate) fn solve_xformtoconstcoeff(
+    a_coeff: &Expr,
+    b_coeff: &Expr,
+    c_coeff: &Expr,
+    x: &str,
+) -> Option<OdeSolution> {
+    #[cfg(feature = "integrate")]
+    {
+        use crate::diff::differentiate;
+        use crate::poly::ratsimp;
+        let p = ratsimp(&Expr::div(b_coeff.clone(), a_coeff.clone())).ok()?;
+        let q = ratsimp(&Expr::div(c_coeff.clone(), a_coeff.clone())).ok()?;
+        if q.is_zero() || !q.variables().iter().any(|v| v == x) {
+            return None;
+        }
+        let dq = differentiate(&q, x);
+        let sq_q = crate::simp::simp(&match &q {
+            Expr::Exp(arg) => Expr::exp(Expr::div((**arg).clone(), Expr::int(2))),
+            Expr::Pow(base, exp)
+                if matches!(exp.as_ref(), Expr::Const(r)
+                    if Rat::is_integer(r)
+                        && r.numer().to_i64().is_some_and(|n| n > 0 && n % 2 == 0)) =>
+            {
+                let half = match exp.as_ref() {
+                    Expr::Const(r) => r.numer().to_i64().unwrap_or(2) / 2,
+                    _ => 1,
+                };
+                if half == 1 {
+                    base.as_ref().clone()
+                } else {
+                    Expr::pow(base.as_ref().clone(), Expr::int(half))
+                }
+            }
+            _ => Expr::sqrt(q.clone()),
+        });
+        let denom = Expr::mul(Expr::int(2), Expr::mul(q.clone(), sq_q.clone()));
+        let num = Expr::add(dq, Expr::mul(Expr::int(2), Expr::mul(p, q.clone())));
+        let k_raw = Expr::div(num, denom);
+        let k = crate::simp::simp(&ratsimp(&k_raw).unwrap_or(k_raw));
+        if k.variables().iter().any(|v| v == x) {
+            return None;
+        }
+        let z_expr = integrate_with_erf(&sq_q, x)?;
+        let z_var = "__liouville_z";
+        // Transformed ODE: d²y/dz² + k * dy/dz + y = 0
+        let sol_z = solve_second(&Expr::int(1), &k, &Expr::int(1), z_var)?;
+        let final_sol = super::ode::subst_var(&sol_z.solution, z_var, &z_expr);
+        Some(OdeSolution::explicit(
+            crate::simp::simp(&final_sol),
+            constants2(),
+            "xformtoconstcoeff",
+        ))
+    }
+    #[cfg(not(feature = "integrate"))]
+    {
+        let _ = (a_coeff, b_coeff, c_coeff, x);
+        None
+    }
+}
+
+/// Solve nonlinear 2nd-order ODEs missing `y` (`freeofy`) or missing `x` (`freeofx`)
+/// of the form `a*y'' + b*(y')^k = 0` (e.g., `x*y'' + (y')^2 = 0`, `y*y'' + (y')^2 = 0`,
+/// `y'' + y*(y')^3 = 0`).
+pub(crate) fn solve_nonlinear_second(ode: &Expr, y: &str, x: &str) -> Option<OdeSolution> {
+    #[cfg(feature = "integrate")]
+    {
+        use crate::integrate::{contains_integral, integrate};
+        use crate::poly::ratsimp;
+
+        fn is_y_deriv(e: &Expr, y: &str, x: &str, order: u8) -> bool {
+            match order {
+                1 => matches!(
+                    e,
+                    Expr::Derivative(inner, dv)
+                        if matches!(inner.as_ref(), Expr::Var(v) if v == y)
+                        && matches!(dv.as_ref(), Expr::Var(v) if v == x)
+                ),
+                2 => matches!(
+                    e,
+                    Expr::Derivative(inner, dv)
+                        if matches!(dv.as_ref(), Expr::Var(v) if v == x)
+                        && is_y_deriv(inner, y, x, 1)
+                ),
+                _ => false,
+            }
+        }
+        fn collect_terms(e: &Expr, neg: bool, out: &mut Vec<Expr>) {
+            match e {
+                Expr::Add(a, b) => {
+                    collect_terms(a, neg, out);
+                    collect_terms(b, neg, out);
+                }
+                Expr::Sub(a, b) => {
+                    collect_terms(a, neg, out);
+                    collect_terms(b, !neg, out);
+                }
+                Expr::Neg(a) => collect_terms(a, !neg, out),
+                _ if e.is_zero() => {}
+                _ => out.push(if neg { Expr::neg(e.clone()) } else { e.clone() }),
+            }
+        }
+        fn peel_order_factor(e: &Expr, y: &str, x: &str) -> Option<(u8, i64, Expr)> {
+            // Returns (deriv_order (1 or 2), power, coeff_expr)
+            if is_y_deriv(e, y, x, 2) {
+                return Some((2, 1, Expr::int(1)));
+            }
+            if is_y_deriv(e, y, x, 1) {
+                return Some((1, 1, Expr::int(1)));
+            }
+            if let Expr::Pow(base, exp) = e
+                && let Expr::Const(r) = exp.as_ref()
+                && Rat::is_integer(r)
+                && let Some(k) = r.numer().to_i64()
+                && k >= 2
+            {
+                if is_y_deriv(base, y, x, 1) {
+                    return Some((1, k, Expr::int(1)));
+                }
+            }
+            match e {
+                Expr::Neg(a) => {
+                    let (o, k, c) = peel_order_factor(a, y, x)?;
+                    Some((o, k, Expr::neg(c)))
+                }
+                Expr::Mul(a, b) => {
+                    if let Some((o, k, c)) = peel_order_factor(a, y, x) {
+                        if !contains_any_deriv(b) {
+                            return Some((o, k, Expr::mul(c, (**b).clone())));
+                        }
+                    }
+                    if let Some((o, k, c)) = peel_order_factor(b, y, x) {
+                        if !contains_any_deriv(a) {
+                            return Some((o, k, Expr::mul((**a).clone(), c)));
+                        }
+                    }
+                    None
+                }
+                _ => None,
+            }
+        }
+        fn contains_any_deriv(e: &Expr) -> bool {
+            match e {
+                Expr::Derivative(_, _) => true,
+                Expr::Neg(a)
+                | Expr::Sin(a)
+                | Expr::Cos(a)
+                | Expr::Tan(a)
+                | Expr::Exp(a)
+                | Expr::Ln(a)
+                | Expr::Sqrt(a) => contains_any_deriv(a),
+                Expr::Add(a, b)
+                | Expr::Sub(a, b)
+                | Expr::Mul(a, b)
+                | Expr::Div(a, b)
+                | Expr::Pow(a, b) => contains_any_deriv(a) || contains_any_deriv(b),
+                _ => false,
+            }
+        }
+
+        let mut terms = Vec::new();
+        collect_terms(ode, false, &mut terms);
+        if terms.len() != 2 {
+            return None;
+        }
+        let (t1, t2) = (
+            peel_order_factor(&terms[0], y, x)?,
+            peel_order_factor(&terms[1], y, x)?,
+        );
+        let (a_coeff, b_coeff, k) = match (t1, t2) {
+            ((2, 1, a), (1, k, b)) => (a, b, k),
+            ((1, k, b), (2, 1, a)) => (a, b, k),
+            _ => return None,
+        };
+        if k < 2 {
+            return None;
+        }
+        let a_has_y = a_coeff.variables().iter().any(|v| v == y);
+        let b_has_y = b_coeff.variables().iter().any(|v| v == y);
+        let a_has_x = a_coeff.variables().iter().any(|v| v == x);
+        let b_has_x = b_coeff.variables().iter().any(|v| v == x);
+
+        // Case 1: freeofy -> a(x)*p' + b(x)*p^k = 0  =>  -dp/p^k = (b(x)/a(x)) dx
+        // => 1/((k-1)*p^(k-1)) = ∫(b/a) dx + _C1
+        if !a_has_y && !b_has_y {
+            let ratio = ratsimp(&Expr::div(b_coeff, a_coeff)).ok()?;
+            let int_r = crate::simp::simp(&integrate(&ratio, x));
+            if contains_integral(&int_r) {
+                return None;
+            }
+            if k == 2 {
+                // p = 1 / (int_r + _C1)
+                let p = Expr::div(Expr::int(1), Expr::add(int_r.clone(), Expr::var("_C1")));
+                let y_int = integrate(&p, x);
+                if !contains_integral(&y_int) {
+                    return Some(OdeSolution::explicit(
+                        crate::simp::simp(&Expr::add(y_int, Expr::var("_C2"))),
+                        constants2(),
+                        "freeofy",
+                    ));
+                }
+                // Special case: ∫ 1/(ln(x) + _C1) dx = -exp(-_C1) * expintegral_e(1, -_C1 - ln(x))
+                #[cfg(feature = "specfn")]
+                if matches!(&int_r, Expr::Ln(arg) if matches!(arg.as_ref(), Expr::Var(v) if v == x))
+                {
+                    let c1 = Expr::var("_C1");
+                    let c2 = Expr::var("_C2");
+                    let ei = Expr::special_fn(
+                        crate::specfn::SpecialFnKind::ExpIntegralE,
+                        vec![
+                            Expr::int(1),
+                            Expr::sub(Expr::neg(c1.clone()), Expr::ln(Expr::var(x))),
+                        ],
+                    );
+                    let sol = Expr::sub(c2, Expr::mul(Expr::exp(Expr::neg(c1)), ei));
+                    return Some(OdeSolution::explicit(sol, constants2(), "freeofy"));
+                }
+            }
+            return None;
+        }
+
+        // Case 2: freeofx -> a(y)*p*dp/dy + b(y)*p^k = 0  =>  dp/p^(k-1) = -(b(y)/a(y)) dy
+        if !a_has_x && !b_has_x {
+            let ratio = ratsimp(&Expr::neg(Expr::div(b_coeff, a_coeff))).ok()?;
+            let int_r = crate::simp::simp(&integrate(&ratio, y));
+            if contains_integral(&int_r) {
+                return None;
+            }
+            if k == 2 {
+                // dp/p = int(-b/a) dy  =>  p = _C1 * exp(int_r)  =>  ∫ exp(-int_r) dy / _C1 = x + _C2
+                let inv_exp = crate::solve::ode_first::simplify_exp_ln(Expr::exp(Expr::neg(int_r)));
+                let lhs_int = integrate(&inv_exp, y);
+                if !contains_integral(&lhs_int) {
+                    let lhs = crate::simp::simp(&Expr::div(lhs_int, Expr::var("_C1")));
+                    let rhs = Expr::add(Expr::var(x), Expr::var("_C2"));
+                    return Some(OdeSolution::implicit(lhs, rhs, constants2(), "freeofx"));
+                }
+            } else if k == 3 {
+                // dp/p^2 = -(b/a) dy  =>  -1/p = int_r - _C1  =>  dx/dy = _C1 - int_r
+                let dx_dy = Expr::sub(Expr::var("_C1"), int_r);
+                let lhs_int = integrate(&dx_dy, y);
+                if !contains_integral(&lhs_int) {
+                    let lhs = crate::simp::simp(&lhs_int);
+                    let rhs = Expr::add(Expr::var(x), Expr::var("_C2"));
+                    return Some(OdeSolution::implicit(lhs, rhs, constants2(), "freeofx"));
+                }
+            }
+        }
+        None
+    }
+    #[cfg(not(feature = "integrate"))]
+    {
+        let _ = (ode, y, x);
+        None
+    }
+}
+
 /// Solve `a·y'' + b·y' + c·y = 0`.
 pub(crate) fn solve_second(a: &Expr, b: &Expr, c: &Expr, x: &str) -> Option<OdeSolution> {
     #[cfg(feature = "assume")]

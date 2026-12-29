@@ -38,6 +38,9 @@ pub fn laplace(f: &Expr, t: &str, s: &str) -> Expr {
 
 /// Compute the forward Laplace transform, returning `Err(TransformError)` on unsupported inputs.
 pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
+    if crate::cancel::is_cancelled() {
+        return Err(TransformError::UnsupportedLaplace("cancelled".into()));
+    }
     // 0. If f is independent of t: L{c} = c/s (Maxima laplac.lisp:69-71)
     if !f.variables().contains(&t.to_string()) {
         if f.is_zero() {
@@ -130,6 +133,9 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                 {
                     let mut acc = try_laplace(other_side, t, s)?;
                     for _ in 0..k {
+                        if crate::cancel::is_cancelled() {
+                            return Err(TransformError::UnsupportedLaplace("cancelled".into()));
+                        }
                         acc = Expr::neg(differentiate(&acc, s));
                     }
                     return Ok(acc);
@@ -588,6 +594,9 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                         },
                     );
                     for k in 0..n {
+                        if crate::cancel::is_cancelled() {
+                            return Err(TransformError::UnsupportedLaplace("cancelled".into()));
+                        }
                         let s_pow = n - 1 - k;
                         let init_k = if k == 0 {
                             f0.clone()
@@ -690,6 +699,9 @@ pub fn ilt(f: &Expr, s: &str, t: &str) -> Expr {
 
 /// Compute the inverse Laplace transform, returning `Err(TransformError)` on unsupported inputs.
 pub fn try_ilt(f: &Expr, s: &str, t: &str) -> Result<Expr, TransformError> {
+    if crate::cancel::is_cancelled() {
+        return Err(TransformError::UnsupportedIlt("cancelled".into()));
+    }
     // 0. If F is independent of s: ilt{c} = c * delta(t)
     if !f.variables().contains(&s.to_string()) {
         if f.is_zero() {
@@ -777,6 +789,9 @@ fn extract_linear_s(expr: &Expr, s: &str) -> Option<(Expr, Expr)> {
 
 /// Invert rational Laplace expressions $P(s)/Q(s)$.
 fn ilt_rational(expr: &Expr, s: &str, t: &str) -> Result<Expr, TransformError> {
+    if crate::cancel::is_cancelled() {
+        return Err(TransformError::UnsupportedIlt("cancelled".into()));
+    }
     let (mut num, mut den) = match expr {
         Expr::Div(n, d) => (n.as_ref().clone(), d.as_ref().clone()),
         _ => (expr.clone(), Expr::int(1)),
@@ -784,6 +799,9 @@ fn ilt_rational(expr: &Expr, s: &str, t: &str) -> Result<Expr, TransformError> {
 
     // Flatten nested divisions: (a / b) / c => a / (b * c)
     while let Expr::Div(inner_n, inner_d) = num {
+        if crate::cancel::is_cancelled() {
+            return Err(TransformError::UnsupportedIlt("cancelled".into()));
+        }
         num = inner_n.as_ref().clone();
         den = Expr::mul(inner_d.as_ref().clone(), den);
     }
@@ -967,6 +985,14 @@ fn ilt_rational(expr: &Expr, s: &str, t: &str) -> Result<Expr, TransformError> {
         return Ok(crate::simp::simp(&sum));
     }
 
+    // Case 3d: Factored polynomial denominator over Q(s) with potentially symbolic numerator
+    // coefficients (e.g., `f(0)`, `at('diff(g(x),x,1), x=0)` from `desolve`).
+    if den.variables() == [s.to_string()]
+        && let Ok(res) = ilt_factored_symbolic_num(&num, &den, s, t)
+    {
+        return Ok(res);
+    }
+
     // Case 4: General quadratic denominator a*s^2 + b*s + c (completed square!)
     if let Some((qa, qb, qc)) = extract_quadratic_s(&den, s)
         && !qa.is_zero()
@@ -1088,6 +1114,138 @@ fn extract_s2_plus_const(expr: &Expr, s: &str) -> Option<Expr> {
         }
     }
     None
+}
+
+/// Decompose `num(s) / den(s)` when `den` is a pure polynomial in `s` over `Q`
+/// that factors into >= 2 distinct factors, allowing `num` to hold arbitrary
+/// `s`-free symbolic coefficients (including `Expr::Call` like `f(0)` or `at(...)`).
+fn ilt_factored_symbolic_num(
+    num: &Expr,
+    den: &Expr,
+    s: &str,
+    t: &str,
+) -> Result<Expr, TransformError> {
+    let mut ctx = crate::poly::VarContext::new();
+    ctx.add(s);
+    let den_frac = crate::poly::rat::to_fraction(den, &ctx)
+        .map_err(|e| TransformError::UnsupportedIlt(e.to_string()))?
+        .reduce();
+    if den_frac.den.degree() != 0 || den_frac.num.degree() < 2 {
+        return Err(TransformError::UnsupportedIlt(
+            "not a degree>=2 polynomial denominator".into(),
+        ));
+    }
+    let (_, factors) = crate::poly::factor::factor_poly_list(&den_frac.num);
+    if factors.len() < 2 {
+        return Err(TransformError::UnsupportedIlt(
+            "denominator has fewer than 2 distinct factors".into(),
+        ));
+    }
+    // Expand numerator and collect coefficients of each power s^k.
+    let num_exp = crate::poly::expand(num);
+    let mut coeffs: std::collections::BTreeMap<u32, Expr> = std::collections::BTreeMap::new();
+    fn collect_terms(e: &Expr, neg: bool, out: &mut Vec<(bool, Expr)>) {
+        match e {
+            Expr::Add(a, b) => {
+                collect_terms(a, neg, out);
+                collect_terms(b, neg, out);
+            }
+            Expr::Sub(a, b) => {
+                collect_terms(a, neg, out);
+                collect_terms(b, !neg, out);
+            }
+            Expr::Neg(a) => collect_terms(a, !neg, out),
+            _ => out.push((neg, e.clone())),
+        }
+    }
+    fn collect_mul(e: &Expr, out: &mut Vec<Expr>) {
+        match e {
+            Expr::Mul(a, b) => {
+                collect_mul(a, out);
+                collect_mul(b, out);
+            }
+            Expr::Neg(a) => {
+                out.push(Expr::int(-1));
+                collect_mul(a, out);
+            }
+            _ => out.push(e.clone()),
+        }
+    }
+    let mut terms = Vec::new();
+    collect_terms(&num_exp, false, &mut terms);
+    for (neg, term) in terms {
+        if crate::cancel::is_cancelled() {
+            return Err(TransformError::UnsupportedIlt("cancelled".into()));
+        }
+        let mut factors_t = Vec::new();
+        collect_mul(&term, &mut factors_t);
+        let mut deg = 0u32;
+        let mut c_parts = Vec::new();
+        for f in factors_t {
+            if matches!(&f, Expr::Var(v) if v == s) {
+                deg = deg.saturating_add(1);
+            } else if let Expr::Pow(b, e) = &f
+                && matches!(b.as_ref(), Expr::Var(v) if v == s)
+            {
+                let Expr::Const(r) = e.as_ref() else {
+                    return Err(TransformError::UnsupportedIlt(
+                        "non-const s exponent".into(),
+                    ));
+                };
+                if !Rat::is_integer(r) {
+                    return Err(TransformError::UnsupportedIlt("non-int s exponent".into()));
+                }
+                let d = u32::try_from(&r.to_integer())
+                    .map_err(|_| TransformError::UnsupportedIlt("bad s exponent".into()))?;
+                deg = deg.saturating_add(d);
+            } else if !f.variables().contains(&s.to_string()) {
+                c_parts.push(f);
+            } else {
+                return Err(TransformError::UnsupportedIlt(
+                    "non-polynomial numerator in s".into(),
+                ));
+            }
+        }
+        let mut c_expr = c_parts
+            .into_iter()
+            .reduce(Expr::mul)
+            .unwrap_or_else(|| Expr::int(1));
+        if neg {
+            c_expr = Expr::neg(c_expr);
+        }
+        coeffs
+            .entry(deg)
+            .and_modify(|prev| *prev = Expr::add(prev.clone(), c_expr.clone()))
+            .or_insert(c_expr);
+    }
+
+    let mut acc = Expr::int(0);
+    for (deg, c_raw) in coeffs {
+        if crate::cancel::is_cancelled() {
+            return Err(TransformError::UnsupportedIlt("cancelled".into()));
+        }
+        let c = crate::simp::simp(&c_raw);
+        if c.is_zero() {
+            continue;
+        }
+        let s_pow = if deg == 0 {
+            Expr::int(1)
+        } else if deg == 1 {
+            Expr::var(s)
+        } else {
+            Expr::pow(Expr::var(s), Expr::int(deg as i64))
+        };
+        let pf = partfrac(&Expr::div(s_pow, den.clone()), s)
+            .map_err(|e| TransformError::UnsupportedIlt(e.to_string()))?;
+        let ilt_k = try_ilt(&pf, s, t)?;
+        let scaled = if c.is_one() {
+            ilt_k
+        } else {
+            Expr::mul(c, ilt_k)
+        };
+        acc = Expr::add(acc, scaled);
+    }
+    Ok(crate::simp::simp(&crate::poly::expand(&acc)))
 }
 
 /// Extract `(a, b, c)` from polynomial `a*s^2 + b*s + c` with `a, b, c` free of `s`.

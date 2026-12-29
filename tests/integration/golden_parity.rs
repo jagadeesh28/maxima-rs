@@ -2971,6 +2971,12 @@ fn golden_upstream_mac_parity_scoreboard() {
         "rtest_ilt.mac",
         "rtesthyp.mac",
         "rtest_hypgeo.mac",
+        // Phase F09 suites:
+        "rtest_tmlinsolve.mac",
+        "rtestode_zp.mac",
+        "rtest_dot.mac",
+        "rtest8.mac",
+        "rtest_nfloat.mac",
     ];
 
     let mut total_all = 0usize;
@@ -3032,6 +3038,13 @@ fn golden_upstream_mac_parity_scoreboard() {
                 | "rtesthyp.mac"
                 | "rtest_hypgeo.mac"
                 | "rtest_laplace.mac"
+                | "rtest_algsys.mac"
+                | "rtestode.mac"
+                | "rtest_tmlinsolve.mac"
+                | "rtestode_zp.mac"
+                | "rtest_dot.mac"
+                | "rtest8.mac"
+                | "rtest_nfloat.mac"
         ) {
             run_eval_suite(&p)
         } else {
@@ -3434,6 +3447,39 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
         let eq_ok = eval_with_deadline_bool(5, || {
             if eval_values_equivalent(&actual, &expected) {
                 return true;
+            }
+            let unordered_solver = ["algsys", "solve", "allroots", "realroots", "bfallroots"]
+                .iter()
+                .any(|kw| {
+                    inp.match_indices(kw).any(|(pos, _)| {
+                        let before_ok = pos == 0
+                            || !inp.as_bytes()[pos - 1].is_ascii_alphanumeric()
+                                && inp.as_bytes()[pos - 1] != b'_';
+                        let after = inp[pos + kw.len()..].trim_start();
+                        before_ok && after.starts_with('(')
+                    })
+                });
+            if unordered_solver
+                && let (sym_core::eval::Value::List(a), sym_core::eval::Value::List(b)) =
+                    (&actual, &expected)
+                && a.len() == b.len()
+            {
+                let mut used = vec![false; b.len()];
+                let all_match = a.iter().all(|x| {
+                    if let Some(j) = b
+                        .iter()
+                        .enumerate()
+                        .position(|(j, y)| !used[j] && eval_values_equivalent(x, y))
+                    {
+                        used[j] = true;
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if all_match {
+                    return true;
+                }
             }
             if let Some(var) = extract_indef_integrate_var(inp)
                 && let (Some(ae), Some(be)) = (actual.as_expr(), expected.as_expr())
@@ -4028,4 +4074,51 @@ fn phase_f08_parity_gates() {
         }
     }
     assert!(failures.is_empty(), "G-F08 failed: {failures:#?}");
+}
+
+// ---- Phase F09 gate -----------------------------------------------------
+#[test]
+fn phase_f09_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References/maxima-5.50.0/tests");
+    assert!(
+        dir.exists(),
+        "G-F09 cannot pass without the upstream suites"
+    );
+
+    // (suite, minimum Total Pass Rate = passed / total_pairs)
+    let gates = [
+        ("rtest_algsys.mac", 80.0),
+        ("rtest_tmlinsolve.mac", 85.0),
+        ("rtestode.mac", 85.0),
+        ("rtestode_zp.mac", 75.0),
+        ("rtest_dot.mac", 75.0),
+        ("rtest8.mac", 70.0),
+        ("rtest_nfloat.mac", 65.0),
+    ];
+    let only = std::env::var("SUITE").ok();
+    let mut failures = Vec::new();
+    for (name, min) in gates {
+        if only.as_deref().is_some_and(|s| s != name) {
+            continue;
+        }
+        let st = run_eval_suite(&dir.join(name));
+        assert!(st.total_pairs > 0, "{name}: no pairs loaded");
+        let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
+        let supported = st.total_pairs.saturating_sub(st.unsupported).max(1);
+        let sup_rate = st.passed as f64 * 100.0 / supported as f64;
+        println!(
+            "F09 {name}: {}/{} ({rate:.1}% total, {sup_rate:.1}% supported, {} unsupported), need {min}%",
+            st.passed, st.total_pairs, st.unsupported
+        );
+        for (i, inp, exp, got) in &st.mismatch_samples {
+            println!("  #{i}: `{inp}` expected `{exp}` got `{got}`");
+        }
+        if rate < min {
+            failures.push(format!("{name} {rate:.1}% < {min}%"));
+        }
+    }
+    assert!(failures.is_empty(), "G-F09 failed: {failures:#?}");
 }

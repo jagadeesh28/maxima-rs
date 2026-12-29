@@ -72,8 +72,12 @@ pub use sym_core::bfloat::{BfloatContext, BfloatWrapper, DEFAULT_FPPREC, bfloat,
 
 #[cfg(feature = "matrix")]
 pub use sym_core::matrix::{
-    Matrix, MatrixError, adjoint, charpoly, determinant, eigenvalues, invert, trace,
+    Matrix, MatrixError, addcol, addrow, adjoint, charpoly, cholesky, col, columnspace,
+    determinant, echelon, eigenvalues, ematrix, gramschmidt, invert, lu_factor, nullspace, rank,
+    row, rref, setelmx, submatrix, trace, triangularize,
 };
+#[cfg(all(feature = "matrix", feature = "solve"))]
+pub use sym_core::matrix::{eigenvalues_with_mult, eigenvectors, matrixexp, similaritytransform};
 
 #[cfg(feature = "complex")]
 pub use sym_core::complex::{

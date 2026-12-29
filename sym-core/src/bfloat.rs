@@ -618,6 +618,17 @@ fn bfloat_eval(expr: &Expr, p: usize) -> Expr {
                 prec: p,
             })
         }
+        Expr::Var(v) if v == "%phi" => {
+            let five = BfloatWrapper::from_i64(5, p);
+            if let Ok(sq5) = five.sqrt() {
+                let one = BfloatWrapper::one(p);
+                let two = BfloatWrapper::from_i64(2, p);
+                if let Ok(phi) = one.add(&sq5).div(&two) {
+                    return Expr::Bfloat(phi);
+                }
+            }
+            expr.clone()
+        }
         Expr::Var(_) | Expr::Tensor(_, _) => expr.clone(),
         #[cfg(feature = "complex")]
         Expr::I => expr.clone(),
@@ -895,6 +906,13 @@ fn bfloat_eval_specfn(
             Expr::Const(r) => Some(CBig::real(BfloatWrapper::from_rational(r, prec).ok()?)),
             Expr::Pi => Some(CBig::real(BfloatWrapper::pi(prec))),
             Expr::E => Some(CBig::real(BfloatWrapper::e(prec))),
+            Expr::Var(v) if v == "%phi" => {
+                let five = BfloatWrapper::from_i64(5, prec);
+                let sq5 = five.sqrt().ok()?;
+                let one = BfloatWrapper::one(prec);
+                let two = BfloatWrapper::from_i64(2, prec);
+                Some(CBig::real(one.add(&sq5).div(&two).ok()?))
+            }
             #[cfg(feature = "complex")]
             Expr::I => Some(CBig::new(
                 BfloatWrapper::zero(prec),

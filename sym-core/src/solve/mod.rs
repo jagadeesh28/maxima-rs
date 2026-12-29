@@ -1,12 +1,18 @@
 //! Ordinary differential equation solvers (Phase 30).
 
 pub mod alg;
+pub mod desolve;
+pub mod grobner;
 pub mod isolate;
 pub mod ode;
 pub mod ode_first;
 pub mod ode_second;
+pub mod roots_num;
 
-pub use alg::{SolveStatus, algsys, linsolve};
+pub use alg::{
+    AlgsysOptions, AlgsysResult, SolveStatus, algsys, algsys_with_opts, linsolve,
+    linsolve_with_opts,
+};
 #[cfg(feature = "assume")]
 pub use ode::ode2_with_assumptions;
 pub use ode::{OdeSolution, ode2};

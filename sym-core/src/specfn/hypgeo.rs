@@ -44,6 +44,9 @@ fn extract_exp_st(expr: &Expr, t: &str) -> Option<(Expr, Expr)> {
 
     let mut i = 0;
     while i < factors.len() {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
         let f = factors[i].clone();
         i += 1;
         if let Expr::Div(num, den) = &f
@@ -206,6 +209,9 @@ fn contains_trig_and_hyp(e: &Expr) -> bool {
 }
 
 fn specint_impl(expr: &Expr, t: &str, allow_laplace_fallback: bool) -> Option<Expr> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     let e = simp(expr.clone());
     if e.is_zero() {
         return Some(Expr::int(0));
@@ -301,6 +307,9 @@ fn split_const_factor(expr: &Expr, t: &str) -> (Expr, Expr) {
     let mut vars = Vec::new();
     let mut i = 0;
     while i < factors.len() {
+        if crate::cancel::is_cancelled() {
+            break;
+        }
         let f = factors[i].clone();
         i += 1;
         if let Expr::Neg(inner) = &f {
@@ -439,6 +448,9 @@ fn split_const_factor(expr: &Expr, t: &str) -> (Expr, Expr) {
 
 /// Core Laplace transform table for `L{core(t)}(s)` = `∫_0^∞ e^{-s t} core(t) dt`.
 fn specint_core(core: &Expr, t: &str, s: &Expr, allow_laplace_fallback: bool) -> Option<Expr> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     // 1. Constant: L{1} = 1/s
     if !has_var(core, t) {
         return Some(simp(Expr::div(core.clone(), s.clone())));
@@ -1099,6 +1111,9 @@ fn specint_core(core: &Expr, t: &str, s: &Expr, allow_laplace_fallback: bool) ->
                     let s_var = Expr::var(dummy_s);
                     if let Some(mut acc) = specint_core(f_side, t, &s_var, allow_laplace_fallback) {
                         for _ in 0..k {
+                            if crate::cancel::is_cancelled() {
+                                return None;
+                            }
                             acc = simp(Expr::neg(crate::diff::differentiate(&acc, dummy_s)));
                         }
                         return Some(simp(subst_var_expr(&acc, dummy_s, s)));
@@ -1528,6 +1543,9 @@ fn extract_const_sqrt_t(arg: &Expr, t: &str) -> Option<Expr> {
         let mut consts = Vec::new();
         let mut sq_const: Option<Expr> = None;
         for f in factors {
+            if crate::cancel::is_cancelled() {
+                return None;
+            }
             if !has_var(&f, t) {
                 consts.push(f);
             } else if sq_const.is_none()
@@ -1741,6 +1759,9 @@ fn specint_hermite_sqrt_t(core: &Expr, t: &str, s: &Expr) -> Option<Expr> {
     let mut const_num = Expr::int(1);
     let mut t_pow_num = BigRational::from_integer(0.into());
     for (i, f) in factors.iter().enumerate() {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
         if i == h_idx {
             continue;
         }
@@ -1755,6 +1776,9 @@ fn specint_hermite_sqrt_t(core: &Expr, t: &str, s: &Expr) -> Option<Expr> {
     let mut const_den = Expr::int(1);
     let mut t_pow_den = BigRational::from_integer(0.into());
     for f in &den_factors {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
         if !has_var(f, t) {
             const_den = Expr::mul(const_den, f.clone());
         } else if let Some(Expr::Const(r)) = extract_t_power(f, t) {
@@ -1965,6 +1989,9 @@ fn extract_pos_const_t_sq(e: &Expr, t: &str) -> Option<Expr> {
     let mut consts = Vec::new();
     let mut got_t2 = false;
     for f in factors {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
         if !has_var(&f, t) {
             consts.push(f);
         } else if !got_t2
@@ -2006,6 +2033,9 @@ fn sum_laplace_geometric(body: &Expr, idx: &str, lo: &Expr) -> Option<Expr> {
     let mut saw_exp = false;
     let mut i = 0;
     while i < factors.len() {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
         let f = factors[i].clone();
         i += 1;
         if let Expr::Div(num, den) = &f

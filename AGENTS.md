@@ -22,18 +22,17 @@ Read this file first before modifying any code. Completed P0–F02 module tables
   - `maxima-web/` — Offline-first Axum 0.8 web server & notebook UI (`rust-embed` assets in `maxima-web/static/`). Configured strictly via CLI flags (`clap`) + optional TOML (`maxima-web/src/config.rs`); **zero environment variables**.
   - `tests/` (package `maxima-tests`) — Integration tests, proptests, and the upstream `.mac` golden parity harness (`tests/integration/golden_parity.rs`).
 
-### Active F03 Focus Modules (For P0–F02 Completed Modules, See `docs/code_completed/code_completed.md`)
+### Active F09 Focus Modules (For P0–F02 Completed Modules, See `docs/code_completed/code_completed.md`)
 
-| Path | Responsibility | Key Focus for G-F03 |
+| Path | Responsibility | Key Focus for G-F09 |
 | :--- | :--- | :--- |
-| `sym-core/src/simp/` | Canonical n-ary simplifier (`mod.rs`, `great.rs`, `power.rs`, `trig.rs`, `denest.rs`) | Unified `SimpFlags`, strict `cmp_great` equality, `exp(ln(0))` guard, `radexpand`/`domain`, trig `%piargs`/`%iargs`/`triginverses` |
-| `sym-core/src/pattern/` | Pattern matching & user rules (`matchdeclare.rs`, `rules.rs`) | Custom `matchdeclare` predicates, `tellsimp`/`tellsimpafter`/`defmatch`/`defrule`/`remrule`, `is_cancelled()` polling |
-| `sym-core/src/eval/` | Pure-Rust Maxima evaluator (`env.rs`, `control.rs`, `builtins.rs`, `parser.rs`) | Frame unwind safety, `Env::simp_ctx()` flag propagation, `listarith` threading, `round`/`truncate`, `Expr::Call`, zero `.unwrap()` |
-| `sym-core/src/limit/` | Gruntz/MRV & Taylor limits (`mod.rs`, `mrv.rs`, `tlimit.rs`) | Completed in `G-F07` (6/6); `tlimit`/`gruntz` drivers, directional rules, pure symbolic Stirling ratios |
-| `sym-core/src/series/` | Taylor, Puiseux, Padé & powerseries (`mod.rs`, `puiseux.rs`, `pade.rs`, `powerseries.rs`) | Completed in `G-F07`; ODE-recurrence Jacobi elliptic series, `asymp` Puiseux, exact/symbolic Padé |
-| `sym-core/src/sum/` | Symbolic summation & products (`mod.rs`, `simpsum.rs`, `gosper.rs`) | Completed in `G-F07`; Faulhaber/geometric/zeta/telescoping/Gosper `nusum` (unconditional `pub mod sum`) |
-| `sym-core/src/complex/mod.rs` | Complex evaluation & `rectform` (`rpart.lisp`) | Direct complex `f64` fast-path for `float(rectform(..))`, `is_cancelled()` polling, node-count cap |
-| `tests/integration/golden_parity.rs` | Upstream `.mac` parity harness & gates | 9-suite `phase_f03_parity_gates` with `SUITE=` filter, `eval_with_deadline`, fail-closed `total_pairs == 0` |
+| `sym-core/src/solve/` | Algebraic & ODE solvers (`grobner.rs`, `alg.rs`, `roots_num.rs`, `ode*.rs`, `desolve.rs`) | Buchberger/subresultant `algsys`, `tmlinsolve`, `eliminate`, Sturm/`allroots`/`find_root`/`nfloat`/`quad_qags`, `ode2`, `desolve` |
+| `sym-core/src/matrix/` | Exact matrices & dot algebra (`bareiss.rs`, `decomp.rs`, `eigen.rs`, `dot.rs`) | `echelon`, `triangularize`, `rank`, `nullspace`, `lu_factor`, `cholesky`, `eigenvalues`/`eigenvectors`, `matrixexp`, `.` / `^^` |
+| `sym-core/src/transform/bvp.rs` | ODE boundary/initial-value solvers | `ic1`, `ic2`, `bc2` on explicit and implicit solutions |
+| `sym-core/src/transform/laplace.rs` | Laplace / inverse Laplace transforms | Cooperative cancellation; backend for `desolve` |
+| `sym-core/src/specfn/` | Special functions & `hypgeo` (`specint`) | Completed in `G-F08` (11/11); cooperative cancellation added in `F09.0` |
+| `sym-core/src/eval/` | Pure-Rust Maxima evaluator (`env.rs`, `control.rs`, `builtins.rs`, `parser.rs`) | Exact `DBig` rounding, dot flags, `atvalues`, F09 solver/root/ODE/matrix builtins |
+| `tests/integration/golden_parity.rs` | Upstream `.mac` parity harness & gates | `phase_f03`–`phase_f09_parity_gates` with `SUITE=` filter, `eval_with_deadline`, fail-closed `total_pairs == 0` |
 
 ## 3. Build, Test & CI Verification Commands
 
@@ -58,9 +57,13 @@ cargo test -p sym-core --all-features --doc
 SUITE=<suite> cargo test --test golden_parity phase_f03_parity_gates -- --nocapture
 
 # Active phase gates & scoreboard regeneration
-cargo test --test golden_parity phase_f02_parity_gates -- --nocapture
 cargo test --test golden_parity phase_f03_parity_gates -- --nocapture
+cargo test --test golden_parity phase_f04_parity_gates -- --nocapture
+cargo test --test golden_parity phase_f05_parity_gates -- --nocapture
+cargo test --test golden_parity phase_f06_parity_gates -- --nocapture
 cargo test --test golden_parity phase_f07_parity_gates -- --nocapture
+cargo test --test golden_parity phase_f08_parity_gates -- --nocapture
+cargo test --test golden_parity phase_f09_parity_gates -- --nocapture
 cargo test --test golden_parity golden_upstream_mac_parity_scoreboard -- --nocapture
 
 # WebUI JS syntax & CSS class integrity (zero undefined classes allowed)

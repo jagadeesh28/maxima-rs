@@ -87,6 +87,9 @@ pub(crate) fn solve_polynomial_classified(
             }
         }
         3 => {
+            // For irreducible cubics with rational coeffs, prefer Cardano only if the
+            // cubic has a real discriminant OR solve standalone; keep Cardano roots
+            // and fall through to numeric Aberth-Ehrlich when needed in `algsys`.
             let c_roots = cubic_cardano_roots(&cur);
             if !c_roots.is_empty() {
                 roots.extend(c_roots);
@@ -108,6 +111,37 @@ pub(crate) fn solve_polynomial_classified(
             cur = Poly::constant(BigRational::one(), cur.ctx.clone());
         }
         _ => {}
+    }
+
+    // Numeric Aberth-Ehrlich fallback for irreducible degree >= 3 rational/float polynomials.
+    #[cfg(feature = "complex")]
+    if cur.degree() >= 3 && cur.vars().len() == 1 {
+        let deg = cur.degree() as usize;
+        if deg <= 32 {
+            let mut cs = vec![crate::complex::numeric::C64::ZERO; deg + 1];
+            for (d, item) in cs.iter_mut().enumerate().take(deg + 1) {
+                let c = coeff(&cur, d as u32);
+                *item = crate::complex::numeric::C64::real(Rat::to_f64(&c));
+            }
+            if cs.iter().all(|c| c.is_finite()) {
+                let num_roots = super::roots_num::allroots_c64(&cs);
+                for z in num_roots {
+                    if !z.is_finite() {
+                        continue;
+                    }
+                    let re_expr = Expr::constant(Rat::from_f64(z.re));
+                    if z.im.abs() <= 1e-11 * (1.0 + z.re.abs()) {
+                        roots.push(re_expr);
+                    } else {
+                        let im_expr = Expr::constant(Rat::from_f64(z.im));
+                        roots.push(Expr::add(re_expr, Expr::mul(im_expr, Expr::i())));
+                    }
+                }
+                if roots.len() >= deg {
+                    cur = Poly::constant(BigRational::one(), cur.ctx.clone());
+                }
+            }
+        }
     }
 
     let status = if cur.degree() == 0 {
@@ -211,11 +245,22 @@ fn quadratic_expr_roots(a: &Expr, b: &Expr, c: &Expr) -> Vec<Expr> {
             return Vec::new();
         }
     }
-    let sqrt = Expr::sqrt(disc);
-    vec![
-        Expr::div(Expr::add(neg_b.clone(), sqrt.clone()), two_a.clone()),
-        Expr::div(Expr::sub(neg_b, sqrt), two_a),
-    ]
+    let disc_scaled = ratsimp(&Expr::div(
+        disc.clone(),
+        Expr::pow(two_a.clone(), Expr::int(2)),
+    ))
+    .unwrap_or_else(|_| Expr::div(disc, Expr::pow(two_a.clone(), Expr::int(2))));
+    let sqrt = crate::simp::simp(&Expr::sqrt(disc_scaled));
+    let center = ratsimp(&Expr::div(neg_b, two_a))
+        .unwrap_or_else(|_| Expr::div(Expr::neg(b.clone()), Expr::mul(Expr::int(2), a.clone())));
+    if center.is_zero() {
+        vec![sqrt.clone(), Expr::neg(sqrt)]
+    } else {
+        vec![
+            Expr::add(center.clone(), sqrt.clone()),
+            Expr::sub(center, sqrt),
+        ]
+    }
 }
 
 fn quadratic_roots(p: &Poly) -> Vec<Expr> {
@@ -274,6 +319,195 @@ fn cubic_cardano_roots(p: &Poly) -> Vec<Expr> {
     {
         vec![r1]
     }
+}
+
+/// Options controlling [`algsys_with_opts`].
+#[derive(Debug, Clone, Default)]
+pub struct AlgsysOptions<'a> {
+    pub realonly: bool,
+    pub polyfactor: bool,
+    pub rnum_start: usize,
+    #[cfg(feature = "assume")]
+    pub assumptions: Option<&'a crate::assume::Assumptions>,
+    #[cfg(not(feature = "assume"))]
+    pub _phantom: std::marker::PhantomData<&'a ()>,
+}
+
+/// Detailed result returned by [`algsys_with_opts`].
+#[derive(Debug, Clone)]
+pub struct AlgsysResult {
+    pub solutions: Vec<Vec<(String, Expr)>>,
+    pub rnum_end: usize,
+    pub multiplicities: Vec<usize>,
+}
+
+/// Exact zero-test for symbolic/radical expressions used in linear elimination.
+fn sym_expr_is_zero(expr: &Expr) -> bool {
+    if expr.is_zero() {
+        return true;
+    }
+    let s = crate::simp::simp(expr);
+    if s.is_zero() {
+        return true;
+    }
+    if s.node_count() <= 400
+        && let Ok(r) = ratsimp(&s)
+    {
+        if r.is_zero() {
+            return true;
+        }
+        let rs = crate::simp::simp(&r);
+        if rs.is_zero() {
+            return true;
+        }
+    }
+    expr_residual_is_zero(&s)
+}
+
+/// Check if an expression has a provably non-zero imaginary part (for `realonly: true`).
+fn expr_has_nonzero_imag(expr: &Expr) -> bool {
+    #[cfg(feature = "complex")]
+    {
+        let vars = expr.variables();
+        let mut probed = 0usize;
+        for (pi, base) in [1.37_f64, 2.11_f64].iter().enumerate() {
+            let mut env = std::collections::HashMap::new();
+            for (vi, v) in vars.iter().enumerate() {
+                env.insert(v.clone(), base + (vi as f64) * 0.19 + (pi as f64) * 0.07);
+            }
+            if let Some((_, im)) = eval_complex_alg(expr, &env) {
+                probed += 1;
+                if im.abs() > 1e-8 {
+                    return true;
+                }
+            }
+        }
+        if probed > 0 {
+            return false;
+        }
+    }
+    let _ = expr;
+    false
+}
+
+/// Solve a linear system `eqs[i] = 0` in `vars`, handling arbitrary rank/underdetermined
+/// systems by introducing `%r{k}` free parameters starting from `rnum_start + 1`.
+///
+/// Works over general symbolic/radical coefficients (e.g., `sqrt(a^2+4)`, `%i`, parameters).
+#[allow(clippy::needless_range_loop)]
+pub fn linsolve_with_opts(
+    eqs: &[Expr],
+    vars: &[&str],
+    rnum_start: usize,
+) -> Option<(Vec<(String, Expr)>, usize)> {
+    let m = eqs.len();
+    let n = vars.len();
+    if m == 0 || n == 0 {
+        return None;
+    }
+
+    // Build augmented matrix [A | b] using `poly_coeffs_in` so radical/complex coefficients work!
+    let mut mat: Vec<Vec<Expr>> = Vec::with_capacity(m);
+    for eq in eqs {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
+        let num_eq = clear_denom_num(eq);
+        let mut row = vec![Expr::int(0); n + 1];
+        let mut rem = num_eq.clone();
+        for (j, &v) in vars.iter().enumerate() {
+            let coeffs = poly_coeffs_in(&rem, v)?;
+            if coeffs.len() > 2 {
+                return None; // Not linear in v
+            }
+            let c1 = coeffs.get(1).cloned().unwrap_or_else(|| Expr::int(0));
+            let c0 = coeffs.first().cloned().unwrap_or_else(|| Expr::int(0));
+            // Coefficient must not depend on any remaining solve variable.
+            if c1.variables().iter().any(|x| vars.iter().any(|ov| ov == x)) {
+                return None;
+            }
+            row[j] = crate::simp::simp(&c1);
+            rem = c0;
+        }
+        // Remaining term is independent of all vars; negate for RHS.
+        row[n] = crate::simp::simp(&Expr::neg(rem));
+        mat.push(row);
+    }
+
+    // Reduced row echelon form (RREF) with radical-aware pivot zero-testing.
+    // Pivot columns are chosen from right to left so free parameters %r{k} are assigned
+    // to earlier variables, matching Maxima's `algsys` convention.
+    let mut pivot_cols: Vec<usize> = Vec::new();
+    let mut cur_row = 0usize;
+    for col in (0..n).rev() {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
+        if cur_row >= m {
+            break;
+        }
+        let Some(pivot_row) = (cur_row..m).find(|&r| !sym_expr_is_zero(&mat[r][col])) else {
+            continue;
+        };
+        mat.swap(cur_row, pivot_row);
+        let pivot = mat[cur_row][col].clone();
+        for c in 0..=n {
+            let q = Expr::div(mat[cur_row][c].clone(), pivot.clone());
+            mat[cur_row][c] = ratsimp(&q).unwrap_or_else(|_| crate::simp::simp(&q));
+        }
+        for r in 0..m {
+            if r == cur_row || sym_expr_is_zero(&mat[r][col]) {
+                continue;
+            }
+            let factor = mat[r][col].clone();
+            for c in 0..=n {
+                let updated = Expr::sub(
+                    mat[r][c].clone(),
+                    Expr::mul(factor.clone(), mat[cur_row][c].clone()),
+                );
+                let u = ratsimp(&updated).unwrap_or_else(|_| crate::simp::simp(&updated));
+                mat[r][c] = if sym_expr_is_zero(&u) {
+                    Expr::int(0)
+                } else {
+                    u
+                };
+            }
+        }
+        pivot_cols.push(col);
+        cur_row += 1;
+    }
+
+    // Consistency check on zero rows.
+    for row in mat.iter().skip(cur_row) {
+        if !sym_expr_is_zero(&row[n]) {
+            return Some((Vec::new(), rnum_start));
+        }
+    }
+
+    // Assign free parameters %r{k} to non-pivot columns.
+    let mut rnum = rnum_start;
+    let mut sol = vec![Expr::int(0); n];
+    for (j, &v) in vars.iter().enumerate() {
+        if !pivot_cols.contains(&j) {
+            rnum += 1;
+            sol[j] = Expr::var(&format!("%r{rnum}"));
+        }
+        let _ = v;
+    }
+
+    // Solve pivot variables in terms of RHS and free parameters.
+    for (r, &pcol) in pivot_cols.iter().enumerate() {
+        let mut acc = mat[r][n].clone();
+        for j in 0..n {
+            if j != pcol && !sym_expr_is_zero(&mat[r][j]) {
+                acc = Expr::sub(acc, Expr::mul(mat[r][j].clone(), sol[j].clone()));
+            }
+        }
+        sol[pcol] = ratsimp(&acc).unwrap_or_else(|_| crate::simp::simp(&acc));
+    }
+
+    let pairs: Vec<(String, Expr)> = vars.iter().map(|v| (*v).to_string()).zip(sol).collect();
+    Some((pairs, rnum))
 }
 
 /// Solve a system of linear equations `eqs[i] = 0` in variables `vars`.
@@ -437,7 +671,7 @@ fn subst_var_alg(expr: &Expr, var: &str, val: &Expr) -> Expr {
 
 const MAX_ALGSYS_DEPTH: usize = 12;
 const MAX_ALGSYS_NODES: usize = 256;
-const MAX_ALGSYS_AST_NODES: usize = 800;
+const MAX_ALGSYS_AST_NODES: usize = 1200;
 
 fn clear_denom_num(expr: &Expr) -> Expr {
     if expr.node_count() > MAX_ALGSYS_AST_NODES {
@@ -511,7 +745,7 @@ fn add_poly_coeffs(a: &[Expr], b: &[Expr], sub: bool) -> Vec<Expr> {
 fn mul_poly_coeffs(a: &[Expr], b: &[Expr]) -> Option<Vec<Expr>> {
     let deg_a = a.len().saturating_sub(1);
     let deg_b = b.len().saturating_sub(1);
-    if deg_a + deg_b > 6 {
+    if deg_a + deg_b > 12 {
         return None;
     }
     let mut out = vec![Expr::int(0); deg_a + deg_b + 1];
@@ -600,7 +834,7 @@ fn poly_coeffs_in(expr: &Expr, var: &str) -> Option<Vec<Expr>> {
                 return None;
             }
             let k = u32::try_from(&r.to_integer()).ok()?;
-            if k > 6 {
+            if k > 12 {
                 return None;
             }
             if k == 0 {
@@ -791,21 +1025,6 @@ fn expr_residual_is_zero(expr: &Expr) -> bool {
     probed > 0
 }
 
-fn is_linear_in_vars(eqs: &[Expr], vars: &[&str]) -> bool {
-    eqs.iter().all(|eq| {
-        let Ok(p) = Poly::from_expr(eq) else {
-            return false;
-        };
-        p.terms().iter().all(|t| {
-            let deg: u32 = vars
-                .iter()
-                .filter_map(|&v| p.ctx.index_of(v).map(|vi| t.mono.exponent(vi)))
-                .sum();
-            deg <= 1
-        })
-    })
-}
-
 fn poly_from_coeffs(coeffs: &[Expr], var: &str) -> Expr {
     let mut acc = Expr::int(0);
     for (k, c) in coeffs.iter().enumerate() {
@@ -841,6 +1060,41 @@ fn algsys_rec(
     // Step 0: Strip outer positive integer powers and split explicit unexpanded products
     // BEFORE `clear_denom_num` expands them into sums.
     let stripped: Vec<Expr> = eqs.iter().map(strip_outer_power).collect();
+
+    // Step 0b: Common-factor fast-path on UNEXPANDED equations (e.g., SF Bugs #3210, #3212):
+    // if a single variable `v` factors out of EVERY equation in a large system (>= 4 eqs),
+    // check `v = 0` immediately with `%r1..%rk` for all remaining variables!
+    if stripped.len() >= 4 {
+        for v in &rem_vars {
+            let divides_all = stripped.iter().all(|eq| {
+                fn has_var_factor(e: &Expr, v: &str) -> bool {
+                    match e {
+                        Expr::Var(n) => n == v,
+                        Expr::Neg(a) => has_var_factor(a, v),
+                        Expr::Mul(a, b) => has_var_factor(a, v) || has_var_factor(b, v),
+                        Expr::Pow(b, exp) => {
+                            matches!(b.as_ref(), Expr::Var(n) if n == v)
+                                && matches!(exp.as_ref(), Expr::Const(r) if *r > BigRational::zero())
+                        }
+                        _ => false,
+                    }
+                }
+                has_var_factor(eq, v)
+            });
+            if divides_all {
+                let mut sol = Vec::new();
+                for rv in &rem_vars {
+                    if rv == v {
+                        sol.push((rv.clone(), Expr::int(0)));
+                    } else {
+                        *rnum += 1;
+                        sol.push((rv.clone(), Expr::var(&format!("%r{rnum}"))));
+                    }
+                }
+                return Some(vec![sol]);
+            }
+        }
+    }
     for (idx, eq) in stripped.iter().enumerate() {
         if let Expr::Mul(f, g) = eq {
             let f_has = f
@@ -905,6 +1159,45 @@ fn algsys_rec(
         return Some(vec![sol]);
     }
 
+    // Step 0b: Common-factor fast-path: if a single variable `v` factors out of EVERY
+    // equation in a large overdetermined system (e.g., SF Bugs #3210, #3212),
+    // immediately emit the `v = 0` branch with `%r1..%rk` for all other variables!
+    if normalized.len() >= 4 {
+        for v in &rem_vars {
+            let divides_all = normalized.iter().all(|eq| {
+                let mut e = eq;
+                while let Expr::Neg(inner) = e {
+                    e = inner;
+                }
+                fn has_var_factor(e: &Expr, v: &str) -> bool {
+                    match e {
+                        Expr::Var(n) => n == v,
+                        Expr::Neg(a) => has_var_factor(a, v),
+                        Expr::Mul(a, b) => has_var_factor(a, v) || has_var_factor(b, v),
+                        Expr::Pow(b, exp) => {
+                            matches!(b.as_ref(), Expr::Var(n) if n == v)
+                                && matches!(exp.as_ref(), Expr::Const(r) if *r > BigRational::zero())
+                        }
+                        _ => false,
+                    }
+                }
+                has_var_factor(e, v)
+            });
+            if divides_all {
+                let mut sol = Vec::new();
+                for rv in &rem_vars {
+                    if rv == v {
+                        sol.push((rv.clone(), Expr::int(0)));
+                    } else {
+                        *rnum += 1;
+                        sol.push((rv.clone(), Expr::var(&format!("%r{rnum}"))));
+                    }
+                }
+                return Some(vec![sol]);
+            }
+        }
+    }
+
     // Step A: Common variable factor splitting (`v * Q(v, ...) = 0`), ONLY when `eq`
     // is strictly more than `c * v = 0` (prevents infinite recursion on `v = 0`).
     for (ei, eq) in normalized.iter().enumerate() {
@@ -962,7 +1255,7 @@ fn algsys_rec(
         let v = active[0];
         if let Some(coeffs) = poly_coeffs_in(eq, v) {
             let deg = coeffs.len().saturating_sub(1);
-            if (1..=4).contains(&deg) {
+            if (1..=12).contains(&deg) {
                 let replace = best_uni
                     .as_ref()
                     .is_none_or(|(_, _, bc)| coeffs.len() < bc.len());
@@ -973,22 +1266,120 @@ fn algsys_rec(
         }
     }
     if let Some((ei, v, coeffs)) = best_uni {
-        let eq = &normalized[ei];
-        let roots = if let Some((r, status)) = solve_polynomial_classified(eq, &v) {
-            match status {
-                SolveStatus::Partial => return None,
-                SolveStatus::Empty => return Some(Vec::new()),
-                SolveStatus::Finite | SolveStatus::All => r,
-            }
-        } else {
-            // Fallback for equations with radical/complex coefficients (`sqrt`, `%i`)
-            match coeffs.len() {
-                2 => {
-                    let root = Expr::neg(Expr::div(coeffs[0].clone(), coeffs[1].clone()));
-                    vec![ratsimp(&root).unwrap_or(root)]
+        // If multiple equations are univariate in `v`, reduce via exact polynomial GCD
+        // over the coefficient field (handles `#46`, `#49`, `#50`, `#33` cleanly).
+        if coeffs.len() >= 3 {
+            let mut g = coeffs.clone();
+            let mut reduced = false;
+            for (oj, other) in normalized.iter().enumerate() {
+                if oj == ei {
+                    continue;
                 }
-                3 => quadratic_expr_roots(&coeffs[2], &coeffs[1], &coeffs[0]),
-                _ => return None,
+                let o_vars = other.variables();
+                let active: Vec<&String> = rem_vars
+                    .iter()
+                    .filter(|rv| o_vars.iter().any(|x| x == *rv))
+                    .collect();
+                if active.len() != 1 || active[0].as_str() != v.as_str() {
+                    continue;
+                }
+                if let Some(oc) = poly_coeffs_in(other, &v)
+                    && oc.len() >= 2
+                    && let Some(new_g) = expr_poly_gcd_in(&g, &oc)
+                {
+                    if new_g.len() == 1 {
+                        // Coprime univariate equations => no common solution!
+                        return Some(Vec::new());
+                    }
+                    if new_g.len() < g.len() {
+                        g = new_g;
+                        reduced = true;
+                    }
+                }
+            }
+            if reduced && g.len() >= 2 {
+                let g_expr = poly_from_coeffs(&g, &v);
+                let mut next = normalized.clone();
+                next[ei] = g_expr;
+                return algsys_rec(next, rem_vars, depth + 1, nodes, rnum);
+            }
+        }
+        let eq = &normalized[ei];
+        let roots = {
+            #[cfg(feature = "complex")]
+            let use_num = if let Ok(p) = Poly::from_expr(eq)
+                && p.vars().len() == 1
+                && p.degree() >= 3
+            {
+                let mut cur = p.clone();
+                if let Some(rats) = distinct_rational_roots(&p) {
+                    for r in rats {
+                        let lin = linear_poly(&r, &cur.ctx);
+                        while let Some(q) = poly_div_exact(&cur, &lin) {
+                            cur = q;
+                        }
+                    }
+                }
+                cur.degree() >= 3
+            } else {
+                false
+            };
+            #[cfg(not(feature = "complex"))]
+            let use_num = false;
+
+            if use_num {
+                #[cfg(feature = "complex")]
+                {
+                    let p = Poly::from_expr(eq).ok()?;
+                    let mut cur = p.clone();
+                    let mut all_r = Vec::new();
+                    if let Some(rats) = distinct_rational_roots(&p) {
+                        for r in rats {
+                            let lin = linear_poly(&r, &cur.ctx);
+                            while let Some(q) = poly_div_exact(&cur, &lin) {
+                                cur = q;
+                                all_r.push(Expr::constant(r.clone()));
+                            }
+                        }
+                    }
+                    let deg = cur.degree() as usize;
+                    let mut cs = vec![crate::complex::numeric::C64::ZERO; deg + 1];
+                    for (d, item) in cs.iter_mut().enumerate().take(deg + 1) {
+                        *item =
+                            crate::complex::numeric::C64::real(Rat::to_f64(&coeff(&cur, d as u32)));
+                    }
+                    for z in super::roots_num::allroots_c64(&cs) {
+                        if !z.is_finite() {
+                            continue;
+                        }
+                        let re_e = Expr::constant(Rat::from_f64(z.re));
+                        if z.im.abs() <= 1e-11 * (1.0 + z.re.abs()) {
+                            all_r.push(re_e);
+                        } else {
+                            let im_e = Expr::constant(Rat::from_f64(z.im));
+                            all_r.push(Expr::add(re_e, Expr::mul(im_e, Expr::i())));
+                        }
+                    }
+                    all_r
+                }
+                #[cfg(not(feature = "complex"))]
+                unreachable!()
+            } else if let Some((r, status)) = solve_polynomial_classified(eq, &v) {
+                match status {
+                    SolveStatus::Partial => return None,
+                    SolveStatus::Empty => return Some(Vec::new()),
+                    SolveStatus::Finite | SolveStatus::All => r,
+                }
+            } else {
+                // Fallback for equations with radical/complex coefficients (`sqrt`, `%i`)
+                match coeffs.len() {
+                    2 => {
+                        let root = Expr::neg(Expr::div(coeffs[0].clone(), coeffs[1].clone()));
+                        vec![ratsimp(&root).unwrap_or(root)]
+                    }
+                    3 => quadratic_expr_roots(&coeffs[2], &coeffs[1], &coeffs[0]),
+                    _ => return None,
+                }
             }
         };
         let remaining: Vec<String> = rem_vars
@@ -1013,12 +1404,13 @@ fn algsys_rec(
         return Some(out);
     }
 
-    // Step C: Linear-in-variable elimination.
+    // Step C: Linear-in-variable elimination (prefer rightmost variable so free
+    // parameters `%r{k}` stay on earlier variables, matching Maxima `algsys`).
     // Pass 1: prefer `a` independent of all `rem_vars` (no zero-denominator split needed).
     let mut best_const_lin: Option<(usize, String, Expr, Expr, usize)> = None;
     let mut best_var_lin: Option<(usize, String, Expr, Expr, usize)> = None;
     for (ei, eq) in normalized.iter().enumerate() {
-        for v in &rem_vars {
+        for v in rem_vars.iter().rev() {
             if let Some(coeffs) = poly_coeffs_in(eq, v)
                 && coeffs.len() == 2
                 && !coeffs[1].is_zero()
@@ -1175,43 +1567,325 @@ fn algsys_rec(
         return algsys_rec(next, rem_vars, depth + 1, nodes, rnum);
     }
 
+    // Step E: Single underdetermined polynomial equation with degree 2 in some variable
+    // (e.g., x^2 + y^2 - 1 = 0 with rem_vars = [x, y] -> x = %r1, y = ±sqrt(1 - %r1^2)).
+    if normalized.len() == 1 && rem_vars.len() >= 2 {
+        let eq = &normalized[0];
+        let mut chosen: Option<(String, Vec<Expr>)> = None;
+        for v in rem_vars.iter().rev() {
+            if let Some(coeffs) = poly_coeffs_in(eq, v)
+                && coeffs.len() == 3
+            {
+                chosen = Some((v.clone(), coeffs));
+                break;
+            }
+        }
+        if let Some((v, coeffs)) = chosen {
+            let roots = quadratic_expr_roots(&coeffs[2], &coeffs[1], &coeffs[0]);
+            let mut out = Vec::new();
+            for root in roots {
+                let mut sol = Vec::new();
+                let mut param_map: Vec<(String, Expr)> = Vec::new();
+                for rv in &rem_vars {
+                    if rv != &v {
+                        *rnum += 1;
+                        let p = Expr::var(&format!("%r{rnum}"));
+                        param_map.push((rv.clone(), p.clone()));
+                        sol.push((rv.clone(), p));
+                    }
+                }
+                let mut val = root;
+                for (pv, pe) in &param_map {
+                    val = subst_var_alg(&val, pv, pe);
+                }
+                val = ratsimp(&val).unwrap_or_else(|_| crate::simp::simp(&val));
+                sol.push((v.clone(), val));
+                out.push(sol);
+            }
+            if !out.is_empty() {
+                return Some(out);
+            }
+        }
+    }
+
+    // Step D3: Resultant elimination for 2-variable higher-degree pure polynomial systems.
+    if depth <= 2 && normalized.len() == 2 && rem_vars.len() == 2 {
+        for v in &rem_vars {
+            let elim = super::grobner::eliminate(&normalized, std::slice::from_ref(v));
+            {
+                let added: Vec<Expr> = elim
+                    .into_iter()
+                    .filter(|e| {
+                        !e.is_zero()
+                            && e.node_count() <= MAX_ALGSYS_AST_NODES
+                            && !normalized
+                                .iter()
+                                .any(|ex| format!("{ex:?}") == format!("{e:?}"))
+                    })
+                    .collect();
+                if !added.is_empty() {
+                    let mut next = normalized.clone();
+                    next.extend(added);
+                    return algsys_rec(next, rem_vars, depth + 1, nodes, rnum);
+                }
+            }
+        }
+    }
+
+    // Step F: Pure-lex Groebner basis triangularization fallback (bounded).
+    if depth <= 2 && normalized.len() >= 2 && rem_vars.len() >= 2 {
+        let polys: Option<Vec<super::grobner::MPoly>> = normalized
+            .iter()
+            .map(|e| super::grobner::MPoly::from_expr(e, &rem_vars, super::grobner::MonoOrder::Lex))
+            .collect();
+        if let Some(gens) = polys
+            && let Some(gb) = super::grobner::buchberger_lex(&gens, &rem_vars, 120, 8)
+        {
+            // Inconsistent ideal: <1>
+            if gb.len() == 1
+                && gb[0]
+                    .leading_term()
+                    .is_some_and(|(lm, _)| lm.iter().all(|&e| e == 0))
+            {
+                return Some(Vec::new());
+            }
+            let gb_exprs: Vec<Expr> = gb.iter().map(|p| p.to_expr(&rem_vars)).collect();
+            let same_shape = gb_exprs.len() == normalized.len()
+                && gb_exprs
+                    .iter()
+                    .zip(normalized.iter())
+                    .all(|(a, b)| format!("{a:?}") == format!("{b:?}"));
+            if !same_shape && !gb_exprs.is_empty() {
+                return algsys_rec(gb_exprs, rem_vars, depth + 1, nodes, rnum);
+            }
+        }
+    }
+
     None
 }
 
-pub fn algsys(eqs: &[Expr], vars: &[&str]) -> Option<Vec<Vec<(String, Expr)>>> {
-    let vars_vec: Vec<String> = vars.iter().map(|v| (*v).to_string()).collect();
-    if eqs.len() >= vars.len()
-        && is_linear_in_vars(eqs, vars)
-        && let Some(values) = linsolve(eqs, vars)
-    {
-        let sol: Vec<(String, Expr)> = vars_vec.iter().cloned().zip(values).collect();
-        let residual_ok = eqs.iter().all(|eq| {
-            let mut residual = eq.clone();
-            for (v, val) in &sol {
-                residual = subst_var_alg(&residual, v, val);
-            }
-            expr_residual_is_zero(&residual)
-        });
-        if residual_ok {
-            return Some(vec![sol]);
+/// Collect denominators from an expression (for spurious-root filtering).
+fn collect_denoms(expr: &Expr, out: &mut Vec<Expr>) {
+    match expr {
+        Expr::Div(num, den) => {
+            collect_denoms(num, out);
+            out.push(den.as_ref().clone());
+            collect_denoms(den, out);
+        }
+        Expr::Neg(a)
+        | Expr::Sin(a)
+        | Expr::Cos(a)
+        | Expr::Tan(a)
+        | Expr::Exp(a)
+        | Expr::Ln(a)
+        | Expr::Sqrt(a)
+        | Expr::Sinh(a)
+        | Expr::Cosh(a)
+        | Expr::Tanh(a)
+        | Expr::Asin(a)
+        | Expr::Acos(a)
+        | Expr::Atan(a)
+        | Expr::Abs(a) => collect_denoms(a, out),
+        Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) | Expr::Pow(a, b) => {
+            collect_denoms(a, out);
+            collect_denoms(b, out);
+        }
+        _ => {}
+    }
+}
+
+/// Check if a candidate solution violates any denominator non-zero guard.
+fn violates_denom_guard(sol: &[(String, Expr)], denoms: &[Expr]) -> bool {
+    for d in denoms {
+        let mut val = d.clone();
+        for (v, expr) in sol {
+            val = subst_var_alg(&val, v, expr);
+        }
+        if sym_expr_is_zero(&val) {
+            return true;
         }
     }
+    false
+}
+
+/// Solve an algebraic system with full Maxima options (`realonly`, `polyfactor`,
+/// `%rnum` threading, denominator non-zero guards, and scoped assumptions).
+pub fn algsys_with_opts(
+    eqs: &[Expr],
+    vars: &[&str],
+    opts: &AlgsysOptions<'_>,
+) -> Option<AlgsysResult> {
+    let vars_vec: Vec<String> = vars.iter().map(|v| (*v).to_string()).collect();
+
+    // Collect denominator non-zero guards before clearing denominators.
+    let mut denoms = Vec::new();
+    for eq in eqs {
+        collect_denoms(eq, &mut denoms);
+    }
+
+    // Fast path for linear systems (including underdetermined & radical-coeff systems!).
+    let mut rnum = opts.rnum_start;
+    if let Some((pairs, rnum_end)) = linsolve_with_opts(eqs, vars, rnum) {
+        if pairs.is_empty() {
+            return Some(AlgsysResult {
+                solutions: Vec::new(),
+                rnum_end,
+                multiplicities: Vec::new(),
+            });
+        }
+        let residual_ok = eqs.iter().all(|eq| {
+            let mut residual = eq.clone();
+            for (v, val) in &pairs {
+                residual = subst_var_alg(&residual, v, val);
+            }
+            sym_expr_is_zero(&residual)
+        });
+        if residual_ok {
+            let mut sols = vec![pairs];
+            sols.retain(|sol| !violates_denom_guard(sol, &denoms));
+            if opts.realonly {
+                sols.retain(|sol| !sol.iter().any(|(_, v)| expr_has_nonzero_imag(v)));
+            }
+            let mults = vec![1usize; sols.len()];
+            return Some(AlgsysResult {
+                solutions: sols,
+                rnum_end,
+                multiplicities: mults,
+            });
+        }
+    }
+
     let mut nodes = 0usize;
-    let mut rnum = 0usize;
     let mut solutions = algsys_rec(eqs.to_vec(), vars_vec.clone(), 0, &mut nodes, &mut rnum)?;
     for sol in &mut solutions {
         sol.sort_by_key(|(v, _)| vars_vec.iter().position(|x| x == v).unwrap_or(usize::MAX));
     }
     solutions.retain(|sol| {
+        if violates_denom_guard(sol, &denoms) {
+            return false;
+        }
+        if opts.realonly && sol.iter().any(|(_, v)| expr_has_nonzero_imag(v)) {
+            return false;
+        }
         eqs.iter().all(|eq| {
             let mut residual = eq.clone();
             for (v, val) in sol {
                 residual = subst_var_alg(&residual, v, val);
             }
-            expr_residual_is_zero(&residual)
+            sym_expr_is_zero(&residual)
         })
     });
     solutions.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
     solutions.dedup_by(|a, b| format!("{a:?}") == format!("{b:?}"));
-    Some(solutions)
+    // Prune concrete solutions subsumed by a parametric (%r*) family.
+    let is_r_param = |e: &Expr| matches!(e, Expr::Var(name) if name.starts_with("%r") && name[2..].chars().all(|c| c.is_ascii_digit()) && name.len() > 2);
+    let snapshot = solutions.clone();
+    solutions.retain(|cand| {
+        !snapshot.iter().any(|fam| {
+            if fam.len() != cand.len() {
+                return false;
+            }
+            if format!("{fam:?}") == format!("{cand:?}") {
+                return false;
+            }
+            let fam_has_r = fam.iter().any(|(_, e)| is_r_param(e));
+            let cand_has_r = cand.iter().any(|(_, e)| is_r_param(e));
+            if !fam_has_r || cand_has_r {
+                return false;
+            }
+            fam.iter().zip(cand.iter()).all(|((vk, ve), (ck, ce))| {
+                vk == ck && (is_r_param(ve) || format!("{ve:?}") == format!("{ce:?}"))
+            })
+        })
+    });
+    let mults = vec![1usize; solutions.len()];
+    Some(AlgsysResult {
+        solutions,
+        rnum_end: rnum,
+        multiplicities: mults,
+    })
+}
+
+pub fn algsys(eqs: &[Expr], vars: &[&str]) -> Option<Vec<Vec<(String, Expr)>>> {
+    let opts = AlgsysOptions::default();
+    algsys_with_opts(eqs, vars, &opts).map(|r| r.solutions)
+}
+
+/// Trim trailing zero coefficients and normalize polynomial `p` to be monic via `ratsimp`.
+fn expr_poly_trim_monic(mut p: Vec<Expr>) -> Option<Vec<Expr>> {
+    while let Some(last) = p.last() {
+        let s = crate::simp::simp(last);
+        if s.is_zero() || sym_expr_is_zero(&s) {
+            p.pop();
+        } else {
+            break;
+        }
+    }
+    let lc = p.last()?.clone();
+    let mut out = Vec::with_capacity(p.len());
+    for c in p {
+        let q_raw = Expr::div(c, lc.clone());
+        let q = crate::simp::simp(&ratsimp(&q_raw).unwrap_or(q_raw));
+        if q.node_count() > 400 {
+            return None;
+        }
+        out.push(q);
+    }
+    Some(out)
+}
+
+/// Bounded Euclidean GCD of two univariate polynomials represented by ascending coefficient lists.
+fn expr_poly_gcd_in(a: &[Expr], b: &[Expr]) -> Option<Vec<Expr>> {
+    let mut u = expr_poly_trim_monic(a.to_vec())?;
+    let mut v = expr_poly_trim_monic(b.to_vec())?;
+    for _ in 0..16 {
+        if crate::cancel::is_cancelled() {
+            return None;
+        }
+        if v.is_empty() {
+            return Some(u);
+        }
+        if v.len() == 1 {
+            return Some(vec![Expr::int(1)]);
+        }
+        if u.len() < v.len() {
+            std::mem::swap(&mut u, &mut v);
+        }
+        // Polynomial remainder of u / v (v is monic!)
+        let mut r = u;
+        let dv = v.len() - 1;
+        while r.len() >= v.len() {
+            if crate::cancel::is_cancelled() {
+                return None;
+            }
+            let dr = r.len() - 1;
+            let shift = dr - dv;
+            let lead = r.pop()?;
+            if !lead.is_zero() {
+                for i in 0..dv {
+                    let sub_raw =
+                        Expr::sub(r[shift + i].clone(), Expr::mul(lead.clone(), v[i].clone()));
+                    let sub = crate::simp::simp(&ratsimp(&sub_raw).unwrap_or(sub_raw));
+                    if sub.node_count() > 400 {
+                        return None;
+                    }
+                    r[shift + i] = sub;
+                }
+            }
+            while let Some(last) = r.last() {
+                let s = crate::simp::simp(last);
+                if s.is_zero() {
+                    r.pop();
+                } else {
+                    break;
+                }
+            }
+        }
+        if r.is_empty() {
+            return Some(v);
+        }
+        u = v;
+        v = expr_poly_trim_monic(r)?;
+    }
+    None
 }

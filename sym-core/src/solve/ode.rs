@@ -206,10 +206,15 @@ fn linear_terms(e: &Expr, y: &str, x: &str) -> Option<Vec<(u8, Expr)>> {
             None
         }
         Expr::Div(a, b) => {
-            if let Some(o) = atom_order(a, y, x)
-                && independent_of_y(b, y)
+            if independent_of_y(b, y)
+                && let Some(terms) = linear_terms(a, y, x)
             {
-                return Some(vec![(o, Expr::div(Expr::int(1), (**b).clone()))]);
+                return Some(
+                    terms
+                        .into_iter()
+                        .map(|(o, c)| (o, Expr::div(c, (**b).clone())))
+                        .collect(),
+                );
             }
             None
         }
@@ -314,17 +319,34 @@ fn ode2_inner(
             c = substitute(&c);
             q = substitute(&q);
         }
-        // 2nd-order constant-coefficient homogeneous or non-homogeneous (Variation of Parameters)
+        // 2nd-order variable-coefficient ODE dispatch (matching `ode2.mac` order:
+        // freeofy -> exact2 -> euler/shifted-euler -> xformtoconstcoeff -> bessel)
         if a.variables().iter().any(|v| v == x)
             || b.variables().iter().any(|v| v == x)
             || c.variables().iter().any(|v| v == x)
         {
+            // 1. Dependent variable `y` missing: `a(x)*y'' + b(x)*y' = q(x)`
+            if c.is_zero()
+                && let Some(solution) = ode_second::solve_freeofy(&a, &b, &q, x)
+            {
+                return Some(solution);
+            }
             if !q.is_zero() {
                 return None;
             }
+            // 2. Exact 2nd-order
             if let Some(solution) = ode_second::solve_exact2(&a, &b, &c, x) {
                 return Some(solution);
             }
+            // 3. Euler-Cauchy and generalized shifted Euler-Cauchy
+            if let Some(solution) = ode_second::solve_shifted_euler_cauchy(&a, &b, &c, x) {
+                return Some(solution);
+            }
+            // 4. Liouville transformation to constant coefficients
+            if let Some(solution) = ode_second::solve_xformtoconstcoeff(&a, &b, &c, x) {
+                return Some(solution);
+            }
+            // 5. Bessel / modified Bessel normal form
             #[cfg(feature = "specfn")]
             if let Some(solution) = ode_second::solve_bessel_equation(
                 &a,
@@ -336,7 +358,7 @@ fn ode2_inner(
             ) {
                 return Some(solution);
             }
-            return ode_second::solve_euler_cauchy(&a, &b, &c, x);
+            return None;
         }
         if q.is_zero() {
             return ode_second::solve_second(&a, &b, &c, x);
@@ -345,6 +367,9 @@ fn ode2_inner(
     }
 
     if let Some(solution) = ode_first::solve_bernoulli(ode, y, x) {
+        return Some(solution);
+    }
+    if let Some(solution) = ode_second::solve_nonlinear_second(ode, y, x) {
         return Some(solution);
     }
     ode_first::solve_separable_or_exact(ode, y, x)

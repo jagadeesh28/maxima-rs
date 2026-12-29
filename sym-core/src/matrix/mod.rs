@@ -14,11 +14,24 @@ use crate::tensor::{Index, IndexType};
 
 #[cfg(feature = "matrix")]
 pub mod bareiss;
+#[cfg(feature = "matrix")]
+pub mod decomp;
+#[cfg(all(feature = "matrix", feature = "eval"))]
+pub mod dot;
+#[cfg(feature = "matrix")]
+pub mod eigen;
 
 #[cfg(feature = "matrix")]
 pub use bareiss::{
     Matrix, MatrixError, adjoint, charpoly, determinant, eigenvalues, invert, trace,
 };
+#[cfg(feature = "matrix")]
+pub use decomp::{
+    addcol, addrow, cholesky, col, columnspace, echelon, ematrix, gramschmidt, lu_factor,
+    nullspace, rank, row, rref, setelmx, submatrix, triangularize,
+};
+#[cfg(all(feature = "matrix", feature = "solve"))]
+pub use eigen::{eigenvalues_with_mult, eigenvectors, matrixexp, similaritytransform};
 
 /// Encode a matrix (rows of expressions) into a single e-graph symbol.
 pub fn encode_matrix_symbol(rows: &[Vec<Expr>]) -> String {

@@ -1065,6 +1065,10 @@ pub fn apply_value(env: &mut Env, callee: &Value, args: &[Value]) -> EvalResult 
                     Box::new(args[0].clone()),
                     Box::new(args[1].clone()),
                 )),
+                "is" if args.len() == 1 => Ok(match eval_predicate(env, &args[0]) {
+                    Some(b) => Value::Bool(b),
+                    None => Value::Symbol("unknown".into()),
+                }),
                 "#" if args.len() == 2 => Ok(Value::Rel(
                     RelOp::Ne,
                     Box::new(args[0].clone()),
@@ -1213,6 +1217,12 @@ pub fn eval_quoted(env: &Env, stmt: &Stmt) -> Value {
                             }
                         }
                         return Value::Call(name.clone(), vec![inner]);
+                    }
+                    "diff" if args.len() == 2 => {
+                        let mut qargs: Vec<Value> =
+                            args.iter().map(|a| eval_quoted(env, a)).collect();
+                        qargs.push(Value::int(1));
+                        return Value::Call(name.clone(), qargs);
                     }
                     _ => {}
                 }
@@ -1681,10 +1691,24 @@ pub fn eval_binary(env: &Env, op: BinOp, l: Value, r: Value) -> EvalResult {
     }
 
     if matches!(op, BinOp::Dot) {
-        return Ok(Value::Call(".".to_string(), vec![l, r]));
+        #[cfg(feature = "matrix")]
+        {
+            return crate::matrix::dot::eval_dot(env, l, r);
+        }
+        #[cfg(not(feature = "matrix"))]
+        {
+            return Ok(Value::Call(".".to_string(), vec![l, r]));
+        }
     }
     if matches!(op, BinOp::NCExpt) {
-        return Ok(Value::Call("^^".to_string(), vec![l, r]));
+        #[cfg(feature = "matrix")]
+        {
+            return crate::matrix::dot::eval_ncpow(env, l, r);
+        }
+        #[cfg(not(feature = "matrix"))]
+        {
+            return Ok(Value::Call("^^".to_string(), vec![l, r]));
+        }
     }
 
     // Taylor-series arithmetic: preserve truncation order from `Value::Taylor` metadata.
@@ -1756,6 +1780,63 @@ pub fn eval_binary(env: &Env, op: BinOp, l: Value, r: Value) -> EvalResult {
                 return Ok(Value::Taylor(Box::new(cur), Box::new(info)));
             }
         }
+    }
+
+    // Matrix element-wise +/- and scalar-matrix */÷ arithmetic.
+    match (&l, &r) {
+        (Value::Matrix(a), Value::Matrix(b))
+            if a.len() == b.len()
+                && a.iter().zip(b.iter()).all(|(ra, rb)| ra.len() == rb.len())
+                && matches!(op, BinOp::Add | BinOp::Sub) =>
+        {
+            let mut out = Vec::with_capacity(a.len());
+            for (ra, rb) in a.iter().zip(b.iter()) {
+                let mut row = Vec::with_capacity(ra.len());
+                for (ea, eb) in ra.iter().zip(rb.iter()) {
+                    row.push(eval_binary(env, op, ea.clone(), eb.clone())?);
+                }
+                out.push(row);
+            }
+            return Ok(Value::Matrix(out));
+        }
+        (Value::Matrix(m), scalar)
+            if !matches!(scalar, Value::Matrix(_) | Value::List(_))
+                && matches!(op, BinOp::Mul | BinOp::Div) =>
+        {
+            let mut out = Vec::with_capacity(m.len());
+            for rm in m {
+                let mut row = Vec::with_capacity(rm.len());
+                for em in rm {
+                    row.push(eval_binary(env, op, em.clone(), scalar.clone())?);
+                }
+                out.push(row);
+            }
+            return Ok(Value::Matrix(out));
+        }
+        (scalar, Value::Matrix(m))
+            if !matches!(scalar, Value::Matrix(_) | Value::List(_)) && matches!(op, BinOp::Mul) =>
+        {
+            let mut out = Vec::with_capacity(m.len());
+            for rm in m {
+                let mut row = Vec::with_capacity(rm.len());
+                for em in rm {
+                    row.push(eval_binary(env, op, scalar.clone(), em.clone())?);
+                }
+                out.push(row);
+            }
+            return Ok(Value::Matrix(out));
+        }
+        _ => {}
+    }
+
+    // Element-wise arithmetic on matching relational equations (e.g., `(x = a) - (x = b) -> 0 = a - b`)
+    if let (Value::Rel(op1, l1, r1), Value::Rel(op2, l2, r2)) = (&l, &r)
+        && op1 == op2
+        && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div)
+    {
+        let nl = eval_binary(env, op, (**l1).clone(), (**l2).clone())?;
+        let nr = eval_binary(env, op, (**r1).clone(), (**r2).clone())?;
+        return Ok(Value::Rel(*op1, Box::new(nl), Box::new(nr)));
     }
 
     let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) else {
