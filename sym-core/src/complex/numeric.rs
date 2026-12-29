@@ -471,6 +471,14 @@ pub fn eval_special_fn_c64(name: &str, args: &[C64]) -> Option<C64> {
             let gab = crate::specfn::gamma::gamma_c64(*a + *b)?;
             (ga * gb).div_opt(gab)
         }
+        ("beta_incomplete", [a, b, z]) => crate::specfn::gamma::beta_incomplete_c64(*a, *b, *z),
+        ("beta_incomplete_regularized", [a, b, z]) => {
+            crate::specfn::gamma::beta_incomplete_reg_c64(*a, *b, *z)
+        }
+        ("beta_incomplete_generalized", [a, b, z1, z2]) => {
+            crate::specfn::gamma::beta_incomplete_gen_c64(*a, *b, *z1, *z2)
+        }
+        ("double_factorial", [z]) => crate::specfn::gamma::double_factorial_c64(*z),
         ("erf", [z]) => crate::specfn::gamma::erf_c64(*z),
         ("erfc", [z]) => Some(C64::ONE - crate::specfn::gamma::erf_c64(*z)?),
         ("erfi", [z]) => {
@@ -535,6 +543,20 @@ pub fn eval_special_fn_c64(name: &str, args: &[C64]) -> Option<C64> {
         ("inverse_jacobi_sn", [u, m]) => crate::specfn::ellipt::inverse_jacobi_sn_c64(*u, *m),
         ("inverse_jacobi_cn", [u, m]) => crate::specfn::ellipt::inverse_jacobi_cn_c64(*u, *m),
         ("inverse_jacobi_dn", [u, m]) => crate::specfn::ellipt::inverse_jacobi_dn_c64(*u, *m),
+        ("inverse_jacobi_ns", [u, m]) => crate::specfn::ellipt::inverse_jacobi_ns_c64(*u, *m),
+        ("inverse_jacobi_nc", [u, m]) => crate::specfn::ellipt::inverse_jacobi_nc_c64(*u, *m),
+        ("inverse_jacobi_nd", [u, m]) => crate::specfn::ellipt::inverse_jacobi_nd_c64(*u, *m),
+        ("inverse_jacobi_sc", [u, m]) => crate::specfn::ellipt::inverse_jacobi_sc_c64(*u, *m),
+        ("inverse_jacobi_sd", [u, m]) => crate::specfn::ellipt::inverse_jacobi_sd_c64(*u, *m),
+        ("inverse_jacobi_cs", [u, m]) => crate::specfn::ellipt::inverse_jacobi_cs_c64(*u, *m),
+        ("inverse_jacobi_cd", [u, m]) => crate::specfn::ellipt::inverse_jacobi_cd_c64(*u, *m),
+        ("inverse_jacobi_ds", [u, m]) => crate::specfn::ellipt::inverse_jacobi_ds_c64(*u, *m),
+        ("inverse_jacobi_dc", [u, m]) => crate::specfn::ellipt::inverse_jacobi_dc_c64(*u, *m),
+        ("elliptic_eu", [u, m]) => crate::specfn::ellipt::elliptic_eu_c64(*u, *m),
+        ("carlson_rc", [x, y]) => crate::specfn::ellipt::carlson_rc_c64(*x, *y),
+        ("carlson_rf", [x, y, z]) => crate::specfn::ellipt::carlson_rf_c64(*x, *y, *z),
+        ("carlson_rd", [x, y, z]) => crate::specfn::ellipt::carlson_rd_c64(*x, *y, *z),
+        ("carlson_rj", [x, y, z, p]) => crate::specfn::ellipt::carlson_rj_c64(*x, *y, *z, *p),
         _ => None,
     }
     #[cfg(not(feature = "specfn"))]
@@ -623,6 +645,82 @@ impl CBig {
         let re = r.ln()?;
         let im = crate::bfloat::BfloatWrapper::atan2(&self.im, &self.re)?;
         Ok(Self::new(re, im))
+    }
+
+    pub fn is_zero(&self) -> bool {
+        self.re.is_zero() && self.im.is_zero()
+    }
+
+    pub fn inv(&self) -> Result<Self, String> {
+        let p = self.prec();
+        Self::real(crate::bfloat::BfloatWrapper::one(p)).div(self)
+    }
+
+    pub fn sqrt(&self) -> Result<Self, String> {
+        use crate::bfloat::BfloatWrapper;
+        let p = self.prec();
+        if self.im.is_zero() {
+            if !self.re.is_neg() {
+                return Ok(Self::real(self.re.sqrt()?));
+            }
+            return Ok(Self::new(BfloatWrapper::zero(p), self.re.neg().sqrt()?));
+        }
+        let two = BfloatWrapper::from_i64(2, p);
+        let r = self.abs()?;
+        let re_sq = r.add(&self.re).div(&two)?;
+        let re = if re_sq.is_neg() {
+            BfloatWrapper::zero(p)
+        } else {
+            re_sq.sqrt()?
+        };
+        let im_sq = r.sub(&self.re).div(&two)?;
+        let im_mag = if im_sq.is_neg() {
+            BfloatWrapper::zero(p)
+        } else {
+            im_sq.sqrt()?
+        };
+        let im = if self.im.is_neg() {
+            im_mag.neg()
+        } else {
+            im_mag
+        };
+        Ok(Self::new(re, im))
+    }
+
+    pub fn sin(&self) -> Result<Self, String> {
+        let sx = self.re.sin()?;
+        let cx = self.re.cos()?;
+        let sy = self.im.sinh();
+        let cy = self.im.cosh();
+        Ok(Self::new(sx.mul(&cy), cx.mul(&sy)))
+    }
+
+    pub fn cos(&self) -> Result<Self, String> {
+        let sx = self.re.sin()?;
+        let cx = self.re.cos()?;
+        let sy = self.im.sinh();
+        let cy = self.im.cosh();
+        Ok(Self::new(cx.mul(&cy), sx.mul(&sy).neg()))
+    }
+
+    pub fn asin(&self) -> Result<Self, String> {
+        let p = self.prec();
+        let one = Self::real(crate::bfloat::BfloatWrapper::one(p));
+        let i = Self::new(
+            crate::bfloat::BfloatWrapper::zero(p),
+            crate::bfloat::BfloatWrapper::one(p),
+        );
+        let iz = i.mul(self);
+        let root = one.sub(&self.mul(self)).sqrt()?;
+        let l = iz.add(&root).ln()?;
+        Ok(i.neg().mul(&l))
+    }
+
+    pub fn acos(&self) -> Result<Self, String> {
+        let p = self.prec();
+        let pi = crate::bfloat::BfloatWrapper::pi(p);
+        let half_pi = Self::real(pi.div(&crate::bfloat::BfloatWrapper::from_i64(2, p))?);
+        Ok(half_pi.sub(&self.asin()?))
     }
 
     pub fn to_expr(&self) -> Expr {

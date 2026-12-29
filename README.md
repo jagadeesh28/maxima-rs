@@ -6,9 +6,9 @@ Converts legacy Maxima algebraic knowledge into an [`egg`](https://crates.io/cra
 
 ---
 
-## Current Status: Phase F07 Complete ✅ (v0.2.0)
+## Current Status: Phase F08 Complete ✅ (v0.2.0)
 
-Live upstream Maxima 5.50.0 `.mac` parity scoreboard ([`docs/audits/PARITY_SCOREBOARD.md`](docs/audits/PARITY_SCOREBOARD.md)): **4,176 / 6,485 total pairs (64.4% total, 78.4% supported)**.
+Live upstream Maxima 5.50.0 `.mac` parity scoreboard ([`docs/audits/PARITY_SCOREBOARD.md`](docs/audits/PARITY_SCOREBOARD.md)): **5,752 / 8,780 total pairs (65.5% total, 75.1% supported)**.
 
 ### Roadmap: Phases F03–F10 (1:1 Maxima 5.50.0 Core Parity)
 
@@ -17,13 +17,11 @@ Live upstream Maxima 5.50.0 `.mac` parity scoreboard ([`docs/audits/PARITY_SCORE
 | **F03** | Simplifier, Ordering, Branch Cuts & Pattern Rules | `G-F03` | ✅ Closed | Canonical n-ary `simp/`, `great`, `sqrtdenest`, `round`, `diff_invtrig`, `pattern/` (`matchdeclare`, `tellsimp*`, `defrule`) |
 | **F04** | Deductive Assumptions, Complex Split & Number Theory | `G-F04` | ✅ Closed | `assume` contexts, `compar`/`db`, `rectform`/`conjugate`, `numth`/`ifactor` |
 | **F05** | CRE, Algebraic Number Fields & Multivariate Factoring | `G-F05` | ✅ Closed | `rat3a`–`rat3e` CRE, `ezgcd`, multivariate `factor`, `algfac`, `bfloat`, `eval` |
-| **F06** | Transcendental Risch, Irrational & Contour Integration | `G-F06` | ✅ Closed | `risch`, `irinte`, `defint` contour residues (`rtest_integrate` 754/887 = 85.0%, `rtestint` 248/356 = 69.7%, `rtest_integrate_special` 50/53 = 94.3%) |
-| **F07** | Gruntz/Tlimit Limits, Puiseux/Padé Series & Symbolic Sums | `G-F07` | ✅ Closed | `limit/{mod,mrv,tlimit}.rs`, `series/{mod,puiseux,pade,powerseries}.rs`, `sum/{mod,simpsum,gosper}.rs`, `Value::Taylor` (`rtest_limit` 217/289 = 75.1%, `rtest_limit_gruntz` 78/103 = 75.7%, `rtest_limit_wester` 12/16 = 75.0%, `rtest_taylor` 171/242 = 70.7%, `rtest_powerseries` 49/73 = 67.1%, `rtestsum` 216/343 = 63.0%)* |
-| **F08** | Special Functions, Elliptic, ExpIntegral, Hypergeometric & Laplace | `G-F08` | ⏳ Next | `gamma`, `bessel`, `ellipt`, `expintegral`, `hgfred`/`specint`, `laplac`/`ilt` |
-| **F09** | Groebner/Subresultant `algsys`, Numerical Roots, ODE & Matrix/Dot | `G-F09` | ⏳ Planned | `algsys`, `cpoly`, `ode2`/`desolve`, `matrix`/`mdot` |
+| **F06** | Transcendental Risch, Irrational & Contour Integration | `G-F06` | ✅ Closed | `risch`, `irinte`, `defint` contour residues (`rtest_integrate` 754/887 = 85.0%, `rtestint` 248/356 = 69.7%, `rtest_integrate_special` 15/53 = 28.3% current) |
+| **F07** | Gruntz/Tlimit Limits, Puiseux/Padé Series & Symbolic Sums | `G-F07` | ✅ Closed | `limit/{mod,mrv,tlimit}.rs`, `series/{mod,puiseux,pade,powerseries}.rs`, `sum/{mod,simpsum,gosper}.rs`, `Value::Taylor` (`rtest_limit` 218/289 = 75.4%, `rtest_limit_gruntz` 79/103 = 76.7%, `rtest_limit_wester` 13/16 = 81.2%, `rtest_taylor` 171/242 = 70.7%, `rtest_powerseries` 48/73 = 65.8%, `rtestsum` 216/343 = 63.0%) |
+| **F08** | Special Functions, Elliptic, ExpIntegral, Hypergeometric & Laplace | `G-F08` | ✅ Closed | `gamma`, `double_factorial`, `beta_incomplete*`, `bessel`, `ellipt` + Carlson `R_{C,F,D,J}`, `expintegral`, `hgfred`/`specint`, `laplac`/`ilt` (`rtest_ilt` 31/31 = 100.0%, `rtest_lambert_w` 59/61 = 96.7%, `rtest_zeta` 30/32 = 93.8%, `rtest_sinc` 41/48 = 85.4%, `rtest_hstep` 51/60 = 85.0%, `rtest_laplace` 87/112 = 77.7%, `rtest_gamma` 633/862 = 73.4%, `rtest_expintegral` 151/222 = 68.0%, `rtest_elliptic` 156/255 = 61.2%, `rtest_hypgeo` 170/300 = 56.7%, `rtesthyp` 235/424 = 55.4%) |
+| **F09** | Groebner/Subresultant `algsys`, Numerical Roots, ODE & Matrix/Dot | `G-F09` | ⏳ Next | `algsys`, `cpoly`, `ode2`/`desolve`, `matrix`/`mdot` |
 | **F10** | Display/Export, High-Value `share/` & Full CI Parity | `G-F10` | ⏳ Planned | `mactex`, `displa`, `grind`, `fortran`, `testsuite.lisp`, `share/` |
-
-<sub>\* `phase_f07_parity_gates` passed 6/6 (`rtest_limit_gruntz.mac` 78/103 = 75.7%). In the combined scoreboard run, `rtest_limit_gruntz.mac` scored 77/103 (74.8%) due to Pair #8 hitting the per-eval deadline under load.</sub>
 
 ### Historical Foundation: Phases 1–53 Complete ✅
 

@@ -1521,3 +1521,546 @@ pub fn gamma_incomplete_cbig(
     let res = ga.sub(&gl);
     Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
 }
+
+// =========================================================================
+// Double factorial & Incomplete Beta (exact, C64, CBig)
+// =========================================================================
+
+/// Exact integer double factorial `n!!`.
+/// Returns `Err` for negative even integer poles, `Ok(None)` if `|n| > 300`.
+pub fn double_factorial_int(n: i64) -> Result<Option<BigRational>, &'static str> {
+    if n < 0 && n % 2 == 0 {
+        return Err("double_factorial: pole at negative even integer");
+    }
+    if n.unsigned_abs() > 300 {
+        return Ok(None);
+    }
+    if n == 0 || n == 1 || n == -1 {
+        return Ok(Some(BigRational::from_integer(1.into())));
+    }
+    if n > 0 {
+        let mut acc = num_bigint::BigInt::from(1);
+        let mut k = n;
+        while k > 1 {
+            acc *= k;
+            k -= 2;
+        }
+        Ok(Some(BigRational::from_integer(acc)))
+    } else {
+        // n = -(2k + 1) => (-1)^k / (2k - 1)!!
+        let k = (-n - 1) / 2;
+        let mut den = num_bigint::BigInt::from(1);
+        let mut j = 2 * k - 1;
+        while j > 1 {
+            den *= j;
+            j -= 2;
+        }
+        let num = if k % 2 == 0 {
+            num_bigint::BigInt::from(1)
+        } else {
+            num_bigint::BigInt::from(-1)
+        };
+        Ok(Some(BigRational::new(num, den)))
+    }
+}
+
+/// Complex `f64` analytic continuation of `double_factorial(z)`:
+/// `z!! = 2^(z/2) * (pi/2)^((cos(pi*z) - 1)/4) * Gamma(z/2 + 1)`.
+pub fn double_factorial_c64(z: C64) -> Option<C64> {
+    if !z.is_finite() {
+        return None;
+    }
+    if z.im == 0.0 && z.re.fract() == 0.0 {
+        let n = z.re as i64;
+        if n < 0 && n % 2 == 0 {
+            return None;
+        }
+        if let Ok(Some(r)) = double_factorial_int(n) {
+            return num_traits::ToPrimitive::to_f64(&r).map(C64::real);
+        }
+    }
+    let half = C64::real(0.5);
+    let two_pow = C64::real(2.0).pow(z * half)?;
+    let pi = std::f64::consts::PI;
+    let cos_term = (C64::real(pi) * z).cos();
+    let exp_term = (cos_term - C64::ONE) * C64::real(0.25);
+    let pi_half_pow = C64::real(pi * 0.5).pow(exp_term)?;
+    let g = gamma_c64(z * half + C64::ONE)?;
+    let res = two_pow * pi_half_pow * g;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+#[cfg(feature = "bfloat")]
+pub fn double_factorial_cbig(
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = z.prec();
+    let wp = prec + 24;
+    let zw = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    if zw.im.is_zero() && zw.re.value.clone().fract() == dashu_float::DBig::ZERO {
+        let n = zw.re.to_f64() as i64;
+        if n < 0 && n % 2 == 0 {
+            return Err("double_factorial: pole at negative even integer".into());
+        }
+        if let Ok(Some(r)) = double_factorial_int(n) {
+            return Ok(CBig::real(BfloatWrapper::from_rational(&r, prec)?));
+        }
+    }
+    let one = BfloatWrapper::one(wp);
+    let two = BfloatWrapper::from_i64(2, wp);
+    let four = BfloatWrapper::from_i64(4, wp);
+    let half = CBig::real(one.div(&two)?);
+    let pi = BfloatWrapper::pi(wp);
+    let two_pow = cbig_pow(&CBig::real(two.clone()), &zw.mul(&half))?;
+    let cos_term = CBig::real(pi.clone()).mul(&zw).cos()?;
+    let exp_term = cos_term
+        .sub(&CBig::real(one.clone()))
+        .div(&CBig::real(four))?;
+    let pi_half = CBig::real(pi.div(&two)?);
+    let pi_half_pow = cbig_pow(&pi_half, &exp_term)?;
+    let g = gamma_cbig(&zw.mul(&half).add(&CBig::real(one)))?;
+    let res = two_pow.mul(&pi_half_pow).mul(&g);
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+/// Exact symbolic reductions for `beta_incomplete(a, b, z)`.
+pub fn beta_incomplete_eval(a: &Expr, b: &Expr, z: &Expr) -> Option<Expr> {
+    if z.is_zero() {
+        if let Expr::Const(r) = a
+            && num_traits::Signed::is_positive(r)
+        {
+            return Some(Expr::int(0));
+        }
+        return None;
+    }
+    if z.is_one() {
+        return Some(
+            beta_eval(a, b).unwrap_or_else(|| {
+                Expr::special_fn(SpecialFnKind::Beta, vec![a.clone(), b.clone()])
+            }),
+        );
+    }
+    if b.is_one() {
+        return Some(Expr::div(Expr::pow(z.clone(), a.clone()), a.clone()));
+    }
+    if a.is_one() {
+        return Some(Expr::div(
+            Expr::sub(
+                Expr::int(1),
+                Expr::pow(Expr::sub(Expr::int(1), z.clone()), b.clone()),
+            ),
+            b.clone(),
+        ));
+    }
+    // Small positive integer b in 2..=6:
+    // B_z(a, b) = sum_{k=0}^{b-1} (-1)^k * C(b-1, k) * z^(a+k) / (a+k)
+    if let Expr::Const(rb) = b
+        && Rat::is_integer(rb)
+        && let Some(bi) = num_traits::ToPrimitive::to_i64(&rb.to_integer())
+        && (2..=6).contains(&bi)
+    {
+        let m = bi - 1;
+        let mut binom = 1i64;
+        let mut acc = Expr::int(0);
+        for k in 0..=m {
+            if k > 0 {
+                binom = binom * (m - k + 1) / k;
+            }
+            let coeff = if k % 2 == 0 { binom } else { -binom };
+            let exp = if k == 0 {
+                a.clone()
+            } else {
+                Expr::add(a.clone(), Expr::int(k))
+            };
+            let term = Expr::div(
+                Expr::mul(Expr::int(coeff), Expr::pow(z.clone(), exp.clone())),
+                exp,
+            );
+            acc = if k == 0 { term } else { Expr::add(acc, term) };
+        }
+        return Some(acc);
+    }
+    None
+}
+
+/// Exact symbolic reductions for `beta_incomplete_regularized(a, b, z)`.
+pub fn beta_incomplete_reg_eval(a: &Expr, b: &Expr, z: &Expr) -> Option<Expr> {
+    if z.is_zero() {
+        if let Expr::Const(r) = a
+            && num_traits::Signed::is_positive(r)
+        {
+            return Some(Expr::int(0));
+        }
+        return None;
+    }
+    if z.is_one() {
+        if let Expr::Const(r) = b
+            && num_traits::Signed::is_positive(r)
+        {
+            return Some(Expr::int(1));
+        }
+        return None;
+    }
+    if b.is_one() {
+        return Some(Expr::pow(z.clone(), a.clone()));
+    }
+    if a.is_one() {
+        return Some(Expr::sub(
+            Expr::int(1),
+            Expr::pow(Expr::sub(Expr::int(1), z.clone()), b.clone()),
+        ));
+    }
+    None
+}
+
+/// Exact symbolic reductions for `beta_incomplete_generalized(a, b, z1, z2)`.
+pub fn beta_incomplete_gen_eval(a: &Expr, b: &Expr, z1: &Expr, z2: &Expr) -> Option<Expr> {
+    if z1 == z2 {
+        return Some(Expr::int(0));
+    }
+    if z1.is_zero() {
+        return Some(beta_incomplete_eval(a, b, z2).unwrap_or_else(|| {
+            Expr::special_fn(
+                SpecialFnKind::BetaIncomplete,
+                vec![a.clone(), b.clone(), z2.clone()],
+            )
+        }));
+    }
+    if z2.is_zero() {
+        let inner = beta_incomplete_eval(a, b, z1).unwrap_or_else(|| {
+            Expr::special_fn(
+                SpecialFnKind::BetaIncomplete,
+                vec![a.clone(), b.clone(), z1.clone()],
+            )
+        });
+        return Some(Expr::neg(inner));
+    }
+    None
+}
+
+fn betacf_c64(a: C64, b: C64, z: C64) -> Option<C64> {
+    const MAX_IT: usize = 300;
+    const FPMIN: f64 = 1e-300;
+    const EPS: f64 = 1e-15;
+    let qab = a + b;
+    let qap = a + C64::ONE;
+    let qam = a - C64::ONE;
+    let mut c = C64::ONE;
+    let mut d = C64::ONE - qab * z.div_opt(qap)?;
+    if d.abs() < FPMIN {
+        d = C64::real(FPMIN);
+    }
+    d = d.inv()?;
+    let mut h = d;
+    for m in 1..=MAX_IT {
+        let mf = m as f64;
+        let m2 = 2.0 * mf;
+        // Even step
+        let aa =
+            C64::real(mf) * (b - C64::real(mf)) * z / ((qam + C64::real(m2)) * (a + C64::real(m2)));
+        d = C64::ONE + aa * d;
+        if d.abs() < FPMIN {
+            d = C64::real(FPMIN);
+        }
+        c = C64::ONE + aa.div_opt(c)?;
+        if c.abs() < FPMIN {
+            c = C64::real(FPMIN);
+        }
+        d = d.inv()?;
+        h = h * d * c;
+        // Odd step
+        let aa = -(a + C64::real(mf)) * (qab + C64::real(mf)) * z
+            / ((a + C64::real(m2)) * (qap + C64::real(m2)));
+        d = C64::ONE + aa * d;
+        if d.abs() < FPMIN {
+            d = C64::real(FPMIN);
+        }
+        c = C64::ONE + aa.div_opt(c)?;
+        if c.abs() < FPMIN {
+            c = C64::real(FPMIN);
+        }
+        d = d.inv()?;
+        let del = d * c;
+        h = h * del;
+        if (del - C64::ONE).abs() < EPS {
+            return if h.is_finite() { Some(h) } else { None };
+        }
+    }
+    None
+}
+
+/// Complex `f64` regularized incomplete beta function `I_z(a, b)`.
+pub fn beta_incomplete_reg_c64(a: C64, b: C64, z: C64) -> Option<C64> {
+    if !a.is_finite() || !b.is_finite() || !z.is_finite() {
+        return None;
+    }
+    if z.is_zero() {
+        return if a.re > 0.0 { Some(C64::ZERO) } else { None };
+    }
+    if (z - C64::ONE).abs() < 1e-15 {
+        return if b.re > 0.0 { Some(C64::ONE) } else { None };
+    }
+    // Use symmetry I_z(a,b) = 1 - I_{1-z}(b,a) when z is large real or Re(z) > (a+1)/(a+b+2)
+    let threshold = if (a.re + b.re + 2.0).abs() > 1e-12 {
+        (a.re + 1.0) / (a.re + b.re + 2.0)
+    } else {
+        0.5
+    };
+    if z.im.abs() < 1e-12
+        && z.re > 0.0
+        && z.re < 1.0
+        && z.re > threshold
+        && a.re > 0.0
+        && b.re > 0.0
+    {
+        return Some(C64::ONE - beta_incomplete_reg_c64(b, a, C64::ONE - z)?);
+    }
+    let lga = log_gamma_c64(a)?;
+    let lgb = log_gamma_c64(b)?;
+    let lgab = log_gamma_c64(a + b)?;
+    let bt = (lgab - lga - lgb + a * z.ln()? + b * (C64::ONE - z).ln()?).exp();
+    let cf = betacf_c64(a, b, z)?;
+    let res = bt * cf.div_opt(a)?;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+/// Complex `f64` incomplete beta function `B_z(a, b)`.
+pub fn beta_incomplete_c64(a: C64, b: C64, z: C64) -> Option<C64> {
+    if !a.is_finite() || !b.is_finite() || !z.is_finite() {
+        return None;
+    }
+    if z.is_zero() {
+        return if a.re > 0.0 { Some(C64::ZERO) } else { None };
+    }
+    if (b - C64::ONE).abs() < 1e-15 {
+        return z.pow(a)?.div_opt(a);
+    }
+    if (a - C64::ONE).abs() < 1e-15 {
+        return (C64::ONE - (C64::ONE - z).pow(b)?).div_opt(b);
+    }
+    let lga = log_gamma_c64(a)?;
+    let lgb = log_gamma_c64(b)?;
+    let lgab = log_gamma_c64(a + b)?;
+    let bt = (a * z.ln()? + b * (C64::ONE - z).ln()?).exp();
+    let threshold = if (a.re + b.re + 2.0).abs() > 1e-12 {
+        (a.re + 1.0) / (a.re + b.re + 2.0)
+    } else {
+        0.5
+    };
+    if z.im.abs() < 1e-12
+        && z.re > 0.0
+        && z.re < 1.0
+        && z.re > threshold
+        && a.re > 0.0
+        && b.re > 0.0
+    {
+        let beta_val = (lga + lgb - lgab).exp();
+        let i_comp = beta_incomplete_reg_c64(b, a, C64::ONE - z)?;
+        let res = (C64::ONE - i_comp) * beta_val;
+        return if res.is_finite() { Some(res) } else { None };
+    }
+    let cf = betacf_c64(a, b, z)?;
+    let res = bt * cf.div_opt(a)?;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+/// Complex `f64` generalized incomplete beta function `B(a, b, z1, z2) = B_{z2}(a, b) - B_{z1}(a, b)`.
+pub fn beta_incomplete_gen_c64(a: C64, b: C64, z1: C64, z2: C64) -> Option<C64> {
+    let b2 = beta_incomplete_c64(a, b, z2)?;
+    let b1 = beta_incomplete_c64(a, b, z1)?;
+    let res = b2 - b1;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+#[cfg(feature = "bfloat")]
+fn betacf_cbig(
+    a: &crate::complex::numeric::CBig,
+    b: &crate::complex::numeric::CBig,
+    z: &crate::complex::numeric::CBig,
+    wp: usize,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let tiny = BfloatWrapper::parse(&format!("1e-{}", wp + 20), wp)?;
+    let tiny_c = CBig::real(tiny.clone());
+    let tol = BfloatWrapper::parse(&format!("1e-{}", wp.saturating_sub(6)), wp)?;
+    let qab = a.add(b);
+    let qap = a.add(&one);
+    let qam = a.sub(&one);
+    let mut c = one.clone();
+    let mut d = one.sub(&qab.mul(z).div(&qap)?);
+    if d.abs()?.value < tiny.value {
+        d = tiny_c.clone();
+    }
+    d = d.inv()?;
+    let mut h = d.clone();
+    for m in 1..=400 {
+        if crate::cancel::is_cancelled() {
+            return Err("cancelled".into());
+        }
+        let mc = CBig::real(BfloatWrapper::from_i64(m, wp));
+        let m2 = CBig::real(BfloatWrapper::from_i64(2 * m, wp));
+        // Even step
+        let num_e = mc.mul(&b.sub(&mc)).mul(z);
+        let den_e = qam.add(&m2).mul(&a.add(&m2));
+        let aa_e = num_e.div(&den_e)?;
+        d = one.add(&aa_e.mul(&d));
+        if d.abs()?.value < tiny.value {
+            d = tiny_c.clone();
+        }
+        c = one.add(&aa_e.div(&c)?);
+        if c.abs()?.value < tiny.value {
+            c = tiny_c.clone();
+        }
+        d = d.inv()?;
+        h = h.mul(&d).mul(&c);
+        // Odd step
+        let num_o = a.add(&mc).mul(&qab.add(&mc)).mul(z).neg();
+        let den_o = a.add(&m2).mul(&qap.add(&m2));
+        let aa_o = num_o.div(&den_o)?;
+        d = one.add(&aa_o.mul(&d));
+        if d.abs()?.value < tiny.value {
+            d = tiny_c.clone();
+        }
+        c = one.add(&aa_o.div(&c)?);
+        if c.abs()?.value < tiny.value {
+            c = tiny_c.clone();
+        }
+        d = d.inv()?;
+        let del = d.mul(&c);
+        h = h.mul(&del);
+        if del.sub(&one).abs()?.value < tol.value {
+            return Ok(h);
+        }
+    }
+    Err("betacf_cbig: did not converge".into())
+}
+
+#[cfg(feature = "bfloat")]
+pub fn beta_incomplete_reg_cbig(
+    a: &crate::complex::numeric::CBig,
+    b: &crate::complex::numeric::CBig,
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = a.prec().max(b.prec()).max(z.prec());
+    let wp = prec + 24;
+    let aw = CBig::new(a.re.with_prec(wp), a.im.with_prec(wp));
+    let bw = CBig::new(b.re.with_prec(wp), b.im.with_prec(wp));
+    let zw = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    if zw.is_zero() {
+        return if aw.re.is_pos() {
+            Ok(CBig::real(BfloatWrapper::zero(prec)))
+        } else {
+            Err("beta_incomplete_regularized: pole at z=0".into())
+        };
+    }
+    if zw.sub(&one).is_zero() {
+        return if bw.re.is_pos() {
+            Ok(CBig::real(BfloatWrapper::one(prec)))
+        } else {
+            Err("beta_incomplete_regularized: pole at z=1".into())
+        };
+    }
+    let zr = zw.re.to_f64();
+    let ar = aw.re.to_f64();
+    let br = bw.re.to_f64();
+    let threshold = if (ar + br + 2.0).abs() > 1e-12 {
+        (ar + 1.0) / (ar + br + 2.0)
+    } else {
+        0.5
+    };
+    if zw.im.is_zero() && zr > 0.0 && zr < 1.0 && zr > threshold && ar > 0.0 && br > 0.0 {
+        let comp = beta_incomplete_reg_cbig(&bw, &aw, &one.sub(&zw))?;
+        let res = CBig::real(BfloatWrapper::one(prec)).sub(&comp);
+        return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+    }
+    let lga = log_gamma_cbig(&aw)?;
+    let lgb = log_gamma_cbig(&bw)?;
+    let lgab = log_gamma_cbig(&aw.add(&bw))?;
+    let bt = lgab
+        .sub(&lga)
+        .sub(&lgb)
+        .add(&aw.mul(&zw.ln()?))
+        .add(&bw.mul(&one.sub(&zw).ln()?))
+        .exp()?;
+    let cf = betacf_cbig(&aw, &bw, &zw, wp)?;
+    let res = bt.mul(&cf).div(&aw)?;
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn beta_incomplete_cbig(
+    a: &crate::complex::numeric::CBig,
+    b: &crate::complex::numeric::CBig,
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = a.prec().max(b.prec()).max(z.prec());
+    let wp = prec + 24;
+    let aw = CBig::new(a.re.with_prec(wp), a.im.with_prec(wp));
+    let bw = CBig::new(b.re.with_prec(wp), b.im.with_prec(wp));
+    let zw = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    if zw.is_zero() {
+        return if aw.re.is_pos() {
+            Ok(CBig::real(BfloatWrapper::zero(prec)))
+        } else {
+            Err("beta_incomplete: pole at z=0".into())
+        };
+    }
+    if bw.sub(&one).is_zero() {
+        let res = cbig_pow(&zw, &aw)?.div(&aw)?;
+        return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+    }
+    if aw.sub(&one).is_zero() {
+        let res = one.sub(&cbig_pow(&one.sub(&zw), &bw)?).div(&bw)?;
+        return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+    }
+    let zr = zw.re.to_f64();
+    let ar = aw.re.to_f64();
+    let br = bw.re.to_f64();
+    let threshold = if (ar + br + 2.0).abs() > 1e-12 {
+        (ar + 1.0) / (ar + br + 2.0)
+    } else {
+        0.5
+    };
+    if zw.im.is_zero() && zr > 0.0 && zr < 1.0 && zr > threshold && ar > 0.0 && br > 0.0 {
+        let lga = log_gamma_cbig(&aw)?;
+        let lgb = log_gamma_cbig(&bw)?;
+        let lgab = log_gamma_cbig(&aw.add(&bw))?;
+        let beta_val = lga.add(&lgb).sub(&lgab).exp()?;
+        let ic = beta_incomplete_reg_cbig(&bw, &aw, &one.sub(&zw))?;
+        let res = one
+            .sub(&CBig::new(ic.re.with_prec(wp), ic.im.with_prec(wp)))
+            .mul(&beta_val);
+        return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+    }
+    let bt = aw.mul(&zw.ln()?).add(&bw.mul(&one.sub(&zw).ln()?)).exp()?;
+    let cf = betacf_cbig(&aw, &bw, &zw, wp)?;
+    let res = bt.mul(&cf).div(&aw)?;
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn beta_incomplete_gen_cbig(
+    a: &crate::complex::numeric::CBig,
+    b: &crate::complex::numeric::CBig,
+    z1: &crate::complex::numeric::CBig,
+    z2: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    let prec = a.prec().max(b.prec()).max(z1.prec()).max(z2.prec());
+    let b2 = beta_incomplete_cbig(a, b, z2)?;
+    let b1 = beta_incomplete_cbig(a, b, z1)?;
+    let res = b2.sub(&b1);
+    Ok(crate::complex::numeric::CBig::new(
+        res.re.with_prec(prec),
+        res.im.with_prec(prec),
+    ))
+}

@@ -289,6 +289,10 @@ pub fn gruntz_rewrite(expr: &Expr, var: &str) -> Expr {
                 *inner
             } else if nu.is_zero() {
                 Expr::int(1)
+            } else if let Expr::Sub(a, b) = &nu
+                && let Expr::Ln(inner) = a.as_ref()
+            {
+                Expr::mul((**inner).clone(), Expr::exp(Expr::neg((**b).clone())))
             } else {
                 Expr::exp(nu)
             }
@@ -873,15 +877,28 @@ fn try_gruntz_fast(
         && let (Expr::Ln(a), Expr::Ln(b)) = (ln_a.as_ref(), ln_b.as_ref())
         && let (Some(la), Some(lb)) = (asymp_ln_lead(a, var, 0), asymp_ln_lead(b, var, 0))
     {
-        // Recursively peel `ln(...)` when `la` and `lb` still contain `ln`
-        let peel = |e: Expr| -> Expr {
-            match e {
-                Expr::Ln(inner) => asymp_ln_lead(&inner, var, 0).unwrap_or(Expr::Ln(inner)),
-                other => other,
+        // Recursively peel `ln(...)` up to 3 layers
+        let mut la2 = la;
+        let mut lb2 = lb;
+        for _ in 0..3 {
+            let mut changed = false;
+            if let Expr::Ln(inner) = la2.clone()
+                && let Some(next) = asymp_ln_lead(&inner, var, 0)
+            {
+                la2 = next;
+                changed = true;
             }
-        };
-        let (la2, lb2) = (peel(la), peel(lb));
-        let ratio = simplify_gruntz(Expr::div(la2, lb2));
+            if let Expr::Ln(inner) = lb2.clone()
+                && let Some(next) = asymp_ln_lead(&inner, var, 0)
+            {
+                lb2 = next;
+                changed = true;
+            }
+            if !changed {
+                break;
+            }
+        }
+        let ratio = crate::simp::simp(&Expr::div(la2, lb2));
         if ratio != **u
             && let Some(lr) = gruntz_limit_inf_opt(
                 &ratio,
@@ -899,6 +916,57 @@ fn try_gruntz_fast(
         && let Expr::Exp(inner) = num.as_ref()
         && matches!(den.as_ref(), Expr::Var(v) if v == var)
     {
+        // If `inner = u * exp(w)` with `w -> 0` and `u * w^2 -> 0`, then
+        // `u * exp(w) - ln(x) = (u - ln(x)) + u * w + o(1)`.
+        if let Expr::Mul(a, b) = inner.as_ref() {
+            let uw_pair = match (a.as_ref(), b.as_ref()) {
+                (u, Expr::Exp(w)) | (Expr::Exp(w), u) => Some((u, w.as_ref())),
+                _ => None,
+            };
+            if let Some((u, w)) = uw_pair
+                && let Some(lw) = gruntz_limit_inf_opt(
+                    w,
+                    var,
+                    2,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                )
+                && lw.is_zero()
+            {
+                let uw2 =
+                    crate::simp::simp(&Expr::mul(u.clone(), Expr::pow(w.clone(), Expr::int(2))));
+                if let Some(luw2) = gruntz_limit_inf_opt(
+                    &uw2,
+                    var,
+                    2,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                ) && luw2.is_zero()
+                {
+                    let du = crate::simp::simp(&Expr::sub(u.clone(), Expr::ln(Expr::var(var))));
+                    let uw = crate::simp::simp(&Expr::mul(u.clone(), w.clone()));
+                    if let (Some(ldu), Some(luw)) = (
+                        gruntz_limit_inf_opt(
+                            &du,
+                            var,
+                            2,
+                            #[cfg(feature = "assume")]
+                            assumptions,
+                        ),
+                        gruntz_limit_inf_opt(
+                            &uw,
+                            var,
+                            2,
+                            #[cfg(feature = "assume")]
+                            assumptions,
+                        ),
+                    ) {
+                        let sum = crate::simp::simp(&Expr::add(ldu, luw));
+                        return super::exp_limit_of(&sum);
+                    }
+                }
+            }
+        }
         // `exp(exp(ln(u) - 1/(2*u))) / x` -> `exp(u * exp(-1/(2*u))) / x`
         // Let `lim = lim(inner - ln(x))` -> `exp(lim)`
         let diff = simplify_gruntz(Expr::sub((**inner).clone(), Expr::ln(Expr::var(var))));
@@ -921,9 +989,9 @@ fn try_gruntz_fast(
             let (Expr::Ln(arg1), Expr::Ln(arg2)) = (l1, l2) else {
                 return None;
             };
-            let rest = simplify_gruntz(Expr::sub((**arg1).clone(), (**arg2).clone()));
+            let rest = crate::simp::simp(&Expr::sub((**arg1).clone(), (**arg2).clone()));
             let approx_num =
-                simplify_gruntz(Expr::mul(f.clone(), Expr::div(rest, (**arg2).clone())));
+                crate::simp::simp(&Expr::mul(f.clone(), Expr::div(rest, (**arg2).clone())));
             let den_lead = match den.as_ref() {
                 Expr::Ln(inner) => match inner.as_ref() {
                     Expr::Add(p, q) => {
@@ -939,7 +1007,7 @@ fn try_gruntz_fast(
                 },
                 _ => (**den).clone(),
             };
-            let ratio = simplify_gruntz(Expr::div(approx_num, den_lead));
+            let ratio = crate::simp::simp(&Expr::div(approx_num, den_lead));
             if ratio != *expr {
                 return gruntz_limit_inf_opt(
                     &ratio,

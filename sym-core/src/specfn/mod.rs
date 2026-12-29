@@ -102,6 +102,20 @@ pub enum SpecialFnKind {
     InverseJacobiSn,
     InverseJacobiCn,
     InverseJacobiDn,
+    InverseJacobiNs,
+    InverseJacobiNc,
+    InverseJacobiNd,
+    InverseJacobiSc,
+    InverseJacobiSd,
+    InverseJacobiCs,
+    InverseJacobiCd,
+    InverseJacobiDs,
+    InverseJacobiDc,
+    EllipticEu,
+    CarlsonRc,
+    CarlsonRf,
+    CarlsonRd,
+    CarlsonRj,
     // ── Hypergeometric ──
     Hypergeometric,
 }
@@ -183,6 +197,20 @@ impl SpecialFnKind {
             SpecialFnKind::InverseJacobiSn => "inverse_jacobi_sn",
             SpecialFnKind::InverseJacobiCn => "inverse_jacobi_cn",
             SpecialFnKind::InverseJacobiDn => "inverse_jacobi_dn",
+            SpecialFnKind::InverseJacobiNs => "inverse_jacobi_ns",
+            SpecialFnKind::InverseJacobiNc => "inverse_jacobi_nc",
+            SpecialFnKind::InverseJacobiNd => "inverse_jacobi_nd",
+            SpecialFnKind::InverseJacobiSc => "inverse_jacobi_sc",
+            SpecialFnKind::InverseJacobiSd => "inverse_jacobi_sd",
+            SpecialFnKind::InverseJacobiCs => "inverse_jacobi_cs",
+            SpecialFnKind::InverseJacobiCd => "inverse_jacobi_cd",
+            SpecialFnKind::InverseJacobiDs => "inverse_jacobi_ds",
+            SpecialFnKind::InverseJacobiDc => "inverse_jacobi_dc",
+            SpecialFnKind::EllipticEu => "elliptic_eu",
+            SpecialFnKind::CarlsonRc => "carlson_rc",
+            SpecialFnKind::CarlsonRf => "carlson_rf",
+            SpecialFnKind::CarlsonRd => "carlson_rd",
+            SpecialFnKind::CarlsonRj => "carlson_rj",
             SpecialFnKind::Hypergeometric => "hypergeometric",
         }
     }
@@ -275,6 +303,20 @@ impl SpecialFnKind {
             "inverse_jacobi_sn" | "%inverse_jacobi_sn" => Some(SpecialFnKind::InverseJacobiSn),
             "inverse_jacobi_cn" | "%inverse_jacobi_cn" => Some(SpecialFnKind::InverseJacobiCn),
             "inverse_jacobi_dn" | "%inverse_jacobi_dn" => Some(SpecialFnKind::InverseJacobiDn),
+            "inverse_jacobi_ns" | "%inverse_jacobi_ns" => Some(SpecialFnKind::InverseJacobiNs),
+            "inverse_jacobi_nc" | "%inverse_jacobi_nc" => Some(SpecialFnKind::InverseJacobiNc),
+            "inverse_jacobi_nd" | "%inverse_jacobi_nd" => Some(SpecialFnKind::InverseJacobiNd),
+            "inverse_jacobi_sc" | "%inverse_jacobi_sc" => Some(SpecialFnKind::InverseJacobiSc),
+            "inverse_jacobi_sd" | "%inverse_jacobi_sd" => Some(SpecialFnKind::InverseJacobiSd),
+            "inverse_jacobi_cs" | "%inverse_jacobi_cs" => Some(SpecialFnKind::InverseJacobiCs),
+            "inverse_jacobi_cd" | "%inverse_jacobi_cd" => Some(SpecialFnKind::InverseJacobiCd),
+            "inverse_jacobi_ds" | "%inverse_jacobi_ds" => Some(SpecialFnKind::InverseJacobiDs),
+            "inverse_jacobi_dc" | "%inverse_jacobi_dc" => Some(SpecialFnKind::InverseJacobiDc),
+            "elliptic_eu" | "%elliptic_eu" => Some(SpecialFnKind::EllipticEu),
+            "carlson_rc" | "%carlson_rc" => Some(SpecialFnKind::CarlsonRc),
+            "carlson_rf" | "%carlson_rf" => Some(SpecialFnKind::CarlsonRf),
+            "carlson_rd" | "%carlson_rd" => Some(SpecialFnKind::CarlsonRd),
+            "carlson_rj" | "%carlson_rj" => Some(SpecialFnKind::CarlsonRj),
             "hypergeometric" | "%hypergeometric" => Some(SpecialFnKind::Hypergeometric),
             _ => None,
         }
@@ -349,14 +391,27 @@ impl SpecialFnKind {
             | SpecialFnKind::JacobiAm
             | SpecialFnKind::InverseJacobiSn
             | SpecialFnKind::InverseJacobiCn
-            | SpecialFnKind::InverseJacobiDn => 2,
+            | SpecialFnKind::InverseJacobiDn
+            | SpecialFnKind::InverseJacobiNs
+            | SpecialFnKind::InverseJacobiNc
+            | SpecialFnKind::InverseJacobiNd
+            | SpecialFnKind::InverseJacobiSc
+            | SpecialFnKind::InverseJacobiSd
+            | SpecialFnKind::InverseJacobiCs
+            | SpecialFnKind::InverseJacobiCd
+            | SpecialFnKind::InverseJacobiDs
+            | SpecialFnKind::InverseJacobiDc
+            | SpecialFnKind::EllipticEu
+            | SpecialFnKind::CarlsonRc => 2,
             SpecialFnKind::Genfact
             | SpecialFnKind::GammaIncompleteGeneralized
             | SpecialFnKind::BetaIncomplete
             | SpecialFnKind::BetaIncompleteRegularized
             | SpecialFnKind::EllipticPi
+            | SpecialFnKind::CarlsonRf
+            | SpecialFnKind::CarlsonRd
             | SpecialFnKind::Hypergeometric => 3,
-            SpecialFnKind::BetaIncompleteGeneralized => 4,
+            SpecialFnKind::BetaIncompleteGeneralized | SpecialFnKind::CarlsonRj => 4,
         }
     }
 
@@ -376,6 +431,15 @@ impl SpecialFnKind {
             }
             SpecialFnKind::Binomial if args.len() >= 2 => gamma::binomial_eval(&args[0], &args[1]),
             SpecialFnKind::Beta if args.len() >= 2 => gamma::beta_eval(&args[0], &args[1]),
+            SpecialFnKind::BetaIncomplete if args.len() >= 3 => {
+                gamma::beta_incomplete_eval(&args[0], &args[1], &args[2])
+            }
+            SpecialFnKind::BetaIncompleteRegularized if args.len() >= 3 => {
+                gamma::beta_incomplete_reg_eval(&args[0], &args[1], &args[2])
+            }
+            SpecialFnKind::BetaIncompleteGeneralized if args.len() >= 4 => {
+                gamma::beta_incomplete_gen_eval(&args[0], &args[1], &args[2], &args[3])
+            }
             SpecialFnKind::Erf if !args.is_empty() => gamma::erf_eval(&args[0]),
             SpecialFnKind::Erfc if !args.is_empty() => gamma::erfc_eval(&args[0]),
             SpecialFnKind::Erfi if !args.is_empty() => {
@@ -465,6 +529,37 @@ impl SpecialFnKind {
             }
             SpecialFnKind::EllipticE if args.len() >= 2 => {
                 ellipt::elliptic_e_eval(&args[0], &args[1])
+            }
+            SpecialFnKind::EllipticEu if args.len() >= 2 => {
+                ellipt::elliptic_eu_eval(&args[0], &args[1])
+            }
+            SpecialFnKind::CarlsonRc if args.len() >= 2 => {
+                ellipt::carlson_rc_eval(&args[0], &args[1])
+            }
+            SpecialFnKind::CarlsonRf if args.len() >= 3 => {
+                ellipt::carlson_rf_eval(&args[0], &args[1], &args[2])
+            }
+            SpecialFnKind::CarlsonRd if args.len() >= 3 => {
+                ellipt::carlson_rd_eval(&args[0], &args[1], &args[2])
+            }
+            SpecialFnKind::CarlsonRj if args.len() >= 4 => {
+                ellipt::carlson_rj_eval(&args[0], &args[1], &args[2], &args[3])
+            }
+            k @ (SpecialFnKind::InverseJacobiSn
+            | SpecialFnKind::InverseJacobiCn
+            | SpecialFnKind::InverseJacobiDn
+            | SpecialFnKind::InverseJacobiNs
+            | SpecialFnKind::InverseJacobiNc
+            | SpecialFnKind::InverseJacobiNd
+            | SpecialFnKind::InverseJacobiSc
+            | SpecialFnKind::InverseJacobiSd
+            | SpecialFnKind::InverseJacobiCs
+            | SpecialFnKind::InverseJacobiCd
+            | SpecialFnKind::InverseJacobiDs
+            | SpecialFnKind::InverseJacobiDc)
+                if args.len() >= 2 =>
+            {
+                ellipt::inverse_jacobi_eval(*k, &args[0], &args[1])
             }
             k @ (SpecialFnKind::JacobiSn
             | SpecialFnKind::JacobiCn

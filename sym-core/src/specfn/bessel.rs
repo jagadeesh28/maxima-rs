@@ -36,19 +36,26 @@ pub fn bessel_j_eval(n: &Expr, z: &Expr) -> Option<Expr> {
 pub fn bessel_i_eval(n: &Expr, z: &Expr) -> Option<Expr> {
     if z.is_zero() {
         if n.is_zero() {
-            Some(Expr::int(1))
+            return Some(Expr::int(1));
         } else if let Expr::Const(r) = n {
             if Rat::is_integer(r) && r > &BigRational::from_integer(0.into()) {
-                Some(Expr::int(0))
-            } else {
-                None
+                return Some(Expr::int(0));
             }
-        } else {
-            None
+            return None;
         }
-    } else {
-        None
+        return None;
     }
+    // Symmetry for negative integers: I_{-n}(z) = I_n(z)
+    if let Expr::Const(r) = n
+        && Rat::is_integer(r)
+        && num_traits::Signed::is_negative(r)
+    {
+        return Some(Expr::special_fn(
+            SpecialFnKind::BesselI,
+            vec![Expr::constant(-r), z.clone()],
+        ));
+    }
+    None
 }
 
 /// Differentiate $J_n(u)$ with respect to `var`:

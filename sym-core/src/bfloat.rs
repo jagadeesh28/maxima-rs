@@ -852,6 +852,23 @@ fn bfloat_eval(expr: &Expr, p: usize) -> Expr {
         Expr::Call(name, args) => {
             let new_args: Vec<Expr> = args.iter().map(|a| bfloat_eval(a, p)).collect();
             #[cfg(feature = "specfn")]
+            if name == "double_factorial"
+                && new_args.len() == 1
+                && let Some(cz) = match &new_args[0] {
+                    Expr::Bfloat(b) => Some(crate::complex::numeric::CBig::real(b.with_prec(p))),
+                    Expr::Neg(inner) => match inner.as_ref() {
+                        Expr::Bfloat(b) => {
+                            Some(crate::complex::numeric::CBig::real(b.with_prec(p).neg()))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                }
+                && let Ok(res) = crate::specfn::gamma::double_factorial_cbig(&cz)
+            {
+                return res.to_expr();
+            }
+            #[cfg(feature = "specfn")]
             if let Some(kind) = crate::specfn::SpecialFnKind::from_name(name)
                 && let Some(res) = bfloat_eval_specfn(kind, &new_args, p)
             {
@@ -871,33 +888,13 @@ fn bfloat_eval_specfn(
     use crate::complex::numeric::CBig;
     use crate::specfn::SpecialFnKind;
 
-    let extract_cbig = |e: &Expr| -> Option<CBig> {
-        match e {
-            Expr::Bfloat(b) => Some(CBig::real(b.with_prec(prec))),
-            Expr::Const(r) => Some(CBig::real(BfloatWrapper::from_rational(r, prec).ok()?)),
-            Expr::Add(a, b) => {
-                let ca = extract_cbig_inner(a, prec)?;
-                let cb = extract_cbig_inner(b, prec)?;
-                Some(ca.add(&cb))
-            }
-            Expr::Sub(a, b) => {
-                let ca = extract_cbig_inner(a, prec)?;
-                let cb = extract_cbig_inner(b, prec)?;
-                Some(ca.sub(&cb))
-            }
-            Expr::Mul(a, b) => {
-                let ca = extract_cbig_inner(a, prec)?;
-                let cb = extract_cbig_inner(b, prec)?;
-                Some(ca.mul(&cb))
-            }
-            Expr::Neg(a) => Some(extract_cbig_inner(a, prec)?.neg()),
-            _ => None,
-        }
-    };
+    let extract_cbig = |e: &Expr| -> Option<CBig> { extract_cbig_inner(e, prec) };
     fn extract_cbig_inner(e: &Expr, prec: usize) -> Option<CBig> {
         match e {
             Expr::Bfloat(b) => Some(CBig::real(b.with_prec(prec))),
             Expr::Const(r) => Some(CBig::real(BfloatWrapper::from_rational(r, prec).ok()?)),
+            Expr::Pi => Some(CBig::real(BfloatWrapper::pi(prec))),
+            Expr::E => Some(CBig::real(BfloatWrapper::e(prec))),
             #[cfg(feature = "complex")]
             Expr::I => Some(CBig::new(
                 BfloatWrapper::zero(prec),
@@ -913,6 +910,10 @@ fn bfloat_eval_specfn(
             Expr::Mul(a, b) => {
                 Some(extract_cbig_inner(a, prec)?.mul(&extract_cbig_inner(b, prec)?))
             }
+            Expr::Div(a, b) => extract_cbig_inner(a, prec)?
+                .div(&extract_cbig_inner(b, prec)?)
+                .ok(),
+            Expr::Sqrt(a) => extract_cbig_inner(a, prec)?.sqrt().ok(),
             _ => None,
         }
     }
@@ -1088,10 +1089,39 @@ fn bfloat_eval_specfn(
             let ga = crate::specfn::gamma::gamma_cbig(&ca).ok()?;
             Some(g.div(&ga).ok()?.to_expr())
         }
+        (SpecialFnKind::BetaIncomplete, [a, b, z]) => {
+            let ca = extract_cbig(a)?;
+            let cb = extract_cbig(b)?;
+            let cz = extract_cbig(z)?;
+            crate::specfn::gamma::beta_incomplete_cbig(&ca, &cb, &cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::BetaIncompleteRegularized, [a, b, z]) => {
+            let ca = extract_cbig(a)?;
+            let cb = extract_cbig(b)?;
+            let cz = extract_cbig(z)?;
+            crate::specfn::gamma::beta_incomplete_reg_cbig(&ca, &cb, &cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::BetaIncompleteGeneralized, [a, b, z1, z2]) => {
+            let ca = extract_cbig(a)?;
+            let cb = extract_cbig(b)?;
+            let cz1 = extract_cbig(z1)?;
+            let cz2 = extract_cbig(z2)?;
+            crate::specfn::gamma::beta_incomplete_gen_cbig(&ca, &cb, &cz1, &cz2)
+                .ok()
+                .map(|v| v.to_expr())
+        }
         (SpecialFnKind::EllipticKc, [m]) => {
             let cm = extract_cbig(m)?;
             if !cm.im.is_zero() {
-                return None;
+                let zero = CBig::real(BfloatWrapper::zero(prec));
+                let one = CBig::real(BfloatWrapper::one(prec));
+                return crate::specfn::ellipt::carlson_rf_cbig(&zero, &one.sub(&cm), &one)
+                    .ok()
+                    .map(|v| v.to_expr());
             }
             Some(Expr::Bfloat(
                 crate::specfn::ellipt::elliptic_kc_cbig(&cm.re).ok()?,
@@ -1100,11 +1130,137 @@ fn bfloat_eval_specfn(
         (SpecialFnKind::EllipticEc, [m]) => {
             let cm = extract_cbig(m)?;
             if !cm.im.is_zero() {
-                return None;
+                let zero = CBig::real(BfloatWrapper::zero(prec));
+                let one = CBig::real(BfloatWrapper::one(prec));
+                let three = CBig::real(BfloatWrapper::from_i64(3, prec));
+                let rf = crate::specfn::ellipt::carlson_rf_cbig(&zero, &one.sub(&cm), &one).ok()?;
+                let rd = crate::specfn::ellipt::carlson_rd_cbig(&zero, &one.sub(&cm), &one).ok()?;
+                return Some(rf.sub(&cm.mul(&rd).div(&three).ok()?).to_expr());
             }
             Some(Expr::Bfloat(
                 crate::specfn::ellipt::elliptic_ec_cbig(&cm.re).ok()?,
             ))
+        }
+        (SpecialFnKind::EllipticF, [phi, m]) => {
+            let cp = extract_cbig(phi)?;
+            let cm = extract_cbig(m)?;
+            crate::specfn::ellipt::elliptic_f_cbig(&cp, &cm)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::EllipticE, [phi, m]) => {
+            let cp = extract_cbig(phi)?;
+            let cm = extract_cbig(m)?;
+            crate::specfn::ellipt::elliptic_e_cbig(&cp, &cm)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::EllipticEu, [u, m]) => {
+            let cu = extract_cbig(u)?;
+            let cm = extract_cbig(m)?;
+            crate::specfn::ellipt::elliptic_eu_cbig(&cu, &cm)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::EllipticPi, [n, phi, m]) => {
+            let cn = extract_cbig(n)?;
+            let cp = extract_cbig(phi)?;
+            let cm = extract_cbig(m)?;
+            crate::specfn::ellipt::elliptic_pi_cbig(&cn, &cp, &cm)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::CarlsonRc, [x, y]) => {
+            let cx = extract_cbig(x)?;
+            let cy = extract_cbig(y)?;
+            crate::specfn::ellipt::carlson_rc_cbig(&cx, &cy)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::CarlsonRf, [x, y, z]) => {
+            let cx = extract_cbig(x)?;
+            let cy = extract_cbig(y)?;
+            let cz = extract_cbig(z)?;
+            crate::specfn::ellipt::carlson_rf_cbig(&cx, &cy, &cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::CarlsonRd, [x, y, z]) => {
+            let cx = extract_cbig(x)?;
+            let cy = extract_cbig(y)?;
+            let cz = extract_cbig(z)?;
+            crate::specfn::ellipt::carlson_rd_cbig(&cx, &cy, &cz)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (SpecialFnKind::CarlsonRj, [x, y, z, p]) => {
+            let cx = extract_cbig(x)?;
+            let cy = extract_cbig(y)?;
+            let cz = extract_cbig(z)?;
+            let cp = extract_cbig(p)?;
+            crate::specfn::ellipt::carlson_rj_cbig(&cx, &cy, &cz, &cp)
+                .ok()
+                .map(|v| v.to_expr())
+        }
+        (k, [u, m])
+            if matches!(
+                k,
+                SpecialFnKind::InverseJacobiSn
+                    | SpecialFnKind::InverseJacobiCn
+                    | SpecialFnKind::InverseJacobiDn
+                    | SpecialFnKind::InverseJacobiNs
+                    | SpecialFnKind::InverseJacobiNc
+                    | SpecialFnKind::InverseJacobiNd
+                    | SpecialFnKind::InverseJacobiSc
+                    | SpecialFnKind::InverseJacobiSd
+                    | SpecialFnKind::InverseJacobiCs
+                    | SpecialFnKind::InverseJacobiCd
+                    | SpecialFnKind::InverseJacobiDs
+                    | SpecialFnKind::InverseJacobiDc
+            ) =>
+        {
+            let cu = extract_cbig(u)?;
+            let cm = extract_cbig(m)?;
+            let res = match k {
+                SpecialFnKind::InverseJacobiSn => {
+                    crate::specfn::ellipt::inverse_jacobi_sn_cbig(&cu, &cm)
+                }
+                SpecialFnKind::InverseJacobiCn => {
+                    crate::specfn::ellipt::inverse_jacobi_cn_cbig(&cu, &cm)
+                }
+                SpecialFnKind::InverseJacobiDn => {
+                    crate::specfn::ellipt::inverse_jacobi_dn_cbig(&cu, &cm)
+                }
+                SpecialFnKind::InverseJacobiNs => {
+                    crate::specfn::ellipt::inverse_jacobi_sn_cbig(&cu.inv().ok()?, &cm)
+                }
+                SpecialFnKind::InverseJacobiNc => {
+                    crate::specfn::ellipt::inverse_jacobi_cn_cbig(&cu.inv().ok()?, &cm)
+                }
+                SpecialFnKind::InverseJacobiNd => {
+                    crate::specfn::ellipt::inverse_jacobi_dn_cbig(&cu.inv().ok()?, &cm)
+                }
+                SpecialFnKind::InverseJacobiSc => {
+                    crate::specfn::ellipt::inverse_jacobi_sc_cbig(&cu, &cm)
+                }
+                SpecialFnKind::InverseJacobiSd => {
+                    crate::specfn::ellipt::inverse_jacobi_sd_cbig(&cu, &cm)
+                }
+                SpecialFnKind::InverseJacobiCs => {
+                    crate::specfn::ellipt::inverse_jacobi_sc_cbig(&cu.inv().ok()?, &cm)
+                }
+                SpecialFnKind::InverseJacobiDs => {
+                    crate::specfn::ellipt::inverse_jacobi_sd_cbig(&cu.inv().ok()?, &cm)
+                }
+                SpecialFnKind::InverseJacobiCd => {
+                    crate::specfn::ellipt::inverse_jacobi_cd_cbig(&cu, &cm)
+                }
+                SpecialFnKind::InverseJacobiDc => {
+                    crate::specfn::ellipt::inverse_jacobi_cd_cbig(&cu.inv().ok()?, &cm)
+                }
+                _ => unreachable!(),
+            };
+            res.ok().map(|v| v.to_expr())
         }
         (k, [u, m])
             if matches!(
@@ -1125,11 +1281,51 @@ fn bfloat_eval_specfn(
         {
             let cu = extract_cbig(u)?;
             let cm = extract_cbig(m)?;
-            if !cu.im.is_zero() || !cm.im.is_zero() {
+            let one = CBig::real(BfloatWrapper::one(prec));
+            let (sn, cn, dn) = if cu.im.is_zero() && cm.im.is_zero() {
+                let (s, c, d) = crate::specfn::ellipt::jacobi_sncndn_cbig(&cu.re, &cm.re).ok()?;
+                (CBig::real(s), CBig::real(c), CBig::real(d))
+            } else if cm.im.is_zero()
+                && cm.re.is_pos()
+                && cm.re.value < BfloatWrapper::one(prec).value
+            {
+                // Jacobi addition formula for complex u = x + i*y, real m in (0, 1)
+                let (snx, cnx, dnx) =
+                    crate::specfn::ellipt::jacobi_sncndn_cbig(&cu.re, &cm.re).ok()?;
+                let m_comp = BfloatWrapper::one(prec).sub(&cm.re);
+                let (sny, cny, dny) =
+                    crate::specfn::ellipt::jacobi_sncndn_cbig(&cu.im, &m_comp).ok()?;
+                let snx = CBig::real(snx);
+                let cnx = CBig::real(cnx);
+                let dnx = CBig::real(dnx);
+                let sny = CBig::real(sny);
+                let cny = CBig::real(cny);
+                let dny = CBig::real(dny);
+                let mc = CBig::real(cm.re.clone());
+                let i = CBig::new(BfloatWrapper::zero(prec), BfloatWrapper::one(prec));
+                let denom = cny
+                    .mul(&cny)
+                    .add(&mc.mul(&snx).mul(&snx).mul(&sny).mul(&sny));
+                let sn = snx
+                    .mul(&dny)
+                    .add(&i.mul(&cnx).mul(&dnx).mul(&sny).mul(&cny))
+                    .div(&denom)
+                    .ok()?;
+                let cn = cnx
+                    .mul(&cny)
+                    .sub(&i.mul(&snx).mul(&dnx).mul(&sny).mul(&dny))
+                    .div(&denom)
+                    .ok()?;
+                let dn = dnx
+                    .mul(&cny)
+                    .mul(&dny)
+                    .sub(&i.mul(&mc).mul(&snx).mul(&cnx).mul(&sny))
+                    .div(&denom)
+                    .ok()?;
+                (sn, cn, dn)
+            } else {
                 return None;
-            }
-            let (sn, cn, dn) = crate::specfn::ellipt::jacobi_sncndn_cbig(&cu.re, &cm.re).ok()?;
-            let one = BfloatWrapper::one(prec);
+            };
             let res = match k {
                 SpecialFnKind::JacobiSn => sn,
                 SpecialFnKind::JacobiCn => cn,
@@ -1145,7 +1341,7 @@ fn bfloat_eval_specfn(
                 SpecialFnKind::JacobiDc => dn.div(&cn).ok()?,
                 _ => unreachable!(),
             };
-            Some(Expr::Bfloat(res))
+            Some(res.to_expr())
         }
         _ => None,
     }

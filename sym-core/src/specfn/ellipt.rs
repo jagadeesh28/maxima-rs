@@ -86,6 +86,15 @@ pub fn carlson_rd_c64(mut x: C64, mut y: C64, mut z: C64) -> Option<C64> {
 }
 
 pub fn carlson_rc_c64(x: C64, y: C64) -> Option<C64> {
+    if y.is_zero() {
+        return None;
+    }
+    // Cauchy principal value for real x >= 0 and negative real y (Carlson 1995 eq. 2.13 / DLMF 19.25.18)
+    if y.im == 0.0 && y.re < 0.0 && x.im == 0.0 && x.re >= 0.0 {
+        let diff = x - y;
+        let w = (x.div_opt(diff)?).sqrt();
+        return Some(w * carlson_rf_c64(diff, -y, -y)?);
+    }
     carlson_rf_c64(x, y, y)
 }
 
@@ -126,7 +135,7 @@ pub fn carlson_rj_c64(mut x: C64, mut y: C64, mut z: C64, mut p: C64) -> Option<
                     - ee * C64::real(9.0 / 52.0))
                 + eb * C64::real(1.0 / 6.0)
                 + dp * (ed * C64::real(-3.0 / 22.0) + dp * C64::real(3.0 / 26.0));
-            let res = sum * C64::real(6.0) + fac * poly.div_opt(ave * ave.sqrt())?;
+            let res = sum * C64::real(3.0) + fac * poly.div_opt(ave * ave.sqrt())?;
             return if res.is_finite() { Some(res) } else { None };
         }
     }
@@ -341,6 +350,243 @@ pub fn inverse_jacobi_dn_c64(u: C64, m: C64) -> Option<C64> {
     }
     let s = ((C64::ONE - u * u).div_opt(m)?).sqrt();
     elliptic_f_c64(s.asin()?, m)
+}
+
+pub fn inverse_jacobi_ns_c64(u: C64, m: C64) -> Option<C64> {
+    inverse_jacobi_sn_c64(u.inv()?, m)
+}
+
+pub fn inverse_jacobi_nc_c64(u: C64, m: C64) -> Option<C64> {
+    inverse_jacobi_cn_c64(u.inv()?, m)
+}
+
+pub fn inverse_jacobi_nd_c64(u: C64, m: C64) -> Option<C64> {
+    inverse_jacobi_dn_c64(u.inv()?, m)
+}
+
+pub fn inverse_jacobi_sc_c64(u: C64, m: C64) -> Option<C64> {
+    if u.is_zero() {
+        return Some(C64::ZERO);
+    }
+    let u2 = u * u;
+    let rf = carlson_rf_c64(C64::ONE, C64::ONE + u2, C64::ONE + (C64::ONE - m) * u2)?;
+    let res = u * rf;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+pub fn inverse_jacobi_sd_c64(u: C64, m: C64) -> Option<C64> {
+    if u.is_zero() {
+        return Some(C64::ZERO);
+    }
+    let u2 = u * u;
+    let rf = carlson_rf_c64(C64::ONE, C64::ONE + m * u2, C64::ONE - (C64::ONE - m) * u2)?;
+    let res = u * rf;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+pub fn inverse_jacobi_cs_c64(u: C64, m: C64) -> Option<C64> {
+    inverse_jacobi_sc_c64(u.inv()?, m)
+}
+
+pub fn inverse_jacobi_ds_c64(u: C64, m: C64) -> Option<C64> {
+    inverse_jacobi_sd_c64(u.inv()?, m)
+}
+
+pub fn inverse_jacobi_cd_c64(u: C64, m: C64) -> Option<C64> {
+    if (u - C64::ONE).abs() < 1e-15 {
+        return Some(C64::ZERO);
+    }
+    let kc = elliptic_kc_c64(m)?;
+    let sn_inv = inverse_jacobi_sn_c64(u, m)?;
+    let res = kc - sn_inv;
+    if res.is_finite() { Some(res) } else { None }
+}
+
+pub fn inverse_jacobi_dc_c64(u: C64, m: C64) -> Option<C64> {
+    inverse_jacobi_cd_c64(u.inv()?, m)
+}
+
+pub fn elliptic_eu_c64(u: C64, m: C64) -> Option<C64> {
+    if u.is_zero() {
+        return Some(C64::ZERO);
+    }
+    if m.is_zero() {
+        return Some(u);
+    }
+    if (m - C64::ONE).abs() < 1e-15 {
+        return u.tanh();
+    }
+    if u.im == 0.0 && m.im == 0.0 && m.re > 0.0 && m.re < 1.0 {
+        let kc = elliptic_kc_c64(m)?;
+        let ec = elliptic_ec_c64(m)?;
+        if u.re.abs() > kc.re {
+            let period = 2.0 * kc.re;
+            let k = (u.re / period).round();
+            let rem = u.re - k * period;
+            let base = elliptic_eu_c64(C64::real(rem), m)?;
+            return Some(base + ec * C64::real(2.0 * k));
+        }
+    }
+    let (sn, cn, dn) = jacobi_sncndn_c64(u, m)?;
+    let rd = carlson_rd_c64(cn * cn, dn * dn, C64::ONE)?;
+    let res = u - m * sn * sn * sn * rd * C64::real(1.0 / 3.0);
+    if res.is_finite() { Some(res) } else { None }
+}
+
+pub fn carlson_rc_eval(x: &Expr, y: &Expr) -> Option<Expr> {
+    if x == y && !x.is_zero() {
+        return Some(Expr::div(Expr::int(1), Expr::sqrt(x.clone())));
+    }
+    if x.is_zero() && !y.is_zero() {
+        // R_C(0, y) = pi / (2 * sqrt(y))
+        return Some(Expr::div(
+            Expr::pi(),
+            Expr::mul(Expr::int(2), Expr::sqrt(y.clone())),
+        ));
+    }
+    // R_C(((1+u)/2)^2, u) = log(u) / (u - 1)
+    if let Expr::Pow(base, exp) = x
+        && matches!(exp.as_ref(), Expr::Const(r) if *r == crate::rational::BigRational::from_integer(2.into()))
+    {
+        let expected =
+            crate::simp::simp(&Expr::div(Expr::add(Expr::int(1), y.clone()), Expr::int(2)));
+        if crate::simp::simp(&Expr::sub(base.as_ref().clone(), expected)).is_zero() && !y.is_one() {
+            return Some(Expr::div(
+                Expr::ln(y.clone()),
+                Expr::sub(y.clone(), Expr::int(1)),
+            ));
+        }
+    }
+    // Exact positive rationals x, y:
+    if let (Expr::Const(rx), Expr::Const(ry)) = (x, y) {
+        use num_traits::Signed;
+        if rx.is_positive() && ry.is_positive() {
+            if rx > ry {
+                // R_C(x, y) = log((sqrt(x) + sqrt(x - y)) / sqrt(y)) / sqrt(x - y)
+                let diff = Expr::constant(rx - ry);
+                let sd = Expr::sqrt(diff);
+                let sx = Expr::sqrt(x.clone());
+                let sy = Expr::sqrt(y.clone());
+                return Some(Expr::div(
+                    Expr::ln(Expr::div(Expr::add(sx, sd.clone()), sy)),
+                    sd,
+                ));
+            } else if ry > rx {
+                // R_C(x, y) = acos(sqrt(x / y)) / sqrt(y - x)
+                let diff = Expr::constant(ry - rx);
+                return Some(Expr::div(
+                    Expr::acos(Expr::sqrt(Expr::constant(rx / ry))),
+                    Expr::sqrt(diff),
+                ));
+            }
+        }
+        // Negative real y, positive real x: R_C(x, -a) = log((sqrt(x+a)+sqrt(x))/sqrt(a)) / sqrt(x+a)
+        if rx.is_positive() && ry.is_negative() {
+            let a = -ry;
+            let sum = rx + &a;
+            let ratio = rx / &sum;
+            let s_ratio = Expr::sqrt(Expr::constant(ratio));
+            let inner = carlson_rc_eval(&Expr::constant(sum), &Expr::constant(a))?;
+            return Some(Expr::mul(s_ratio, inner));
+        }
+    }
+    None
+}
+
+pub fn carlson_rf_eval(x: &Expr, y: &Expr, z: &Expr) -> Option<Expr> {
+    if x == y && y == z && !x.is_zero() {
+        return Some(Expr::div(Expr::int(1), Expr::sqrt(x.clone())));
+    }
+    None
+}
+
+pub fn carlson_rd_eval(x: &Expr, y: &Expr, z: &Expr) -> Option<Expr> {
+    if x == y && y == z && !x.is_zero() {
+        return Some(Expr::pow(
+            x.clone(),
+            Expr::constant(crate::rational::BigRational::new((-3).into(), 2.into())),
+        ));
+    }
+    None
+}
+
+pub fn carlson_rj_eval(x: &Expr, y: &Expr, z: &Expr, p: &Expr) -> Option<Expr> {
+    if x == y && y == z && z == p && !x.is_zero() {
+        return Some(Expr::pow(
+            x.clone(),
+            Expr::constant(crate::rational::BigRational::new((-3).into(), 2.into())),
+        ));
+    }
+    None
+}
+
+pub fn elliptic_eu_eval(u: &Expr, m: &Expr) -> Option<Expr> {
+    if u.is_zero() {
+        return Some(Expr::int(0));
+    }
+    if m.is_zero() {
+        return Some(u.clone());
+    }
+    if m.is_one() {
+        return Some(Expr::tanh(u.clone()));
+    }
+    None
+}
+
+pub fn inverse_jacobi_eval(kind: SpecialFnKind, u: &Expr, m: &Expr) -> Option<Expr> {
+    match kind {
+        SpecialFnKind::InverseJacobiSn => {
+            if u.is_zero() {
+                return Some(Expr::int(0));
+            }
+            if u.is_one() {
+                return Some(Expr::special_fn(SpecialFnKind::EllipticKc, vec![m.clone()]));
+            }
+            if m.is_zero() {
+                return Some(Expr::asin(u.clone()));
+            }
+            if m.is_one() {
+                return Some(Expr::Call("atanh".to_string(), vec![u.clone()]));
+            }
+        }
+        SpecialFnKind::InverseJacobiCn => {
+            if u.is_one() {
+                return Some(Expr::int(0));
+            }
+            if u.is_zero() {
+                return Some(Expr::special_fn(SpecialFnKind::EllipticKc, vec![m.clone()]));
+            }
+            if m.is_zero() {
+                return Some(Expr::acos(u.clone()));
+            }
+            if m.is_one() {
+                return Some(Expr::Call("asech".to_string(), vec![u.clone()]));
+            }
+        }
+        SpecialFnKind::InverseJacobiDn if u.is_one() => {
+            return Some(Expr::int(0));
+        }
+        SpecialFnKind::InverseJacobiSc | SpecialFnKind::InverseJacobiSd if u.is_zero() => {
+            return Some(Expr::int(0));
+        }
+        SpecialFnKind::InverseJacobiNs
+        | SpecialFnKind::InverseJacobiNc
+        | SpecialFnKind::InverseJacobiNd
+        | SpecialFnKind::InverseJacobiCd
+        | SpecialFnKind::InverseJacobiDc
+            if u.is_one() =>
+        {
+            return Some(Expr::int(0));
+        }
+        SpecialFnKind::InverseJacobiSc if m.is_zero() => {
+            return Some(Expr::atan(u.clone()));
+        }
+        SpecialFnKind::InverseJacobiSd if m.is_zero() => {
+            return Some(Expr::asin(u.clone()));
+        }
+        _ => {}
+    }
+    None
 }
 
 // =========================================================================
@@ -1150,4 +1396,478 @@ pub fn elliptic_ec_cbig(
     let kc = pi.div(&two.mul(&a))?;
     let res = kc.mul(&one.sub(&c_sum.div(&two)?));
     Ok(res.with_prec(prec))
+}
+
+// =========================================================================
+// Carlson symmetric forms & incomplete elliptic / inverse Jacobi (CBig)
+// =========================================================================
+
+#[cfg(feature = "bfloat")]
+pub fn carlson_rf_cbig(
+    x: &crate::complex::numeric::CBig,
+    y: &crate::complex::numeric::CBig,
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = x.prec().max(y.prec()).max(z.prec());
+    let wp = prec + 24;
+    let mut x = CBig::new(x.re.with_prec(wp), x.im.with_prec(wp));
+    let mut y = CBig::new(y.re.with_prec(wp), y.im.with_prec(wp));
+    let mut z = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let three = CBig::real(BfloatWrapper::from_i64(3, wp));
+    let four = CBig::real(BfloatWrapper::from_i64(4, wp));
+    let c10 = CBig::real(BfloatWrapper::from_i64(10, wp));
+    let c14 = CBig::real(BfloatWrapper::from_i64(14, wp));
+    let c24 = CBig::real(BfloatWrapper::from_i64(24, wp));
+    let c44 = CBig::real(BfloatWrapper::from_i64(44, wp));
+    // Convergence threshold: error is O(max_d^6), so max_d < 10^(-(wp/6 + 2))
+    let exp_tol = (wp / 6) + 2;
+    let tol = BfloatWrapper::parse(&format!("1e-{exp_tol}"), wp)?;
+    for _ in 0..80 {
+        if crate::cancel::is_cancelled() {
+            return Err("cancelled".into());
+        }
+        let sx = x.sqrt()?;
+        let sy = y.sqrt()?;
+        let sz = z.sqrt()?;
+        let lam = sx.mul(&sy.add(&sz)).add(&sy.mul(&sz));
+        x = x.add(&lam).div(&four)?;
+        y = y.add(&lam).div(&four)?;
+        z = z.add(&lam).div(&four)?;
+        let ave = x.add(&y).add(&z).div(&three)?;
+        if ave.is_zero() {
+            return Err("carlson_rf_cbig: degenerate zero average".into());
+        }
+        let dx = ave.sub(&x).div(&ave)?;
+        let dy = ave.sub(&y).div(&ave)?;
+        let dz = ave.sub(&z).div(&ave)?;
+        let max_d = dx.abs()?.value.max(dy.abs()?.value).max(dz.abs()?.value);
+        if max_d < tol.value {
+            let e2 = dx.mul(&dy).sub(&dz.mul(&dz));
+            let e3 = dx.mul(&dy).mul(&dz);
+            let poly = one
+                .sub(&e2.div(&c10)?)
+                .add(&e3.div(&c14)?)
+                .add(&e2.mul(&e2).div(&c24)?)
+                .sub(&e2.mul(&e3).mul(&three).div(&c44)?);
+            let res = poly.div(&ave.sqrt()?)?;
+            return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+        }
+    }
+    Err("carlson_rf_cbig: did not converge".into())
+}
+
+#[cfg(feature = "bfloat")]
+pub fn carlson_rc_cbig(
+    x: &crate::complex::numeric::CBig,
+    y: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    if y.is_zero() {
+        return Err("carlson_rc: pole at y=0".into());
+    }
+    // Cauchy principal value for real x >= 0 and negative real y (Carlson 1995 eq. 2.13 / DLMF 19.25.18)
+    if y.im.is_zero() && y.re.is_neg() && x.im.is_zero() && !x.re.is_neg() {
+        let diff = x.sub(y);
+        let w = x.div(&diff)?.sqrt()?;
+        let neg_y = y.neg();
+        return Ok(w.mul(&carlson_rf_cbig(&diff, &neg_y, &neg_y)?));
+    }
+    carlson_rf_cbig(x, y, y)
+}
+
+#[cfg(feature = "bfloat")]
+pub fn carlson_rd_cbig(
+    x: &crate::complex::numeric::CBig,
+    y: &crate::complex::numeric::CBig,
+    z: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = x.prec().max(y.prec()).max(z.prec());
+    let wp = prec + 24;
+    let mut x = CBig::new(x.re.with_prec(wp), x.im.with_prec(wp));
+    let mut y = CBig::new(y.re.with_prec(wp), y.im.with_prec(wp));
+    let mut z = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    let mut sum = CBig::real(BfloatWrapper::zero(wp));
+    let mut fac = CBig::real(BfloatWrapper::one(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let two = CBig::real(BfloatWrapper::from_i64(2, wp));
+    let three = CBig::real(BfloatWrapper::from_i64(3, wp));
+    let four = CBig::real(BfloatWrapper::from_i64(4, wp));
+    let five = CBig::real(BfloatWrapper::from_i64(5, wp));
+    let six = CBig::real(BfloatWrapper::from_i64(6, wp));
+    let c9 = CBig::real(BfloatWrapper::from_i64(9, wp));
+    let c14 = CBig::real(BfloatWrapper::from_i64(14, wp));
+    let c22 = CBig::real(BfloatWrapper::from_i64(22, wp));
+    let c26 = CBig::real(BfloatWrapper::from_i64(26, wp));
+    let c52 = CBig::real(BfloatWrapper::from_i64(52, wp));
+    let c88 = CBig::real(BfloatWrapper::from_i64(88, wp));
+    let exp_tol = (wp / 6) + 2;
+    let tol = BfloatWrapper::parse(&format!("1e-{exp_tol}"), wp)?;
+    for _ in 0..80 {
+        if crate::cancel::is_cancelled() {
+            return Err("cancelled".into());
+        }
+        let sx = x.sqrt()?;
+        let sy = y.sqrt()?;
+        let sz = z.sqrt()?;
+        let lam = sx.mul(&sy.add(&sz)).add(&sy.mul(&sz));
+        sum = sum.add(&fac.div(&sz.mul(&z.add(&lam)))?);
+        fac = fac.div(&four)?;
+        x = x.add(&lam).div(&four)?;
+        y = y.add(&lam).div(&four)?;
+        z = z.add(&lam).div(&four)?;
+        let ave = x.add(&y).add(&z.mul(&three)).div(&five)?;
+        if ave.is_zero() {
+            return Err("carlson_rd_cbig: degenerate zero average".into());
+        }
+        let dx = ave.sub(&x).div(&ave)?;
+        let dy = ave.sub(&y).div(&ave)?;
+        let dz = ave.sub(&z).div(&ave)?;
+        let max_d = dx.abs()?.value.max(dy.abs()?.value).max(dz.abs()?.value);
+        if max_d < tol.value {
+            let ea = dx.mul(&dy);
+            let eb = dz.mul(&dz);
+            let ec = ea.sub(&eb);
+            let ed = ea.sub(&eb.mul(&six));
+            let ee = ed.add(&ec.mul(&two));
+            let t1 = ed.mul(
+                &three
+                    .neg()
+                    .div(&c14)?
+                    .add(&dz.mul(&c9).div(&c88)?)
+                    .sub(&dz.mul(&ee).mul(&c9).div(&c52)?),
+            );
+            let t2 = dz.mul(
+                &ee.div(&six)?.add(
+                    &dz.mul(
+                        &ec.mul(&c9.neg())
+                            .div(&c22)?
+                            .add(&dz.mul(&ea).mul(&three).div(&c26)?),
+                    ),
+                ),
+            );
+            let poly = one.add(&t1).add(&t2);
+            let res = sum
+                .mul(&three)
+                .add(&fac.mul(&poly).div(&ave.mul(&ave.sqrt()?))?);
+            return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+        }
+    }
+    Err("carlson_rd_cbig: did not converge".into())
+}
+
+#[cfg(feature = "bfloat")]
+pub fn carlson_rj_cbig(
+    x: &crate::complex::numeric::CBig,
+    y: &crate::complex::numeric::CBig,
+    z: &crate::complex::numeric::CBig,
+    p: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = x.prec().max(y.prec()).max(z.prec()).max(p.prec());
+    let wp = prec + 24;
+    let mut x = CBig::new(x.re.with_prec(wp), x.im.with_prec(wp));
+    let mut y = CBig::new(y.re.with_prec(wp), y.im.with_prec(wp));
+    let mut z = CBig::new(z.re.with_prec(wp), z.im.with_prec(wp));
+    let mut p = CBig::new(p.re.with_prec(wp), p.im.with_prec(wp));
+    let mut sum = CBig::real(BfloatWrapper::zero(wp));
+    let mut fac = CBig::real(BfloatWrapper::one(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let two = CBig::real(BfloatWrapper::from_i64(2, wp));
+    let three = CBig::real(BfloatWrapper::from_i64(3, wp));
+    let four = CBig::real(BfloatWrapper::from_i64(4, wp));
+    let five = CBig::real(BfloatWrapper::from_i64(5, wp));
+    let six = CBig::real(BfloatWrapper::from_i64(6, wp));
+    let c9 = CBig::real(BfloatWrapper::from_i64(9, wp));
+    let c14 = CBig::real(BfloatWrapper::from_i64(14, wp));
+    let c22 = CBig::real(BfloatWrapper::from_i64(22, wp));
+    let c26 = CBig::real(BfloatWrapper::from_i64(26, wp));
+    let c52 = CBig::real(BfloatWrapper::from_i64(52, wp));
+    let c88 = CBig::real(BfloatWrapper::from_i64(88, wp));
+    let exp_tol = (wp / 6) + 2;
+    let tol = BfloatWrapper::parse(&format!("1e-{exp_tol}"), wp)?;
+    for _ in 0..80 {
+        if crate::cancel::is_cancelled() {
+            return Err("cancelled".into());
+        }
+        let sx = x.sqrt()?;
+        let sy = y.sqrt()?;
+        let sz = z.sqrt()?;
+        let lam = sx.mul(&sy.add(&sz)).add(&sy.mul(&sz));
+        let alpha = p.mul(&sx.add(&sy).add(&sz)).add(&sx.mul(&sy).mul(&sz));
+        let alpha2 = alpha.mul(&alpha);
+        let p_lam = p.add(&lam);
+        let beta = p.mul(&p_lam).mul(&p_lam);
+        sum = sum.add(&fac.mul(&carlson_rc_cbig(&alpha2, &beta)?));
+        fac = fac.div(&four)?;
+        x = x.add(&lam).div(&four)?;
+        y = y.add(&lam).div(&four)?;
+        z = z.add(&lam).div(&four)?;
+        p = p.add(&lam).div(&four)?;
+        let ave = x.add(&y).add(&z).add(&p.mul(&two)).div(&five)?;
+        if ave.is_zero() {
+            return Err("carlson_rj_cbig: degenerate zero average".into());
+        }
+        let dx = ave.sub(&x).div(&ave)?;
+        let dy = ave.sub(&y).div(&ave)?;
+        let dz = ave.sub(&z).div(&ave)?;
+        let dp = ave.sub(&p).div(&ave)?;
+        let max_d = dx
+            .abs()?
+            .value
+            .max(dy.abs()?.value)
+            .max(dz.abs()?.value)
+            .max(dp.abs()?.value);
+        if max_d < tol.value {
+            let ea = dx.mul(&dy.add(&dz)).add(&dy.mul(&dz));
+            let eb = dx.mul(&dy).mul(&dz);
+            let ec = dp.mul(&dp);
+            let ed = ea.sub(&ec.mul(&three));
+            let ee = eb.add(&dp.mul(&two).mul(&ea.sub(&ec)));
+            let poly = one
+                .add(
+                    &ed.mul(
+                        &three
+                            .neg()
+                            .div(&c14)?
+                            .add(&ed.mul(&c9).div(&c88)?)
+                            .sub(&ee.mul(&c9).div(&c52)?),
+                    ),
+                )
+                .add(&eb.div(&six)?)
+                .add(
+                    &dp.mul(
+                        &ed.mul(&three.neg())
+                            .div(&c22)?
+                            .add(&dp.mul(&three).div(&c26)?),
+                    ),
+                );
+            let res = sum
+                .mul(&three)
+                .add(&fac.mul(&poly).div(&ave.mul(&ave.sqrt()?))?);
+            return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+        }
+    }
+    Err("carlson_rj_cbig: did not converge".into())
+}
+
+#[cfg(feature = "bfloat")]
+pub fn elliptic_f_cbig(
+    phi: &crate::complex::numeric::CBig,
+    m: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = phi.prec().max(m.prec());
+    let wp = prec + 24;
+    let phiw = CBig::new(phi.re.with_prec(wp), phi.im.with_prec(wp));
+    let mw = CBig::new(m.re.with_prec(wp), m.im.with_prec(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    if phiw.is_zero() {
+        return Ok(CBig::real(BfloatWrapper::zero(prec)));
+    }
+    if mw.is_zero() {
+        return Ok(CBig::new(phiw.re.with_prec(prec), phiw.im.with_prec(prec)));
+    }
+    let s = phiw.sin()?;
+    let c = phiw.cos()?;
+    let rf = carlson_rf_cbig(&c.mul(&c), &one.sub(&mw.mul(&s).mul(&s)), &one)?;
+    let res = s.mul(&rf);
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn elliptic_e_cbig(
+    phi: &crate::complex::numeric::CBig,
+    m: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = phi.prec().max(m.prec());
+    let wp = prec + 24;
+    let phiw = CBig::new(phi.re.with_prec(wp), phi.im.with_prec(wp));
+    let mw = CBig::new(m.re.with_prec(wp), m.im.with_prec(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let three = CBig::real(BfloatWrapper::from_i64(3, wp));
+    if phiw.is_zero() {
+        return Ok(CBig::real(BfloatWrapper::zero(prec)));
+    }
+    if mw.is_zero() {
+        return Ok(CBig::new(phiw.re.with_prec(prec), phiw.im.with_prec(prec)));
+    }
+    let s = phiw.sin()?;
+    let c = phiw.cos()?;
+    let s2 = s.mul(&s);
+    let c2 = c.mul(&c);
+    let y = one.sub(&mw.mul(&s2));
+    let rf = carlson_rf_cbig(&c2, &y, &one)?;
+    let rd = carlson_rd_cbig(&c2, &y, &one)?;
+    let res = s.mul(&rf).sub(&mw.mul(&s).mul(&s2).mul(&rd).div(&three)?);
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn elliptic_pi_cbig(
+    n: &crate::complex::numeric::CBig,
+    phi: &crate::complex::numeric::CBig,
+    m: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = n.prec().max(phi.prec()).max(m.prec());
+    let wp = prec + 24;
+    let nw = CBig::new(n.re.with_prec(wp), n.im.with_prec(wp));
+    let phiw = CBig::new(phi.re.with_prec(wp), phi.im.with_prec(wp));
+    let mw = CBig::new(m.re.with_prec(wp), m.im.with_prec(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let three = CBig::real(BfloatWrapper::from_i64(3, wp));
+    if phiw.is_zero() {
+        return Ok(CBig::real(BfloatWrapper::zero(prec)));
+    }
+    if nw.is_zero() {
+        return elliptic_f_cbig(phi, m);
+    }
+    let s = phiw.sin()?;
+    let c = phiw.cos()?;
+    let s2 = s.mul(&s);
+    let c2 = c.mul(&c);
+    let y = one.sub(&mw.mul(&s2));
+    let p = one.sub(&nw.mul(&s2));
+    let rf = carlson_rf_cbig(&c2, &y, &one)?;
+    let rj = carlson_rj_cbig(&c2, &y, &one, &p)?;
+    let res = s.mul(&rf).add(&nw.mul(&s).mul(&s2).mul(&rj).div(&three)?);
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn elliptic_eu_cbig(
+    u: &crate::complex::numeric::CBig,
+    m: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = u.prec().max(m.prec());
+    let wp = prec + 24;
+    let uw = CBig::new(u.re.with_prec(wp), u.im.with_prec(wp));
+    let mw = CBig::new(m.re.with_prec(wp), m.im.with_prec(wp));
+    if uw.is_zero() {
+        return Ok(CBig::real(BfloatWrapper::zero(prec)));
+    }
+    if mw.is_zero() {
+        return Ok(CBig::new(uw.re.with_prec(prec), uw.im.with_prec(prec)));
+    }
+    if uw.im.is_zero() && mw.im.is_zero() {
+        let (sn, cn, dn) = jacobi_sncndn_cbig(&uw.re, &mw.re)?;
+        let sn_c = CBig::real(sn);
+        let cn_c = CBig::real(cn);
+        let dn_c = CBig::real(dn);
+        let one = CBig::real(BfloatWrapper::one(wp));
+        let three = CBig::real(BfloatWrapper::from_i64(3, wp));
+        let rd = carlson_rd_cbig(&cn_c.mul(&cn_c), &dn_c.mul(&dn_c), &one)?;
+        let res = uw.sub(&mw.mul(&sn_c).mul(&sn_c).mul(&sn_c).mul(&rd).div(&three)?);
+        return Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)));
+    }
+    Err("elliptic_eu_cbig: complex arguments unsupported".into())
+}
+
+#[cfg(feature = "bfloat")]
+pub fn inverse_jacobi_sn_cbig(
+    u: &crate::complex::numeric::CBig,
+    m: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    if u.is_zero() {
+        return Ok(crate::complex::numeric::CBig::real(
+            crate::bfloat::BfloatWrapper::zero(u.prec().max(m.prec())),
+        ));
+    }
+    elliptic_f_cbig(&u.asin()?, m)
+}
+
+#[cfg(feature = "bfloat")]
+pub fn inverse_jacobi_cn_cbig(
+    u: &crate::complex::numeric::CBig,
+    m: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    elliptic_f_cbig(&u.acos()?, m)
+}
+
+#[cfg(feature = "bfloat")]
+pub fn inverse_jacobi_dn_cbig(
+    u: &crate::complex::numeric::CBig,
+    m: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    let one = crate::complex::numeric::CBig::real(crate::bfloat::BfloatWrapper::one(
+        u.prec().max(m.prec()),
+    ));
+    let s = one.sub(&u.mul(u)).div(m)?.sqrt()?;
+    elliptic_f_cbig(&s.asin()?, m)
+}
+
+#[cfg(feature = "bfloat")]
+pub fn inverse_jacobi_sc_cbig(
+    u: &crate::complex::numeric::CBig,
+    m: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = u.prec().max(m.prec());
+    if u.is_zero() {
+        return Ok(CBig::real(BfloatWrapper::zero(prec)));
+    }
+    let wp = prec + 24;
+    let uw = CBig::new(u.re.with_prec(wp), u.im.with_prec(wp));
+    let mw = CBig::new(m.re.with_prec(wp), m.im.with_prec(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let u2 = uw.mul(&uw);
+    let rf = carlson_rf_cbig(&one, &one.add(&u2), &one.add(&one.sub(&mw).mul(&u2)))?;
+    let res = uw.mul(&rf);
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn inverse_jacobi_sd_cbig(
+    u: &crate::complex::numeric::CBig,
+    m: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = u.prec().max(m.prec());
+    if u.is_zero() {
+        return Ok(CBig::real(BfloatWrapper::zero(prec)));
+    }
+    let wp = prec + 24;
+    let uw = CBig::new(u.re.with_prec(wp), u.im.with_prec(wp));
+    let mw = CBig::new(m.re.with_prec(wp), m.im.with_prec(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let u2 = uw.mul(&uw);
+    let rf = carlson_rf_cbig(
+        &one,
+        &one.add(&mw.mul(&u2)),
+        &one.sub(&one.sub(&mw).mul(&u2)),
+    )?;
+    let res = uw.mul(&rf);
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
+}
+
+#[cfg(feature = "bfloat")]
+pub fn inverse_jacobi_cd_cbig(
+    u: &crate::complex::numeric::CBig,
+    m: &crate::complex::numeric::CBig,
+) -> Result<crate::complex::numeric::CBig, String> {
+    use crate::bfloat::BfloatWrapper;
+    use crate::complex::numeric::CBig;
+    let prec = u.prec().max(m.prec());
+    let wp = prec + 24;
+    let uw = CBig::new(u.re.with_prec(wp), u.im.with_prec(wp));
+    let mw = CBig::new(m.re.with_prec(wp), m.im.with_prec(wp));
+    let zero = CBig::real(BfloatWrapper::zero(wp));
+    let one = CBig::real(BfloatWrapper::one(wp));
+    let kc = carlson_rf_cbig(&zero, &one.sub(&mw), &one)?;
+    let sn_inv = inverse_jacobi_sn_cbig(&uw, &mw)?;
+    let res = kc.sub(&sn_inv);
+    Ok(CBig::new(res.re.with_prec(prec), res.im.with_prec(prec)))
 }

@@ -467,7 +467,14 @@ pub fn limit_dir(expr: &Expr, var: &str, point: &Expr, dir: LimitDir) -> Option<
     }
     #[cfg(not(feature = "assume"))]
     {
-        limit_at_depth(expr, var, point, dir, 0)
+        limit_at_depth(expr, var, point, dir, 0).map(normalize_limit_result)
+    }
+}
+
+fn normalize_limit_result(res: Expr) -> Expr {
+    match res {
+        Expr::Exp(inner) if inner.is_one() => Expr::e(),
+        other => other,
     }
 }
 
@@ -542,10 +549,10 @@ pub fn limit_dir_with_assumptions(
     }
     // Special/step/atan2/oscillatory/complex-exp checks with assumptions
     if let Some(res) = limit_special_rules(&expr, var, point, dir, assumptions, 0) {
-        return Some(res);
+        return Some(normalize_limit_result(res));
     }
     if let Some(res) = limit_at_depth_ctx(&expr, var, point, dir, 0, assumptions) {
-        return Some(res);
+        return Some(normalize_limit_result(res));
     }
     None
 }
@@ -1875,6 +1882,18 @@ fn limit_special_rules(
         match (kind, args.as_slice()) {
             (crate::specfn::SpecialFnKind::Gamma, [arg]) => {
                 let rewritten = Expr::Call("gamma".into(), vec![arg.clone()]);
+                return limit_special_rules(
+                    &rewritten,
+                    var,
+                    point,
+                    dir,
+                    #[cfg(feature = "assume")]
+                    assumptions,
+                    depth + 1,
+                );
+            }
+            (crate::specfn::SpecialFnKind::LogGamma, [arg]) => {
+                let rewritten = Expr::Call("log_gamma".into(), vec![arg.clone()]);
                 return limit_special_rules(
                     &rewritten,
                     var,
@@ -3883,12 +3902,50 @@ fn try_direct_subst_limit(expr: &Expr, var: &str, point: &Expr) -> Option<Expr> 
             }
             #[cfg(feature = "specfn")]
             Expr::SpecialFn(kind, args) => match kind {
-                crate::specfn::SpecialFnKind::Zeta
-                | crate::specfn::SpecialFnKind::Hstep
+                crate::specfn::SpecialFnKind::Gamma if args.len() == 1 => {
+                    let na = crate::simp::simp(&safe_subst(&args[0], var, pt, depth + 1)?);
+                    if let Expr::Const(r) = &na
+                        && Rat::is_integer(r)
+                        && !num_traits::Signed::is_positive(r)
+                    {
+                        return None; // pole at 0, -1, -2, ...
+                    }
+                    if is_inf_like(&na) || is_zero_infinitesimal(&na) {
+                        return None;
+                    }
+                    Some(
+                        crate::specfn::gamma::gamma_eval(&na)
+                            .unwrap_or_else(|| Expr::SpecialFn(*kind, vec![na])),
+                    )
+                }
+                crate::specfn::SpecialFnKind::LogGamma if args.len() == 1 => {
+                    let na = crate::simp::simp(&safe_subst(&args[0], var, pt, depth + 1)?);
+                    if let Expr::Const(r) = &na
+                        && !num_traits::Signed::is_positive(r)
+                    {
+                        return None;
+                    }
+                    if is_inf_like(&na) || is_zero_infinitesimal(&na) {
+                        return None;
+                    }
+                    Some(
+                        crate::specfn::gamma::log_gamma_eval(&na)
+                            .unwrap_or_else(|| Expr::SpecialFn(*kind, vec![na])),
+                    )
+                }
+                crate::specfn::SpecialFnKind::Zeta if args.len() == 1 => {
+                    let na = crate::simp::simp(&safe_subst(&args[0], var, pt, depth + 1)?);
+                    if na.is_one() || is_inf_like(&na) {
+                        return None;
+                    }
+                    Some(
+                        crate::specfn::zeta::zeta_eval(&na)
+                            .unwrap_or_else(|| Expr::SpecialFn(*kind, vec![na])),
+                    )
+                }
+                crate::specfn::SpecialFnKind::Hstep
                 | crate::specfn::SpecialFnKind::UnitStep
                 | crate::specfn::SpecialFnKind::Sinc
-                | crate::specfn::SpecialFnKind::Gamma
-                | crate::specfn::SpecialFnKind::LogGamma
                 | crate::specfn::SpecialFnKind::ExpIntegralEi
                 | crate::specfn::SpecialFnKind::ExpIntegralSi
                 | crate::specfn::SpecialFnKind::ExpIntegralShi

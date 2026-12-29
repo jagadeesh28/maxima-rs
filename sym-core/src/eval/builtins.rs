@@ -4738,6 +4738,21 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                             let p1 = crate::simp::simp(&Expr::add(inner, Expr::int(1)));
                             Expr::gamma(p1)
                         }
+                        Expr::Call(name, args) if name == "double_factorial" && args.len() == 1 => {
+                            let z = fact_to_gamma(&args[0]);
+                            let z2 = Expr::div(z.clone(), Expr::int(2));
+                            let exp_pi = Expr::div(
+                                Expr::sub(Expr::cos(Expr::mul(Expr::pi(), z)), Expr::int(1)),
+                                Expr::int(4),
+                            );
+                            Expr::mul(
+                                Expr::mul(
+                                    Expr::pow(Expr::int(2), z2.clone()),
+                                    Expr::pow(Expr::div(Expr::pi(), Expr::int(2)), exp_pi),
+                                ),
+                                Expr::gamma(Expr::add(z2, Expr::int(1))),
+                            )
+                        }
                         Expr::Add(a, b) => Expr::add(fact_to_gamma(a), fact_to_gamma(b)),
                         Expr::Sub(a, b) => Expr::sub(fact_to_gamma(a), fact_to_gamma(b)),
                         Expr::Mul(a, b) => Expr::mul(fact_to_gamma(a), fact_to_gamma(b)),
@@ -4825,30 +4840,205 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     }
                 }
                 #[cfg(feature = "bfloat")]
-                if let Expr::Bfloat(bf) = &re
-                    && bf.value.clone().fract() == dashu_float::DBig::ZERO
                 {
-                    if bf.is_neg() {
-                        return Err(EvalError::Runtime(
-                            "factorial: negative integer pole".into(),
-                        ));
-                    }
-                    let n = bf.to_f64();
-                    if (0.0..=170.0).contains(&n) {
-                        let fact = crate::rational::Rat::factorial(
-                            &num_rational::BigRational::from_integer((n as i64).into()),
-                        );
-                        if let Some(f) = fact {
-                            let prec = env.get_fpprec();
-                            if let Ok(bw) = crate::bfloat::BfloatWrapper::from_rational(&f, prec) {
-                                return Ok(Value::Expr(Expr::Bfloat(bw)));
+                    let bf_opt = match &re {
+                        Expr::Bfloat(bf) => Some(bf.clone()),
+                        Expr::Neg(inner) => match inner.as_ref() {
+                            Expr::Bfloat(bf) => Some(bf.neg()),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    if let Some(bf) = bf_opt {
+                        let is_int = bf.value.clone().fract() == dashu_float::DBig::ZERO;
+                        if is_int {
+                            if bf.is_neg() {
+                                return Err(EvalError::Runtime(
+                                    "factorial: negative integer pole".into(),
+                                ));
+                            }
+                            let n = bf.to_f64();
+                            if (0.0..=170.0).contains(&n)
+                                && let Some(f) = crate::rational::Rat::factorial(
+                                    &num_rational::BigRational::from_integer((n as i64).into()),
+                                )
+                            {
+                                let prec = env.get_fpprec();
+                                if let Ok(bw) =
+                                    crate::bfloat::BfloatWrapper::from_rational(&f, prec)
+                                {
+                                    return Ok(Value::Expr(Expr::Bfloat(bw)));
+                                }
                             }
                         }
+                        let prec = env.get_fpprec().max(bf.prec);
+                        let one = crate::bfloat::BfloatWrapper::one(prec);
+                        let z = crate::complex::numeric::CBig::real(bf.with_prec(prec).add(&one));
+                        if let Ok(res) = crate::specfn::gamma::gamma_cbig(&z) {
+                            return Ok(Value::Expr(res.to_expr()));
+                        }
+                    }
+                }
+                let fact_expand =
+                    matches!(env.get_var("factorial_expand"), Some(Value::Bool(true)))
+                        || matches!(
+                            env.get_var("factorial_expand"),
+                            Some(Value::Expr(Expr::Var(s))) | Some(Value::Symbol(s)) if s == "true"
+                        );
+                if fact_expand
+                    && let Some((base, shift)) = split_expr_plus_int(&re)
+                    && (1..=10).contains(&shift.abs())
+                {
+                    if shift > 0 {
+                        let mut acc = Expr::factorial(base.clone());
+                        for k in 1..=shift {
+                            acc = Expr::mul(acc, Expr::add(base.clone(), Expr::int(k)));
+                        }
+                        return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                            &acc,
+                            &env.simp_ctx(),
+                        )));
+                    } else {
+                        let m = -shift;
+                        let mut den = base.clone();
+                        for k in 1..m {
+                            den = Expr::mul(den, Expr::sub(base.clone(), Expr::int(k)));
+                        }
+                        return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                            &Expr::div(Expr::factorial(base), den),
+                            &env.simp_ctx(),
+                        )));
                     }
                 }
                 Ok(Value::Expr(Expr::factorial(re)))
             }
             _ => Err(EvalError::Runtime("factorial expects 1 arg".into())),
+        },
+        #[cfg(feature = "specfn")]
+        "double_factorial" => match args.as_slice() {
+            [v] => {
+                if env.listarith
+                    && let Value::List(items) = v
+                {
+                    let mut out = Vec::with_capacity(items.len());
+                    for it in items {
+                        out.push(call_builtin(env, "double_factorial", vec![it.clone()])?);
+                    }
+                    return Ok(Value::List(out));
+                }
+                let Some(e) = v.as_expr() else {
+                    return Ok(Value::Call("double_factorial".to_string(), args));
+                };
+                let re = env.resolve_expr(&e);
+                // Exact integer double factorial
+                let int_val = match &re {
+                    Expr::Const(r) if crate::rational::Rat::is_integer(r) => {
+                        num_traits::ToPrimitive::to_i64(&r.to_integer())
+                    }
+                    Expr::Neg(inner) => match inner.as_ref() {
+                        Expr::Const(r) if crate::rational::Rat::is_integer(r) => {
+                            num_traits::ToPrimitive::to_i64(&r.to_integer()).map(|n| -n)
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(n) = int_val {
+                    match crate::specfn::gamma::double_factorial_int(n) {
+                        Ok(Some(r)) => return Ok(Value::Expr(Expr::constant(r))),
+                        Err(msg) => return Err(EvalError::Runtime(msg.into())),
+                        Ok(None) => {}
+                    }
+                }
+                // Bfloat argument
+                #[cfg(feature = "bfloat")]
+                {
+                    let bf_opt = match &re {
+                        Expr::Bfloat(bf) => Some(bf.clone()),
+                        Expr::Neg(inner) => match inner.as_ref() {
+                            Expr::Bfloat(bf) => Some(bf.neg()),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    if let Some(bf) = bf_opt {
+                        let prec = env.get_fpprec().max(bf.prec);
+                        let z = crate::complex::numeric::CBig::real(bf.with_prec(prec));
+                        return match crate::specfn::gamma::double_factorial_cbig(&z) {
+                            Ok(res) => Ok(Value::Expr(res.to_expr())),
+                            Err(msg) => Err(EvalError::Runtime(msg)),
+                        };
+                    }
+                }
+                // Complex / float evaluation when numer: true
+                if env.is_numer()
+                    && let Some((re_f, im_f)) = crate::complex::eval_complex_f64(&re)
+                {
+                    let c = crate::complex::C64::new(re_f, im_f);
+                    if let Some(res) = crate::specfn::gamma::double_factorial_c64(c)
+                        && let Some(out) = res.to_expr()
+                    {
+                        return Ok(Value::Expr(out));
+                    } else if im_f == 0.0
+                        && re_f.fract() == 0.0
+                        && re_f < 0.0
+                        && (re_f as i64) % 2 == 0
+                    {
+                        return Err(EvalError::Runtime(
+                            "double_factorial: pole at negative even integer".into(),
+                        ));
+                    }
+                }
+                // factorial_expand: true rules for double_factorial
+                let fact_expand =
+                    matches!(env.get_var("factorial_expand"), Some(Value::Bool(true)))
+                        || matches!(
+                            env.get_var("factorial_expand"),
+                            Some(Value::Expr(Expr::Var(s))) | Some(Value::Symbol(s)) if s == "true"
+                        );
+                if fact_expand && let Some((base, shift)) = split_expr_plus_int(&re) {
+                    if shift == -1 {
+                        return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                            &Expr::div(
+                                Expr::factorial(base.clone()),
+                                Expr::Call("double_factorial".to_string(), vec![base]),
+                            ),
+                            &env.simp_ctx(),
+                        )));
+                    }
+                    if shift % 2 == 0 && (2..=12).contains(&shift.abs()) {
+                        let k_steps = shift.abs() / 2;
+                        if shift > 0 {
+                            let mut acc =
+                                Expr::Call("double_factorial".to_string(), vec![base.clone()]);
+                            for j in 1..=k_steps {
+                                acc = Expr::mul(acc, Expr::add(base.clone(), Expr::int(2 * j)));
+                            }
+                            return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                                &acc,
+                                &env.simp_ctx(),
+                            )));
+                        } else {
+                            let mut den = base.clone();
+                            for j in 1..k_steps {
+                                den = Expr::mul(den, Expr::sub(base.clone(), Expr::int(2 * j)));
+                            }
+                            return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                                &Expr::div(
+                                    Expr::Call("double_factorial".to_string(), vec![base]),
+                                    den,
+                                ),
+                                &env.simp_ctx(),
+                            )));
+                        }
+                    }
+                }
+                Ok(Value::Expr(Expr::Call(
+                    "double_factorial".to_string(),
+                    vec![re],
+                )))
+            }
+            _ => Err(EvalError::Runtime("double_factorial expects 1 arg".into())),
         },
         #[cfg(feature = "specfn")]
         "hgfred" => match args.as_slice() {
@@ -4863,8 +5053,18 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     .collect();
                 let z_expr = z_v.as_expr().map(|e| env.resolve_expr(&e));
                 if let (Some(aa), Some(bb), Some(z)) = (a_exprs, b_exprs, z_expr)
-                    && let Some(res) = crate::specfn::hyp::hgfred(&aa, &bb, &z)
+                    && let Some(mut res) = crate::specfn::hyp::hgfred(&aa, &bb, &z)
                 {
+                    let bessel_expand = matches!(
+                        env.get_var("besselexpand"),
+                        Some(Value::Bool(true))
+                    ) || matches!(
+                        env.get_var("besselexpand"),
+                        Some(Value::Expr(Expr::Var(s))) | Some(Value::Symbol(s)) if s == "true"
+                    );
+                    if bessel_expand {
+                        res = expand_bessel_in_expr(&res);
+                    }
                     let simp = env.simp_ctx();
                     let s_res = crate::simp::simp_with_ctx(&res, &simp);
                     return Ok(Value::Expr(s_res));
@@ -4881,7 +5081,17 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     if let Some(res) = crate::specfn::hypgeo::specint(&re, t_name) {
                         let simp = env.simp_ctx();
                         let s_res = crate::simp::simp_with_ctx(&res, &simp);
-                        return Ok(Value::Expr(s_res));
+                        let simpsum = matches!(env.get_var("simpsum"), Some(Value::Bool(true)))
+                            || matches!(
+                                env.get_var("simpsum"),
+                                Some(Value::Expr(Expr::Var(s))) | Some(Value::Symbol(s)) if s == "true"
+                            );
+                        let final_res = if simpsum {
+                            simplify_sums_in_expr(&s_res)
+                        } else {
+                            s_res
+                        };
+                        return Ok(Value::Expr(final_res));
                     }
                 }
                 Ok(Value::Call("specint".to_string(), args))
@@ -5071,6 +5281,21 @@ fn eval_specfn_builtin(
         return Ok(Value::Expr(bf_res));
     }
 
+    // 1b. `besselexpand: true` half-integer Bessel expansion for bessel_j / bessel_i
+    let bessel_expand = matches!(env.get_var("besselexpand"), Some(Value::Bool(true)))
+        || matches!(
+            env.get_var("besselexpand"),
+            Some(Value::Expr(Expr::Var(s))) | Some(Value::Symbol(s)) if s == "true"
+        );
+    if bessel_expand
+        && matches!(kind, SpecialFnKind::BesselJ | SpecialFnKind::BesselI)
+        && ea.len() == 2
+        && let Some(expanded) = expand_half_int_bessel(kind, &ea[0], &ea[1])
+    {
+        let simp = env.simp_ctx();
+        return Ok(Value::Expr(crate::simp::simp_with_ctx(&expanded, &simp)));
+    }
+
     // 2. Try exact symbolic reduction (respecting Maxima's `gamma_expand: false` default!)
     let skip_gamma_inc_expand = matches!(
         kind,
@@ -5115,6 +5340,180 @@ fn eval_specfn_builtin(
 
     // 4. Keep canonical SpecialFn AST node
     Ok(Value::Expr(Expr::special_fn(kind, ea)))
+}
+
+#[cfg(feature = "specfn")]
+fn simplify_sums_in_expr(e: &Expr) -> Expr {
+    match e {
+        Expr::Sum(body, var, lo, hi) => {
+            if let Expr::Var(v) = var.as_ref()
+                && let Some(closed) = crate::sum::simpsum::simpsum(body, v, lo, hi)
+            {
+                return closed;
+            }
+            e.clone()
+        }
+        Expr::Call(name, args) if name == "sum" && args.len() == 4 => {
+            if let Expr::Var(v) = &args[1]
+                && let Some(closed) = crate::sum::simpsum::simpsum(&args[0], v, &args[2], &args[3])
+            {
+                return closed;
+            }
+            e.clone()
+        }
+        Expr::Neg(a) => Expr::neg(simplify_sums_in_expr(a)),
+        Expr::Add(a, b) => Expr::add(simplify_sums_in_expr(a), simplify_sums_in_expr(b)),
+        Expr::Sub(a, b) => Expr::sub(simplify_sums_in_expr(a), simplify_sums_in_expr(b)),
+        Expr::Mul(a, b) => Expr::mul(simplify_sums_in_expr(a), simplify_sums_in_expr(b)),
+        Expr::Div(a, b) => Expr::div(simplify_sums_in_expr(a), simplify_sums_in_expr(b)),
+        Expr::Pow(a, b) => Expr::pow(simplify_sums_in_expr(a), simplify_sums_in_expr(b)),
+        _ => e.clone(),
+    }
+}
+
+#[cfg(feature = "specfn")]
+fn expand_bessel_in_expr(e: &Expr) -> Expr {
+    use crate::specfn::SpecialFnKind;
+    match e {
+        Expr::SpecialFn(kind, args)
+            if matches!(kind, SpecialFnKind::BesselJ | SpecialFnKind::BesselI)
+                && args.len() == 2 =>
+        {
+            if let Some(ex) = expand_half_int_bessel(*kind, &args[0], &args[1]) {
+                return ex;
+            }
+            e.clone()
+        }
+        Expr::Neg(a) => Expr::neg(expand_bessel_in_expr(a)),
+        Expr::Add(a, b) => Expr::add(expand_bessel_in_expr(a), expand_bessel_in_expr(b)),
+        Expr::Sub(a, b) => Expr::sub(expand_bessel_in_expr(a), expand_bessel_in_expr(b)),
+        Expr::Mul(a, b) => Expr::mul(expand_bessel_in_expr(a), expand_bessel_in_expr(b)),
+        Expr::Div(a, b) => Expr::div(expand_bessel_in_expr(a), expand_bessel_in_expr(b)),
+        Expr::Pow(a, b) => Expr::pow(expand_bessel_in_expr(a), expand_bessel_in_expr(b)),
+        _ => e.clone(),
+    }
+}
+
+#[cfg(feature = "specfn")]
+fn expand_half_int_bessel(kind: crate::specfn::SpecialFnKind, v: &Expr, z: &Expr) -> Option<Expr> {
+    use crate::specfn::SpecialFnKind;
+    use num_traits::ToPrimitive;
+    let two_v = match v {
+        Expr::Const(r) => {
+            let t = r * num_rational::BigRational::from_integer(2.into());
+            if crate::rational::Rat::is_integer(&t) {
+                t.to_integer().to_i64()?
+            } else {
+                return None;
+            }
+        }
+        Expr::Neg(inner) => match inner.as_ref() {
+            Expr::Const(r) => {
+                let t = r * num_rational::BigRational::from_integer(2.into());
+                if crate::rational::Rat::is_integer(&t) {
+                    -t.to_integer().to_i64()?
+                } else {
+                    return None;
+                }
+            }
+            _ => return None,
+        },
+        _ => return None,
+    };
+    if two_v % 2 == 0 {
+        return None;
+    }
+    let n = (two_v - 1) / 2; // v = n + 1/2
+    if !(-5..=5).contains(&n) {
+        return None;
+    }
+    let pref = Expr::sqrt(Expr::div(Expr::int(2), Expr::mul(Expr::pi(), z.clone())));
+    let (mut f_m1, mut f_0) = match kind {
+        SpecialFnKind::BesselJ => (
+            Expr::mul(pref.clone(), Expr::cos(z.clone())), // J_{-1/2}
+            Expr::mul(pref, Expr::sin(z.clone())),         // J_{1/2}
+        ),
+        SpecialFnKind::BesselI => (
+            Expr::mul(pref.clone(), Expr::cosh(z.clone())), // I_{-1/2}
+            Expr::mul(pref, Expr::sinh(z.clone())),         // I_{1/2}
+        ),
+        _ => return None,
+    };
+    if n == 0 {
+        return Some(f_0);
+    }
+    if n == -1 {
+        return Some(f_m1);
+    }
+    if n > 0 {
+        for k in 0..n {
+            // cur_v = k + 1/2 => 2*cur_v = 2*k + 1
+            let two_vk = Expr::int(2 * k + 1);
+            let next = match kind {
+                SpecialFnKind::BesselJ => {
+                    Expr::sub(Expr::mul(Expr::div(two_vk, z.clone()), f_0.clone()), f_m1)
+                }
+                SpecialFnKind::BesselI => {
+                    Expr::sub(f_m1, Expr::mul(Expr::div(two_vk, z.clone()), f_0.clone()))
+                }
+                _ => unreachable!(),
+            };
+            f_m1 = f_0;
+            f_0 = next;
+        }
+        Some(f_0)
+    } else {
+        // Step downward from v = -1/2 (f_m1) and v = 1/2 (f_0)
+        // J_{v-1} = (2v/z)*J_v - J_{v+1}; I_{v-1} = (2v/z)*I_v + I_{v+1}
+        let mut f_cur = f_m1; // v = -1/2
+        let mut f_p1 = f_0; // v = 1/2
+        for k in (n..(-1)).rev() {
+            // computing v = k + 1/2 from v+1 = k + 3/2 (f_cur) and v+2 = k + 5/2 (f_p1)
+            let two_vp1 = Expr::int(2 * k + 3);
+            let prev = match kind {
+                SpecialFnKind::BesselJ => Expr::sub(
+                    Expr::mul(Expr::div(two_vp1, z.clone()), f_cur.clone()),
+                    f_p1,
+                ),
+                SpecialFnKind::BesselI => Expr::add(
+                    Expr::mul(Expr::div(two_vp1, z.clone()), f_cur.clone()),
+                    f_p1,
+                ),
+                _ => unreachable!(),
+            };
+            f_p1 = f_cur;
+            f_cur = prev;
+        }
+        Some(f_cur)
+    }
+}
+
+#[cfg(feature = "specfn")]
+fn split_expr_plus_int(e: &Expr) -> Option<(Expr, i64)> {
+    use num_traits::ToPrimitive;
+    let as_int = |x: &Expr| -> Option<i64> {
+        match x {
+            Expr::Const(r) if crate::rational::Rat::is_integer(r) => r.to_integer().to_i64(),
+            Expr::Neg(inner) => match inner.as_ref() {
+                Expr::Const(r) if crate::rational::Rat::is_integer(r) => {
+                    r.to_integer().to_i64().map(|n| -n)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    match e {
+        Expr::Add(a, b) => {
+            if let Some(k) = as_int(b) {
+                Some(((**a).clone(), k))
+            } else {
+                as_int(a).map(|k| ((**b).clone(), k))
+            }
+        }
+        Expr::Sub(a, b) => as_int(b).map(|k| ((**a).clone(), -k)),
+        _ => None,
+    }
 }
 
 #[cfg(all(feature = "specfn", feature = "bfloat"))]
