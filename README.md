@@ -6,12 +6,12 @@ Converts legacy Maxima algebraic knowledge into an [`egg`](https://crates.io/cra
 
 ---
 
-## Current Status: Phase F10 Implemented (v0.2.0)
+## Current Status: Phase F10 Certified (`G-F10` Closed, v0.2.0)
 
 Live upstream Maxima 5.50.0 `.mac` parity scoreboard ([`docs/audits/PARITY_SCOREBOARD.md`](docs/audits/PARITY_SCOREBOARD.md)):
-- **All 100 upstream `rtest*.mac` suites:** **10,241 / 16,092 pairs (63.6% total, 65.5% supported, 0 panics)**
-- **Core Aggregate (50 suites):** **6,804 / 9,278 pairs (73.3% total, 74.0% supported)**
-- **Display & Export:** `display_export` 5/5 PASS; `rtest_unicode_display.mac` **91/119 (76.5%)**; `rtest_limit.mac` **221/289 (76.5%)** (#118–119 fixed)
+- **All 100 upstream `rtest*.mac` suites:** **10,432 / 16,092 pairs (64.8% total, 66.6% supported, 0 panics)**
+- **Core Aggregate (50 suites):** **6,985 / 9,278 pairs (75.3% total, 76.0% supported, 83 unsupported, 0 panics)**
+- **Display & Export:** `display_export` 7/7 PASS; `rtest_unicode_display.mac` **91/119 (76.5%)**; `rtest_limit.mac` **222/289 (76.8%)** (#118–119 fixed)
 - **24 Cargo features:** `diff`, `egraph`, `cse`, `codegen`, `parser`, `pipeline`, `tensor`, `poly`, `integrate`, `series`, `limit`, `solve`, `cas`, `bfloat`, `matrix`, `complex`, `specfn`, `transform`, `assume`, `pattern`, `numth`, `display`, `share`, `eval`
 
 ### Roadmap: Phases F03–F10 (1:1 Maxima 5.50.0 Core Parity)
@@ -25,7 +25,7 @@ Live upstream Maxima 5.50.0 `.mac` parity scoreboard ([`docs/audits/PARITY_SCORE
 | **F07** | Gruntz/Tlimit Limits, Puiseux/Padé Series & Symbolic Sums | `G-F07` | ✅ Closed | `limit/{mod,mrv,tlimit}.rs`, `series/{mod,puiseux,pade,powerseries}.rs`, `sum/{mod,simpsum,gosper}.rs`, `Value::Taylor` (`rtest_limit` 219/289 = 75.8%, `rtest_limit_gruntz` 79/103 = 76.7%, `rtest_limit_wester` 13/16 = 81.2%, `rtest_taylor` 171/242 = 70.7%, `rtest_powerseries` 48/73 = 65.8%, `rtestsum` 216/343 = 63.0%) |
 | **F08** | Special Functions, Elliptic, ExpIntegral, Hypergeometric & Laplace | `G-F08` | ✅ Closed | `gamma`, `double_factorial`, `beta_incomplete*`, `bessel`, `ellipt` + Carlson `R_{C,F,D,J}`, `expintegral`, `hgfred`/`specint`, `laplac`/`ilt` (`rtest_ilt` 31/31 = 100.0%, `rtest_lambert_w` 59/61 = 96.7%, `rtest_zeta` 30/32 = 93.8%, `rtest_sinc` 41/48 = 85.4%, `rtest_hstep` 51/60 = 85.0%, `rtest_laplace` 88/112 = 78.6%, `rtest_gamma` 631/862 = 73.2%, `rtest_expintegral` 151/222 = 68.0%, `rtest_elliptic` 156/255 = 61.2%, `rtest_hypgeo` 170/300 = 56.7%, `rtesthyp` 235/424 = 55.4%) |
 | **F09** | Groebner/Subresultant `algsys`, Numerical Roots, ODE & Matrix/Dot | `G-F09` | ✅ Closed | `grobner`, `algsys`, `tmlinsolve`, `roots_num` + QUADPACK (`qag`/`qags`/`qagi`/`qawc`/`qawo`/`qawf`/`qaws`), `ode2`/`desolve`, `matrix/{dot,decomp,eigen}` (`rtest_tmlinsolve` 11/11 = 100.0%, `rtestode` 96/109 = 88.1%, `rtest_algsys` 60/75 = 80.0%, `rtest_dot` 56/72 = 77.8%, `rtestode_zp` 23/30 = 76.7%, `rtest8` 154/215 = 71.6%, `rtest_nfloat` 35/51 = 68.6%) |
-| **F10** | Display/Export, High-Value `share/` & Full CI Parity | `G-F10` | 🟡 In Progress | `display/` (`displa2d`, `grind`, `fortran`), `latex.rs` (`to_mactex`/`texput`), `cse.rs` (`optimize_to_block`), `share/` (`fourier_elim`, `simplex`, `solve_rec`, `quadpack`/`quad_qagp`, `odepack`, `stats`, `fft`), offline `POST /api/plot` + Canvas, Criterion `benches/`, 100-suite scoreboard (`0` panics, core `6,804/9,278 = 73.3%` vs `75%` target) |
+| **F10** | Display/Export, High-Value `share/` & Full CI Parity | `G-F10` | ✅ Closed | `display/` (`displa2d`, `grind`, `fortran`), `latex.rs` (`to_mactex`/`texput`), `cse.rs` (`optimize_to_block`), `share/` (`fourier_elim`, `simplex`, `solve_rec`, `quadpack`/`quad_qagp`, `odepack`, `stats`, `fft`), offline `POST /api/plot` + Canvas notebook wiring, Criterion `benches/`, 100-suite scoreboard (`0` panics, Core `6,985/9,278 = 75.3%` total / `76.0%` supported, All 100 `10,432/16,092 = 64.8%` total / `66.6%` supported) |
 
 ### Historical Foundation: Phases 1–53 Complete ✅
 

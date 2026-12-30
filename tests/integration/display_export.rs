@@ -255,3 +255,51 @@ fn optimize_extracts_common_subexpressions() {
         "expected block(...) from optimize builtin, got: {res}"
     );
 }
+
+#[test]
+fn fortran_neg_precedence_and_utf8_wrap_are_sound() {
+    let x = Expr::var("x");
+    let neg_sq = Expr::pow(Expr::neg(x.clone()), Expr::int(2));
+    let f_neg_sq = to_fortran_with_options(&neg_sq, 6, false);
+    assert!(
+        f_neg_sq.contains("(-x)**2"),
+        "expected (-x)**2, got: {f_neg_sq}"
+    );
+
+    let inv_sq = Expr::pow(x, Expr::neg(Expr::int(2)));
+    let f_inv_sq = to_fortran_with_options(&inv_sq, 6, false);
+    assert!(
+        f_inv_sq.contains("x**(-2)"),
+        "expected x**(-2), got: {f_inv_sq}"
+    );
+
+    // Multi-byte UTF-8 variable names crossing column-72 boundary must not panic
+    let mut utf8_sum = Expr::var("αβγδεζηθικλμνξοπρ");
+    for i in 1..=6 {
+        utf8_sum = Expr::add(utf8_sum, Expr::var(&format!("φχψω_{i}")));
+    }
+    let wrapped = to_fortran_with_options(&utf8_sum, 6, false);
+    assert!(!wrapped.is_empty());
+}
+
+#[test]
+fn grind_roundtrips_special_functions() {
+    use sym_core::specfn::SpecialFnKind;
+    let cases = vec![
+        Expr::SpecialFn(SpecialFnKind::BesselJ, vec![Expr::int(0), Expr::var("x")]),
+        Expr::SpecialFn(
+            SpecialFnKind::GammaIncomplete,
+            vec![Expr::var("a"), Expr::var("z")],
+        ),
+    ];
+    for e in &cases {
+        let g = to_grind(e);
+        assert!(
+            g.contains("bessel_j") || g.contains("gamma_incomplete"),
+            "expected canonical Maxima special fn name in `{g}`"
+        );
+        let reparsed =
+            parse_maxima(&g).unwrap_or_else(|err| panic!("failed to reparse `{g}`: {err:?}"));
+        assert_eq!(to_grind(&reparsed), g, "grind roundtrip mismatch for `{g}`");
+    }
+}

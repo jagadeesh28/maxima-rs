@@ -1,7 +1,7 @@
 /**
  * maxima-rs WebUI Entry Point & Orchestrator (ES Module).
  */
-import { fetchHealth, compute, fetchRules } from './api.js';
+import { fetchHealth, compute, fetchRules, plot } from './api.js';
 import { initPreview } from './preview.js';
 import { initPalette } from './palette.js';
 import { initNotebook } from './notebook.js';
@@ -229,13 +229,46 @@ document.addEventListener('DOMContentLoaded', async () => {
         fast_math,
         session_context: sessionContext
       };
-      const res = await compute(payload);
-      if (res.session_context) {
-        sessionContext = res.session_context;
-        renderSessionBar();
+      if (operation === 'plot2d' || operation === 'plot3d') {
+        const parseNum = (v, fallback) => {
+          const n = parseFloat(v);
+          return Number.isFinite(n) ? n : fallback;
+        };
+        const exprs = expression.startsWith('[') && expression.endsWith(']')
+          ? expression.slice(1, -1).split(',').map(s => s.trim()).filter(Boolean)
+          : [expression];
+        const plotReq = {
+          kind: operation,
+          exprs,
+          var_x: varStr || 'x',
+          x_min: parseNum(params.x_min, operation === 'plot3d' ? -3 : -5),
+          x_max: parseNum(params.x_max, operation === 'plot3d' ? 3 : 5),
+          samples: Math.max(16, Math.round(parseNum(params.samples, operation === 'plot3d' ? 48 : 240)))
+        };
+        if (operation === 'plot3d') {
+          plotReq.var_y = (params.var_y || 'y').trim() || 'y';
+          plotReq.y_min = parseNum(params.y_min, plotReq.x_min);
+          plotReq.y_max = parseNum(params.y_max, plotReq.x_max);
+        }
+        const plotData = await plot(plotReq);
+        const durationMs = Math.round(performance.now() - startTime);
+        notebook.addCell(payload, {
+          status: 'ok',
+          result: `${operation}(${exprs.join(', ')}) [${plotData.samples_used} samples]`,
+          result_latex: '',
+          warnings: [],
+          outputs: [],
+          plotData
+        }, durationMs);
+      } else {
+        const res = await compute(payload);
+        if (res.session_context) {
+          sessionContext = res.session_context;
+          renderSessionBar();
+        }
+        const durationMs = Math.round(performance.now() - startTime);
+        notebook.addCell(payload, res, durationMs);
       }
-      const durationMs = Math.round(performance.now() - startTime);
-      notebook.addCell(payload, res, durationMs);
     } catch (err) {
       const durationMs = Math.round(performance.now() - startTime);
       const errData = err.data || {};

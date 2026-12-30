@@ -2914,6 +2914,66 @@ fn phase_p5_parity_gates() {
     );
 }
 
+const CORE_SUITES: &[&str] = &[
+    "rtest1.mac",
+    "rtest_trig.mac",
+    "rtest_integrate.mac",
+    "rtest_limit.mac",
+    "rtest_taylor.mac",
+    "rtest_carg.mac",
+    "rtest_sign.mac",
+    "rtest_laplace.mac",
+    "rtestode.mac",
+    "rtest_algsys.mac",
+    // Phase F03 suites:
+    "rtest_abs.mac",
+    "rtest_atan2.mac",
+    "rtest_log.mac",
+    "rtest_power.mac",
+    "rtest_sqrt.mac",
+    "rtest_sqdnst.mac",
+    "rtest_signum.mac",
+    "rtest_maxmin.mac",
+    "rtest_allnummod.mac",
+    "rtest_rules.mac",
+    "rtest_great.mac",
+    "rtest_round.mac",
+    "rtest_diff_invtrig.mac",
+    // Phase F04 suites:
+    "rtest_equal.mac",
+    "rtestconjugate.mac",
+    "rtest_scalarp.mac",
+    "rtestifactor.mac",
+    "rtest_numth.mac",
+    // Phase F06 suites:
+    "rtestint.mac",
+    "rtest_integrate_special.mac",
+    // Phase F07 suites:
+    "rtest_limit_gruntz.mac",
+    "rtest_limit_wester.mac",
+    "rtest_powerseries.mac",
+    "rtestsum.mac",
+    // Phase F08 suites:
+    "rtest_gamma.mac",
+    "rtest_expintegral.mac",
+    "rtest_elliptic.mac",
+    "rtest_lambert_w.mac",
+    "rtest_zeta.mac",
+    "rtest_hstep.mac",
+    "rtest_sinc.mac",
+    "rtest_ilt.mac",
+    "rtesthyp.mac",
+    "rtest_hypgeo.mac",
+    // Phase F09 suites:
+    "rtest_tmlinsolve.mac",
+    "rtestode_zp.mac",
+    "rtest_dot.mac",
+    "rtest8.mac",
+    "rtest_nfloat.mac",
+    // Phase F10 display suite:
+    "rtest_unicode_display.mac",
+];
+
 #[test]
 fn golden_upstream_mac_parity_scoreboard() {
     let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -2921,65 +2981,7 @@ fn golden_upstream_mac_parity_scoreboard() {
     let master_tests = root.join("References").join("maxima-master").join("tests");
     let v550_tests = root.join("References").join("maxima-5.50.0").join("tests");
 
-    let core_suites: &[&str] = &[
-        "rtest1.mac",
-        "rtest_trig.mac",
-        "rtest_integrate.mac",
-        "rtest_limit.mac",
-        "rtest_taylor.mac",
-        "rtest_carg.mac",
-        "rtest_sign.mac",
-        "rtest_laplace.mac",
-        "rtestode.mac",
-        "rtest_algsys.mac",
-        // Phase F03 suites:
-        "rtest_abs.mac",
-        "rtest_atan2.mac",
-        "rtest_log.mac",
-        "rtest_power.mac",
-        "rtest_sqrt.mac",
-        "rtest_sqdnst.mac",
-        "rtest_signum.mac",
-        "rtest_maxmin.mac",
-        "rtest_allnummod.mac",
-        "rtest_rules.mac",
-        "rtest_great.mac",
-        "rtest_round.mac",
-        "rtest_diff_invtrig.mac",
-        // Phase F04 suites:
-        "rtest_equal.mac",
-        "rtestconjugate.mac",
-        "rtest_scalarp.mac",
-        "rtestifactor.mac",
-        "rtest_numth.mac",
-        // Phase F06 suites:
-        "rtestint.mac",
-        "rtest_integrate_special.mac",
-        // Phase F07 suites:
-        "rtest_limit_gruntz.mac",
-        "rtest_limit_wester.mac",
-        "rtest_powerseries.mac",
-        "rtestsum.mac",
-        // Phase F08 suites:
-        "rtest_gamma.mac",
-        "rtest_expintegral.mac",
-        "rtest_elliptic.mac",
-        "rtest_lambert_w.mac",
-        "rtest_zeta.mac",
-        "rtest_hstep.mac",
-        "rtest_sinc.mac",
-        "rtest_ilt.mac",
-        "rtesthyp.mac",
-        "rtest_hypgeo.mac",
-        // Phase F09 suites:
-        "rtest_tmlinsolve.mac",
-        "rtestode_zp.mac",
-        "rtest_dot.mac",
-        "rtest8.mac",
-        "rtest_nfloat.mac",
-        // Phase F10 display suite:
-        "rtest_unicode_display.mac",
-    ];
+    let core_suites: &[&str] = CORE_SUITES;
 
     // Discover all 100 upstream `rtest*.mac` files in deterministic sorted order.
     let mut all_suites: Vec<String> = std::fs::read_dir(&v550_tests)
@@ -4177,28 +4179,76 @@ fn phase_f10_parity_gates() {
         "G-F10 cannot pass without the upstream suites"
     );
 
-    let gates = [("rtest_unicode_display.mac", 75.0)];
     let only = std::env::var("SUITE").ok();
-    let mut failures = Vec::new();
-    for (name, min) in gates {
-        if only.as_deref().is_some_and(|s| s != name) {
-            continue;
-        }
-        let st = run_eval_suite(&dir.join(name));
-        assert!(st.total_pairs > 0, "{name}: no pairs loaded");
+    if let Some(ref target) = only {
+        let path = dir.join(target);
+        assert!(path.exists(), "suite not found: {target}");
+        let st = run_eval_suite(&path);
+        assert!(st.total_pairs > 0, "{target}: no pairs loaded");
         let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
         let supported = st.total_pairs.saturating_sub(st.unsupported).max(1);
         let sup_rate = st.passed as f64 * 100.0 / supported as f64;
         println!(
-            "F10 {name}: {}/{} ({rate:.1}% total, {sup_rate:.1}% supported, {} unsupported), need {min}%",
+            "F10 {target}: {}/{} ({rate:.1}% total, {sup_rate:.1}% supported, {} unsupported)",
             st.passed, st.total_pairs, st.unsupported
         );
         for (i, inp, exp, got) in &st.mismatch_samples {
             println!("  #{i}: `{inp}` expected `{exp}` got `{got}`");
         }
-        if rate < min {
-            failures.push(format!("{name} {rate:.1}% < {min}%"));
+        return;
+    }
+
+    let mut failures = Vec::new();
+    let mut core_total = 0usize;
+    let mut core_passed = 0usize;
+    let mut core_unsupported = 0usize;
+    let mut panics = 0usize;
+
+    for &name in CORE_SUITES {
+        let path = dir.join(name);
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_eval_suite(&path)));
+        match res {
+            Err(_) => {
+                panics += 1;
+                failures.push(format!("{name} PANICKED"));
+            }
+            Ok(st) => {
+                assert!(st.total_pairs > 0, "{name}: no pairs loaded");
+                core_total += st.total_pairs;
+                core_passed += st.passed;
+                core_unsupported += st.unsupported;
+                let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
+                if name == "rtest_unicode_display.mac" {
+                    let supported = st.total_pairs.saturating_sub(st.unsupported).max(1);
+                    let sup_rate = st.passed as f64 * 100.0 / supported as f64;
+                    println!(
+                        "F10 {name}: {}/{} ({rate:.1}% total, {sup_rate:.1}% supported, {} unsupported), need 75.0%",
+                        st.passed, st.total_pairs, st.unsupported
+                    );
+                    if rate < 75.0 {
+                        failures.push(format!("{name} {rate:.1}% < 75.0%"));
+                    }
+                }
+            }
         }
+    }
+
+    let core_rate = if core_total > 0 {
+        core_passed as f64 * 100.0 / core_total as f64
+    } else {
+        0.0
+    };
+    let core_supported = core_total.saturating_sub(core_unsupported).max(1);
+    let core_sup_rate = core_passed as f64 * 100.0 / core_supported as f64;
+    println!(
+        "F10 Core Aggregate ({} suites): {core_passed}/{core_total} ({core_rate:.2}% total, {core_sup_rate:.2}% supported, {core_unsupported} unsupported, {panics} panics), need >= 75.0% total and 0 panics",
+        CORE_SUITES.len()
+    );
+    if panics > 0 {
+        failures.push(format!("core panics: {panics}"));
+    }
+    if core_rate < 75.0 {
+        failures.push(format!("core aggregate {core_rate:.2}% < 75.0%"));
     }
     assert!(failures.is_empty(), "G-F10 failed: {failures:#?}");
 }

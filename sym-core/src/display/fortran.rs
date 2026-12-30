@@ -64,11 +64,15 @@ fn wrap_fortran_line(stmt: &str, indent: usize) -> String {
             lines.push(format!("{prefix}{remaining}"));
             break;
         }
-        let slice = &remaining[..avail];
+        let mut split_max = avail.min(remaining.len());
+        while split_max > 0 && !remaining.is_char_boundary(split_max) {
+            split_max -= 1;
+        }
+        let slice = &remaining[..split_max];
         let break_at = slice
             .rfind(['+', '-', '*', ' ', ','])
             .filter(|&idx| idx > 8)
-            .map_or(avail, |idx| idx + 1);
+            .map_or(split_max, |idx| idx + 1);
         let (head, tail) = remaining.split_at(break_at);
         lines.push(format!("{prefix}{head}"));
         remaining = tail.trim_start();
@@ -175,7 +179,12 @@ fn format_fortran(expr: &Expr, parent_prec: u8, is_right: bool, fortfloat: bool)
                 }
                 _ => format_fortran(a, PREC_NEG, false, fortfloat),
             };
-            format!("-{inner}")
+            let body = format!("-{inner}");
+            if parent_prec >= PREC_POW {
+                format!("({body})")
+            } else {
+                body
+            }
         }
         Expr::Sin(a) => format!("sin({})", format_fortran(a, PREC_NONE, false, fortfloat)),
         Expr::Cos(a) => format!("cos({})", format_fortran(a, PREC_NONE, false, fortfloat)),

@@ -372,6 +372,24 @@ pub fn rectform(expr: &Expr) -> (Expr, Expr) {
                 {
                     return (Expr::ln(u), Expr::int(0));
                 }
+                if let Expr::Neg(inner) = &u {
+                    if matches!(inner.as_ref(), Expr::E) {
+                        return (Expr::int(1), Expr::pi());
+                    }
+                    if matches!(inner.as_ref(), Expr::Pi) {
+                        return (Expr::ln(Expr::pi()), Expr::pi());
+                    }
+                    if let Expr::Const(r) = inner.as_ref()
+                        && r.is_positive()
+                    {
+                        let rp = if num_traits::One::is_one(r) {
+                            Expr::int(0)
+                        } else {
+                            Expr::ln(inner.as_ref().clone())
+                        };
+                        return (rp, Expr::pi());
+                    }
+                }
                 if matches!(u, Expr::Var(_)) {
                     return (Expr::ln(Expr::abs(u.clone())), Expr::atan2(Expr::int(0), u));
                 }

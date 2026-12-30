@@ -187,11 +187,7 @@ fn format_grind(expr: &Expr, parent_prec: u8, is_right: bool) -> String {
                 .iter()
                 .map(|a| format_grind(a, PREC_NONE, false))
                 .collect();
-            format!(
-                "{}({})",
-                format!("{kind:?}").to_lowercase(),
-                inner.join(",")
-            )
+            format!("{}({})", kind.as_str(), inner.join(","))
         }
         Expr::Call(name, args) => {
             if name == "mlist" {

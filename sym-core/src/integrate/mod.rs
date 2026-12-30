@@ -1832,6 +1832,25 @@ fn integrate_quotient(expr: &Expr, a: &Expr, b: &Expr, var: &str) -> Expr {
         if let Some(r) = integrate_power_denominator(a, b, var) {
             return r;
         }
+        // `c / (x * ln(x))` -> `c * ln(ln(x))` (`rtest5.mac #72`).
+        if let Expr::Mul(m1, m2) = b {
+            let (is_x_lnx, ln_expr) = match (m1.as_ref(), m2.as_ref()) {
+                (Expr::Var(v), Expr::Ln(u))
+                    if v == var && matches!(u.as_ref(), Expr::Var(v2) if v2 == var) =>
+                {
+                    (true, m2.as_ref())
+                }
+                (Expr::Ln(u), Expr::Var(v))
+                    if v == var && matches!(u.as_ref(), Expr::Var(v2) if v2 == var) =>
+                {
+                    (true, m1.as_ref())
+                }
+                _ => (false, m1.as_ref()),
+            };
+            if is_x_lnx {
+                return Expr::mul(a.clone(), Expr::ln(ln_expr.clone()));
+            }
+        }
     }
     // `tan(c*x)^3 / cos(c*x)` -> `(sec(c*x)^3/3 - sec(c*x)) / c` (`#864`).
     if let (Expr::Pow(tb, te), Expr::Cos(carg)) = (a, b)
@@ -1999,6 +2018,45 @@ fn integrate_pow(expr: &Expr, base: &Expr, exp: &Expr, var: &str) -> Expr {
                         let term2 =
                             Expr::div(Expr::sin(two_u), Expr::constant(&coef * Rat::from_int(4)));
                         return Expr::add(term1, term2);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if n == Rat::from_int(3) {
+            match base {
+                Expr::Sin(u) => {
+                    if let Some((coef, _)) = linear_in(u, var)
+                        && !coef.is_zero()
+                    {
+                        // ∫ sin(a*x + b)^3 dx = (cos(a*x + b)^3 / 3 - cos(a*x + b)) / a
+                        let cu = Expr::cos((**u).clone());
+                        let antideriv = Expr::sub(
+                            Expr::div(Expr::pow(cu.clone(), Expr::int(3)), Expr::int(3)),
+                            cu,
+                        );
+                        return if coef.is_one() {
+                            antideriv
+                        } else {
+                            Expr::div(antideriv, Expr::constant(coef))
+                        };
+                    }
+                }
+                Expr::Cos(u) => {
+                    if let Some((coef, _)) = linear_in(u, var)
+                        && !coef.is_zero()
+                    {
+                        // ∫ cos(a*x + b)^3 dx = (sin(a*x + b) - sin(a*x + b)^3 / 3) / a
+                        let su = Expr::sin((**u).clone());
+                        let antideriv = Expr::sub(
+                            su.clone(),
+                            Expr::div(Expr::pow(su, Expr::int(3)), Expr::int(3)),
+                        );
+                        return if coef.is_one() {
+                            antideriv
+                        } else {
+                            Expr::div(antideriv, Expr::constant(coef))
+                        };
                     }
                 }
                 _ => {}

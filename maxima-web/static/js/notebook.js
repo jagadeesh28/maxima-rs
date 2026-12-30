@@ -4,6 +4,7 @@
  * and Error-Span Fix-It Diagnostics.
  */
 import { buildErrorDiagnosticEl } from './fixit.js';
+import { renderPlot2D, renderPlot3DHeatmap } from './plot.js';
 
 let cellCounter = 0;
 const cells = [];
@@ -387,6 +388,27 @@ function downloadTextFile(filename, content, mimeType) {
 }
 
 function renderTypesetOutput(container, response) {
+  if (response.plotData) {
+    container.innerHTML = '';
+    const panel = document.createElement('div');
+    panel.className = 'plot-panel';
+    const canvas = document.createElement('canvas');
+    canvas.className = 'plot-canvas';
+    canvas.width = 640;
+    canvas.height = 360;
+    panel.appendChild(canvas);
+    const caption = document.createElement('div');
+    caption.className = 'text-xs text-muted';
+    caption.textContent = response.result || '';
+    panel.appendChild(caption);
+    container.appendChild(panel);
+    if (response.plotData.kind === 'plot3d') {
+      renderPlot3DHeatmap(canvas, response.plotData);
+    } else {
+      renderPlot2D(canvas, response.plotData);
+    }
+    return;
+  }
   if (response.extra && response.extra.bindings && response.extra.bindings.length > 0) {
     container.innerHTML = '';
     const bindingsHeader = document.createElement('div');

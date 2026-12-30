@@ -135,18 +135,29 @@ pub fn gcfactor_pairs(re: &BigInt, im: &BigInt) -> (GaussInt, Vec<(GaussInt, u64
     ((cur_re, cur_im), out)
 }
 
+fn imag_unit() -> Expr {
+    #[cfg(feature = "complex")]
+    {
+        Expr::i()
+    }
+    #[cfg(not(feature = "complex"))]
+    {
+        Expr::var("%i")
+    }
+}
+
 fn gauss_to_expr(re: &BigInt, im: &BigInt) -> Expr {
     if im.is_zero() {
         return Expr::constant(BigRational::from_integer(re.clone()));
     }
     let im_term = if im.is_one() {
-        Expr::i()
+        imag_unit()
     } else if *im == -BigInt::one() {
-        Expr::neg(Expr::i())
+        Expr::neg(imag_unit())
     } else {
         Expr::mul(
             Expr::constant(BigRational::from_integer(im.clone())),
-            Expr::i(),
+            imag_unit(),
         )
     };
     if re.is_zero() {
@@ -202,7 +213,9 @@ pub fn extract_gaussian_int(expr: &Expr) -> Option<(BigInt, BigInt)> {
         Expr::Const(r) if crate::rational::Rat::is_integer(r) => {
             Some((r.to_integer(), BigInt::zero()))
         }
+        #[cfg(feature = "complex")]
         Expr::I => Some((BigInt::zero(), BigInt::one())),
+        Expr::Var(s) if s == "%i" => Some((BigInt::zero(), BigInt::one())),
         Expr::Neg(a) => {
             let (r, i) = extract_gaussian_int(a)?;
             Some((-r, -i))

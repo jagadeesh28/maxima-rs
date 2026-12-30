@@ -1894,11 +1894,12 @@ pub fn eval_binary(env: &Env, op: BinOp, l: Value, r: Value) -> EvalResult {
         return Ok(Value::Rel(*op1, Box::new(nl), Box::new(nr)));
     }
 
-    // Symbolic fallback when a subscripted variable (`x[1]`, `t[k]`) appears in arithmetic.
-    if (matches!(l, Value::SubscriptedFn(_, _))
-        || matches!(r, Value::SubscriptedFn(_, _))
-        || matches!(&l, Value::Call(n, _) if matches!(n.as_str(), "+" | "-" | "*" | "/" | "^" | "^^" | "."))
-        || matches!(&r, Value::Call(n, _) if matches!(n.as_str(), "+" | "-" | "*" | "/" | "^" | "^^" | ".")))
+    // Symbolic fallback when a subscripted variable (`x[1]`, `t[k]`) or non-Expr call appears in arithmetic.
+    if (l.as_expr().is_none() || r.as_expr().is_none())
+        && (matches!(l, Value::SubscriptedFn(_, _))
+            || matches!(r, Value::SubscriptedFn(_, _))
+            || matches!(&l, Value::Call(n, _) if matches!(n.as_str(), "+" | "-" | "*" | "/" | "^" | "^^" | "."))
+            || matches!(&r, Value::Call(n, _) if matches!(n.as_str(), "+" | "-" | "*" | "/" | "^" | "^^" | ".")))
         && matches!(
             op,
             BinOp::Add
@@ -1965,6 +1966,48 @@ pub fn eval_binary(env: &Env, op: BinOp, l: Value, r: Value) -> EvalResult {
             };
             if let Some(bf) = res {
                 return Ok(Value::Expr(Expr::Bfloat(bf)));
+            }
+        }
+    }
+
+    // Raise on undefined 0^e (e <= 0 or pure-imaginary) so `errcatch(...)` catches it.
+    if matches!(op, BinOp::Pow) {
+        let base_is_zero = match &le {
+            Expr::Const(r) => r.is_zero(),
+            #[cfg(feature = "bfloat")]
+            Expr::Bfloat(bf) => bf.value == dashu_float::DBig::ZERO,
+            _ => false,
+        };
+        if base_is_zero {
+            let exp_is_nonpos = match &re {
+                Expr::Const(r) => !num_traits::Signed::is_positive(r),
+                #[cfg(feature = "bfloat")]
+                Expr::Bfloat(bf) => bf.value <= dashu_float::DBig::ZERO,
+                _ => matches!(
+                    env.assumptions.csign_mode(&re),
+                    crate::assume::Sign::Zero
+                        | crate::assume::Sign::Neg
+                        | crate::assume::Sign::NonPos
+                ),
+            };
+            let exp_is_imag = matches!(
+                env.assumptions.csign_mode(&re),
+                crate::assume::Sign::Imaginary
+            ) || {
+                #[cfg(feature = "complex")]
+                {
+                    let (rp, ip) = crate::complex::rectform(&re);
+                    rp.is_zero() && !ip.is_zero()
+                }
+                #[cfg(not(feature = "complex"))]
+                {
+                    false
+                }
+            };
+            if exp_is_nonpos || exp_is_imag {
+                return Err(EvalError::Runtime(
+                    "expt: undefined: 0 to a nonpositive exponent".into(),
+                ));
             }
         }
     }

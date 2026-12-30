@@ -165,6 +165,89 @@ static PARAM_RESIDUE: &[ParamSpec] = &[
     },
 ];
 
+static PARAM_PLOT2D: &[ParamSpec] = &[
+    ParamSpec {
+        name: "variable",
+        param_type: "variable",
+        required: true,
+        default: Some("x"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "x_min",
+        param_type: "number",
+        required: false,
+        default: Some("-5"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "x_max",
+        param_type: "number",
+        required: false,
+        default: Some("5"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "samples",
+        param_type: "number",
+        required: false,
+        default: Some("240"),
+        accepts: None,
+    },
+];
+
+static PARAM_PLOT3D: &[ParamSpec] = &[
+    ParamSpec {
+        name: "variable",
+        param_type: "variable",
+        required: true,
+        default: Some("x"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "x_min",
+        param_type: "number",
+        required: false,
+        default: Some("-3"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "x_max",
+        param_type: "number",
+        required: false,
+        default: Some("3"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "var_y",
+        param_type: "variable",
+        required: false,
+        default: Some("y"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "y_min",
+        param_type: "number",
+        required: false,
+        default: Some("-3"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "y_max",
+        param_type: "number",
+        required: false,
+        default: Some("3"),
+        accepts: None,
+    },
+    ParamSpec {
+        name: "samples",
+        param_type: "number",
+        required: false,
+        default: Some("48"),
+        accepts: None,
+    },
+];
+
 static PARAM_EMPTY: &[ParamSpec] = &[];
 
 static PARAM_LAPLACE: &[ParamSpec] = &[
@@ -1407,6 +1490,28 @@ pub static OPERATIONS: &[Operation] = &[
         needs_variables: false,
         needs_env: false,
         params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "plot2d",
+        name: "Plot 2D",
+        notation_latex: r"f(x)",
+        short_code: "p2d",
+        category: "plot",
+        description: "Offline HTML5 Canvas 2D curve plot with asymptote splitting",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_PLOT2D,
+    },
+    Operation {
+        id: "plot3d",
+        name: "Plot 3D",
+        notation_latex: r"f(x,y)",
+        short_code: "p3d",
+        category: "plot",
+        description: "Offline HTML5 Canvas 3D heatmap plot",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_PLOT3D,
     },
 ];
 

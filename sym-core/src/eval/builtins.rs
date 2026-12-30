@@ -299,6 +299,18 @@ pub fn try_eval_special_form(
                 }
             }
         }
+        "unwind_protect" => {
+            if args.is_empty() {
+                return Err(EvalError::Runtime(
+                    "unwind_protect expects at least 1 argument".into(),
+                ));
+            }
+            let body_res = eval_stmt(env, &args[0]);
+            for cleanup in &args[1..] {
+                let _ = eval_stmt(env, cleanup);
+            }
+            body_res.map(Some)
+        }
         "define" => {
             if args.len() != 2 {
                 return Err(EvalError::Runtime("define expects 2 arguments".into()));
@@ -533,6 +545,7 @@ pub fn try_eval_special_form(
 pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
     env.push_frame();
     let prev_alg = env.algebraic;
+    let prev_logexpand = env.logexpand;
     let mut do_numer = false;
     let mut do_float = false;
     let mut do_bfloat = false;
@@ -544,6 +557,7 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
     let mut do_nouns = false;
     let mut do_pred = false;
     let mut do_diff = false;
+    let mut do_rectform = false;
     let mut do_exponentialize = false;
     let mut do_demoivre = false;
     let mut do_trigreduce = false;
@@ -563,6 +577,19 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
                         }
                     };
                     var_substs.push((k.clone(), v.clone()));
+                    if k == "logexpand"
+                        && let Some(mode) = match &v {
+                            Value::Bool(true) => Some(crate::simp::LogExpandMode::True),
+                            Value::Bool(false) => Some(crate::simp::LogExpandMode::False),
+                            Value::Symbol(s) if s == "all" => Some(crate::simp::LogExpandMode::All),
+                            Value::Symbol(s) if s == "super" => {
+                                Some(crate::simp::LogExpandMode::Super)
+                            }
+                            _ => None,
+                        }
+                    {
+                        env.logexpand = mode;
+                    }
                     env.bind_local(k, v);
                 }
             }
@@ -577,6 +604,19 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
                         }
                     };
                     var_substs.push((k.clone(), v.clone()));
+                    if k == "logexpand"
+                        && let Some(mode) = match &v {
+                            Value::Bool(true) => Some(crate::simp::LogExpandMode::True),
+                            Value::Bool(false) => Some(crate::simp::LogExpandMode::False),
+                            Value::Symbol(s) if s == "all" => Some(crate::simp::LogExpandMode::All),
+                            Value::Symbol(s) if s == "super" => {
+                                Some(crate::simp::LogExpandMode::Super)
+                            }
+                            _ => None,
+                        }
+                    {
+                        env.logexpand = mode;
+                    }
                     env.bind_local(k, v);
                 } else {
                     let lv = match eval_stmt(env, lhs) {
@@ -613,6 +653,8 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
                 "nouns" => do_nouns = true,
                 "pred" => do_pred = true,
                 "diff" => do_diff = true,
+                "rectform" => do_rectform = true,
+                "lognegint" => env.bind_local("lognegint", Value::Bool(true)),
                 "algebraic" => env.algebraic = true,
                 "exponentialize" => do_exponentialize = true,
                 "demoivre" => do_demoivre = true,
@@ -767,6 +809,7 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
     }
     let active_alg = env.algebraic;
     env.algebraic = prev_alg;
+    env.logexpand = prev_logexpand;
     env.pop_frame();
 
     fn map_rel_or_expr(v: Value, mut f: impl FnMut(&Expr) -> Expr) -> Value {
@@ -820,6 +863,10 @@ pub fn eval_ev(env: &mut Env, expr_stmt: &Stmt, mods: &[Stmt]) -> EvalResult {
     }
     if do_factor {
         val = map_rel_or_expr(val, crate::poly::factor);
+    }
+    #[cfg(feature = "complex")]
+    if do_rectform {
+        val = map_rel_or_expr(val, crate::complex::rectform_expr);
     }
     if do_bfloat
         && let Some(e) = val.as_expr()
@@ -2516,6 +2563,13 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     return v;
                 }
                 match v {
+                    Value::Call(ref n, ref cargs) if n == "charfun" && cargs.len() == 1 => {
+                        match crate::eval::control::eval_predicate(env, &cargs[0]) {
+                            Some(true) => Value::int(1),
+                            Some(false) => Value::int(0),
+                            None => v,
+                        }
+                    }
                     Value::Expr(e) if e.node_count() <= 200 => {
                         Value::Expr(crate::simp::simp_with_ctx(&e, &env.simp_ctx()))
                     }
@@ -4801,8 +4855,34 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                         );
                     }
                     let sub = subst_value(new_v, old_v, target);
+                    fn resimp_minmax(e: Expr) -> Expr {
+                        match e {
+                            Expr::Neg(a) => Expr::neg(resimp_minmax(*a)),
+                            Expr::Add(a, b) => Expr::add(resimp_minmax(*a), resimp_minmax(*b)),
+                            Expr::Sub(a, b) => Expr::sub(resimp_minmax(*a), resimp_minmax(*b)),
+                            Expr::Mul(a, b) => Expr::mul(resimp_minmax(*a), resimp_minmax(*b)),
+                            Expr::Div(a, b) => Expr::div(resimp_minmax(*a), resimp_minmax(*b)),
+                            Expr::Pow(a, b) => Expr::pow(resimp_minmax(*a), resimp_minmax(*b)),
+                            Expr::Call(name, items) if name == "min" || name == "max" => {
+                                let mapped: Vec<Expr> =
+                                    items.into_iter().map(resimp_minmax).collect();
+                                let simp = if name == "min" {
+                                    crate::simp::power::simp_min(&mapped)
+                                } else {
+                                    crate::simp::power::simp_max(&mapped)
+                                };
+                                simp.unwrap_or_else(|| Expr::Call(name, mapped))
+                            }
+                            Expr::Call(name, items) => {
+                                Expr::Call(name, items.into_iter().map(resimp_minmax).collect())
+                            }
+                            other => other,
+                        }
+                    }
                     if let Some(e) = sub.as_expr() {
+                        let e = resimp_minmax(e);
                         let s = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                        let s = resimp_minmax(s);
                         Value::Expr(crate::poly::ratsimp(&s).unwrap_or(s))
                     } else {
                         sub
@@ -5697,6 +5777,52 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                         crate::simp::simp_with_ctx(&rewrite_logarc_atanh(&fe_r), &env.simp_ctx());
                 }
                 let pte_r = env.resolve_expr(pte);
+                // Signum limit rules (`rtest_signum.mac`).
+                if matches!(
+                    &fe_r,
+                    Expr::Mul(a, b)
+                        if (matches!(a.as_ref(), Expr::Var(s) if s == var)
+                            && matches!(b.as_ref(), Expr::Call(n, xs) if n == "signum" && xs.len() == 1 && matches!(&xs[0], Expr::Var(s) if s == var)))
+                        || (matches!(b.as_ref(), Expr::Var(s) if s == var)
+                            && matches!(a.as_ref(), Expr::Call(n, xs) if n == "signum" && xs.len() == 1 && matches!(&xs[0], Expr::Var(s) if s == var)))
+                ) && pte_r.is_zero()
+                {
+                    return Some(Expr::int(0));
+                }
+                if let Expr::Call(n, xs) = &fe_r
+                    && n == "signum"
+                    && xs.len() == 1
+                {
+                    let inner = &xs[0];
+                    if matches!(inner, Expr::Var(s) if s == var)
+                        && !pte_r.variables().iter().any(|v| v == var)
+                        && !pte_r.is_zero()
+                    {
+                        return Some(
+                            crate::simp::power::simp_signum(&pte_r, &env.simp_ctx())
+                                .unwrap_or_else(|| {
+                                    Expr::Call("signum".to_string(), vec![pte_r.clone()])
+                                }),
+                        );
+                    }
+                    let is_pos_inf = matches!(&pte_r, Expr::Var(s) if s == "inf");
+                    let is_neg_inf = matches!(&pte_r, Expr::Var(s) if s == "minf");
+                    if is_pos_inf || is_neg_inf {
+                        let a_coeff = crate::simp::simp_with_ctx(
+                            &crate::diff::differentiate(inner, var),
+                            &env.simp_ctx(),
+                        );
+                        if !a_coeff.is_zero() && !a_coeff.variables().iter().any(|v| v == var) {
+                            let s = crate::simp::power::simp_signum(&a_coeff, &env.simp_ctx())
+                                .unwrap_or_else(|| Expr::Call("signum".to_string(), vec![a_coeff]));
+                            return Some(if is_neg_inf {
+                                crate::simp::simp_with_ctx(&Expr::neg(s), &env.simp_ctx())
+                            } else {
+                                s
+                            });
+                        }
+                    }
+                }
                 if matches!(&fe_r, Expr::Sqrt(a) if matches!(a.as_ref(), Expr::Var(s) if s == var))
                 {
                     match &pte_r {
@@ -5760,6 +5886,19 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     }
                 }
                 [f, v, pt] => {
+                    if env.listarith
+                        && let Value::List(items) = f
+                    {
+                        let mut out = Vec::with_capacity(items.len());
+                        for it in items {
+                            out.push(call_builtin(
+                                env,
+                                name,
+                                vec![it.clone(), v.clone(), pt.clone()],
+                            )?);
+                        }
+                        return Ok(Value::List(out));
+                    }
                     if let (Some(fe), Some(var), Some(pte)) =
                         (f.as_expr(), v.as_symbol_name(), pt.as_expr())
                         && let Some(res) =
@@ -5770,6 +5909,19 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     Ok(Value::Call(name.to_string(), args))
                 }
                 [f, v, pt, dir_v] => {
+                    if env.listarith
+                        && let Value::List(items) = f
+                    {
+                        let mut out = Vec::with_capacity(items.len());
+                        for it in items {
+                            out.push(call_builtin(
+                                env,
+                                name,
+                                vec![it.clone(), v.clone(), pt.clone(), dir_v.clone()],
+                            )?);
+                        }
+                        return Ok(Value::List(out));
+                    }
                     if let (Some(fe), Some(var), Some(pte), Some(dir)) = (
                         f.as_expr(),
                         v.as_symbol_name(),
@@ -5790,6 +5942,14 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             _ => Err(EvalError::Runtime("ratdisrep expects 1 arg".into())),
         },
         "factor" => match args.as_slice() {
+            [Value::Call(fn_name, fn_args)] if fn_name == "signum" && fn_args.len() == 1 => {
+                if let Some(e) = fn_args[0].as_expr() {
+                    let factored = crate::poly::factor(&env.resolve_expr(&e));
+                    call_builtin(env, "signum", vec![Value::Expr(factored)])
+                } else {
+                    Ok(Value::Call(fn_name.clone(), fn_args.clone()))
+                }
+            }
             [v] => {
                 if let Some(e) = v.as_expr() {
                     let e = env.resolve_expr(&e);
@@ -7202,7 +7362,22 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                             crate::complex::imagpart(&e)
                         }
                     }
-                    "rectform" => crate::complex::rectform_expr(&e),
+                    "rectform" => match &e {
+                        Expr::Call(n, xs) if n == "signum" && xs.len() == 1 => {
+                            let z = &xs[0];
+                            let (rp, ip) = crate::complex::rectform(z);
+                            if !ip.is_zero() {
+                                let norm = Expr::sqrt(Expr::add(
+                                    Expr::pow(rp, Expr::int(2)),
+                                    Expr::pow(ip, Expr::int(2)),
+                                ));
+                                crate::complex::rectform_expr(&Expr::div(z.clone(), norm))
+                            } else {
+                                e.clone()
+                            }
+                        }
+                        _ => crate::complex::rectform_expr(&e),
+                    },
                     "conjugate" => crate::complex::conjugate_with_assumptions(&e, &env.assumptions),
                     "cabs" => crate::complex::cabs(&e),
                     "carg" => crate::complex::carg_with_assumptions(&e, &env.assumptions),
@@ -7295,6 +7470,51 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             }
             if (name == "log" || name == "ln") && arg == Expr::int(0) {
                 return Err(EvalError::Runtime("log(0) is undefined".into()));
+            }
+            #[cfg(feature = "complex")]
+            if name == "log" || name == "ln" {
+                let lognegint = matches!(env.get_var("lognegint"), Some(Value::Bool(true)));
+                if lognegint {
+                    if let Some(r) = crate::simp::as_const_rat(&arg)
+                        && num_traits::Signed::is_negative(&r)
+                        && r.is_integer()
+                    {
+                        let pos = Expr::Const(-r);
+                        let ctx = env.simp_ctx();
+                        return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                            &Expr::add(Expr::ln(pos), Expr::mul(Expr::i(), Expr::pi())),
+                            &ctx,
+                        )));
+                    }
+                    if let Expr::Neg(inner) = &arg
+                        && matches!(inner.as_ref(), Expr::E)
+                        && env.logexpand != crate::simp::LogExpandMode::False
+                    {
+                        let ctx = env.simp_ctx();
+                        return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                            &Expr::add(Expr::int(1), Expr::mul(Expr::i(), Expr::pi())),
+                            &ctx,
+                        )));
+                    }
+                }
+                #[cfg(feature = "bfloat")]
+                if let Expr::Neg(inner) = &arg
+                    && let Expr::Bfloat(bf) = inner.as_ref()
+                    && bf.value > dashu_float::DBig::ZERO
+                {
+                    let prec = env
+                        .get_var("fpprec")
+                        .and_then(|v| v.as_i64())
+                        .filter(|&n| n > 0)
+                        .map(|n| n as usize);
+                    let mag = crate::bfloat::bfloat(&Expr::ln(inner.as_ref().clone()), prec);
+                    let ipi = Expr::mul(crate::bfloat::bfloat(&Expr::pi(), prec), Expr::i());
+                    let ctx = env.simp_ctx();
+                    return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                        &Expr::add(mag, ipi),
+                        &ctx,
+                    )));
+                }
             }
             let ctx = env.simp_ctx();
             let raw_expr = match name {
@@ -7424,9 +7644,307 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 Ok(args[0].clone())
             }
         }
+        "compare" => match args.as_slice() {
+            [a, b] => {
+                fn normalize_inf_expr(e: &Expr) -> Expr {
+                    match e {
+                        Expr::Neg(inner) => match inner.as_ref() {
+                            Expr::Var(s) if s == "minf" => Expr::Var("inf".to_string()),
+                            Expr::Var(s) if s == "inf" => Expr::Var("minf".to_string()),
+                            _ => e.clone(),
+                        },
+                        Expr::Add(l, r) => {
+                            let ln = normalize_inf_expr(l);
+                            let rn = normalize_inf_expr(r);
+                            let l_inf = matches!(&ln, Expr::Var(s) if s == "inf");
+                            let r_inf = matches!(&rn, Expr::Var(s) if s == "inf");
+                            let l_minf = matches!(&ln, Expr::Var(s) if s == "minf");
+                            let r_minf = matches!(&rn, Expr::Var(s) if s == "minf");
+                            if (l_inf && !r_minf) || (r_inf && !l_minf) {
+                                return Expr::Var("inf".to_string());
+                            }
+                            if (l_minf && !r_inf) || (r_minf && !l_inf) {
+                                return Expr::Var("minf".to_string());
+                            }
+                            e.clone()
+                        }
+                        _ => e.clone(),
+                    }
+                }
+                fn contains_imag_atom(e: &Expr) -> bool {
+                    match e {
+                        #[cfg(feature = "complex")]
+                        Expr::I => true,
+                        Expr::Var(s) if s == "%i" => true,
+                        Expr::Neg(x)
+                        | Expr::Abs(x)
+                        | Expr::Sqrt(x)
+                        | Expr::Exp(x)
+                        | Expr::Ln(x)
+                        | Expr::Sin(x)
+                        | Expr::Cos(x)
+                        | Expr::Tan(x)
+                        | Expr::Sinh(x)
+                        | Expr::Cosh(x)
+                        | Expr::Tanh(x)
+                        | Expr::Asin(x)
+                        | Expr::Acos(x)
+                        | Expr::Atan(x)
+                        | Expr::Factorial(x) => contains_imag_atom(x),
+                        Expr::Add(l, r)
+                        | Expr::Sub(l, r)
+                        | Expr::Mul(l, r)
+                        | Expr::Div(l, r)
+                        | Expr::Pow(l, r)
+                        | Expr::Atan2(l, r) => contains_imag_atom(l) || contains_imag_atom(r),
+                        Expr::Call(_, xs) => xs.iter().any(contains_imag_atom),
+                        _ => false,
+                    }
+                }
+                if matches!(a, Value::Rel(_, _, _) | Value::Eq(_, _))
+                    || matches!(b, Value::Rel(_, _, _) | Value::Eq(_, _))
+                {
+                    return Ok(if a == b {
+                        Value::Str("=".to_string())
+                    } else {
+                        Value::Symbol("notcomparable".to_string())
+                    });
+                }
+                if matches!(
+                    a,
+                    Value::List(_)
+                        | Value::Matrix(_)
+                        | Value::Set(_)
+                        | Value::Bool(_)
+                        | Value::Str(_)
+                ) || matches!(
+                    b,
+                    Value::List(_)
+                        | Value::Matrix(_)
+                        | Value::Set(_)
+                        | Value::Bool(_)
+                        | Value::Str(_)
+                ) {
+                    return Ok(Value::Symbol("notcomparable".to_string()));
+                }
+                let (Some(ea_raw), Some(eb_raw)) = (a.as_expr(), b.as_expr()) else {
+                    return Ok(Value::Symbol("unknown".to_string()));
+                };
+                let ctx = env.simp_ctx();
+                let ea = normalize_inf_expr(&crate::simp::simp_with_ctx(
+                    &env.resolve_expr(&ea_raw),
+                    &ctx,
+                ));
+                let eb = normalize_inf_expr(&crate::simp::simp_with_ctx(
+                    &env.resolve_expr(&eb_raw),
+                    &ctx,
+                ));
+                let is_bad = |e: &Expr| matches!(e, Expr::Var(s) if matches!(s.as_str(), "infinity" | "und" | "ind"));
+                if is_bad(&ea) || is_bad(&eb) {
+                    return Ok(Value::Symbol("notcomparable".to_string()));
+                }
+                if ea == eb {
+                    return Ok(Value::Str("=".to_string()));
+                }
+                let a_is_inf = matches!(&ea, Expr::Var(s) if s == "inf");
+                let a_is_minf = matches!(&ea, Expr::Var(s) if s == "minf");
+                let b_is_inf = matches!(&eb, Expr::Var(s) if s == "inf");
+                let b_is_minf = matches!(&eb, Expr::Var(s) if s == "minf");
+
+                let sa = env.assumptions.csign_mode(&ea);
+                let sb = env.assumptions.csign_mode(&eb);
+                let is_nonreal = |e: &Expr, s: Sign| -> bool {
+                    if matches!(s, Sign::Complex | Sign::Imaginary) {
+                        return true;
+                    }
+                    #[cfg(feature = "complex")]
+                    {
+                        if contains_imag_atom(e) {
+                            let ip = crate::simp::simp_with_ctx(&crate::complex::imagpart(e), &ctx);
+                            if !ip.is_zero() {
+                                return true;
+                            }
+                            if matches!(e, Expr::Call(n, _) if n == "max" || n == "min")
+                                || format!("{e}").contains("max(")
+                                || format!("{e}").contains("min(")
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                    let _ = e;
+                    false
+                };
+                if is_nonreal(&ea, sa) || is_nonreal(&eb, sb) {
+                    return Ok(Value::Symbol("notcomparable".to_string()));
+                }
+                if a_is_inf {
+                    return Ok(Value::Str(">".to_string()));
+                }
+                if a_is_minf {
+                    return Ok(Value::Str("<".to_string()));
+                }
+                if b_is_inf {
+                    return Ok(Value::Str("<".to_string()));
+                }
+                if b_is_minf {
+                    return Ok(Value::Str(">".to_string()));
+                }
+                let diff = crate::simp::simp_with_ctx(&Expr::sub(ea.clone(), eb.clone()), &ctx);
+                if matches!(&eb, Expr::Abs(x) if **x == ea) {
+                    return Ok(Value::Str("<=".to_string()));
+                }
+                if matches!(&ea, Expr::Abs(x) if **x == eb) {
+                    return Ok(Value::Str(">=".to_string()));
+                }
+                let s = env.assumptions.csign_mode(&diff);
+                let out = match s {
+                    Sign::Pos => Value::Str(">".to_string()),
+                    Sign::Neg => Value::Str("<".to_string()),
+                    Sign::Zero => Value::Str("=".to_string()),
+                    Sign::NonNeg => Value::Str(">=".to_string()),
+                    Sign::NonPos => Value::Str("<=".to_string()),
+                    Sign::NonZero => Value::Str("#".to_string()),
+                    Sign::Complex | Sign::Imaginary => Value::Symbol("notcomparable".to_string()),
+                    Sign::Unknown => Value::Symbol("unknown".to_string()),
+                };
+                Ok(out)
+            }
+            _ => Err(EvalError::Runtime("compare expects 2 args".into())),
+        },
+        "charfun" => match args.as_slice() {
+            [pred] => match crate::eval::control::eval_predicate(env, pred) {
+                Some(true) => Ok(Value::int(1)),
+                Some(false) => Ok(Value::int(0)),
+                None => {
+                    let arg = match pred {
+                        Value::Expr(e) => {
+                            Value::Expr(crate::simp::simp_with_ctx(e, &env.simp_ctx()))
+                        }
+                        other => other.clone(),
+                    };
+                    Ok(Value::Call("charfun".to_string(), vec![arg]))
+                }
+            },
+            _ => Err(EvalError::Runtime("charfun expects 1 arg".into())),
+        },
+        "rationalize" => match args.as_slice() {
+            [v] => {
+                fn rat_expr(e: &Expr) -> Expr {
+                    match e {
+                        #[cfg(feature = "bfloat")]
+                        Expr::Bfloat(bf) => {
+                            crate::parser::parse_exact_rational(&bf.value.to_string())
+                                .map(Expr::Const)
+                                .unwrap_or_else(|| Expr::Bfloat(bf.clone()))
+                        }
+                        Expr::Neg(a) => Expr::neg(rat_expr(a)),
+                        Expr::Abs(a) => Expr::abs(rat_expr(a)),
+                        Expr::Sqrt(a) => Expr::sqrt(rat_expr(a)),
+                        Expr::Exp(a) => Expr::exp(rat_expr(a)),
+                        Expr::Ln(a) => Expr::ln(rat_expr(a)),
+                        Expr::Sin(a) => Expr::sin(rat_expr(a)),
+                        Expr::Cos(a) => Expr::cos(rat_expr(a)),
+                        Expr::Tan(a) => Expr::tan(rat_expr(a)),
+                        Expr::Sinh(a) => Expr::sinh(rat_expr(a)),
+                        Expr::Cosh(a) => Expr::cosh(rat_expr(a)),
+                        Expr::Tanh(a) => Expr::tanh(rat_expr(a)),
+                        Expr::Asin(a) => Expr::asin(rat_expr(a)),
+                        Expr::Acos(a) => Expr::acos(rat_expr(a)),
+                        Expr::Atan(a) => Expr::atan(rat_expr(a)),
+                        Expr::Factorial(a) => Expr::Factorial(Box::new(rat_expr(a))),
+                        Expr::Add(a, b) => Expr::add(rat_expr(a), rat_expr(b)),
+                        Expr::Sub(a, b) => Expr::sub(rat_expr(a), rat_expr(b)),
+                        Expr::Mul(a, b) => Expr::mul(rat_expr(a), rat_expr(b)),
+                        Expr::Div(a, b) => Expr::div(rat_expr(a), rat_expr(b)),
+                        Expr::Pow(a, b) => Expr::pow(rat_expr(a), rat_expr(b)),
+                        Expr::Atan2(a, b) => {
+                            Expr::Atan2(Box::new(rat_expr(a)), Box::new(rat_expr(b)))
+                        }
+                        Expr::Matrix(rows) => Expr::Matrix(
+                            rows.iter()
+                                .map(|r| r.iter().map(rat_expr).collect())
+                                .collect(),
+                        ),
+                        Expr::Call(n, xs) => {
+                            Expr::Call(n.clone(), xs.iter().map(rat_expr).collect())
+                        }
+                        other => other.clone(),
+                    }
+                }
+                fn rat_val(env: &Env, v: &Value) -> Value {
+                    match v {
+                        Value::List(items) => {
+                            Value::List(items.iter().map(|it| rat_val(env, it)).collect())
+                        }
+                        Value::Matrix(rows) => Value::Matrix(
+                            rows.iter()
+                                .map(|r| r.iter().map(|c| rat_val(env, c)).collect())
+                                .collect(),
+                        ),
+                        Value::Rel(op, l, r) => {
+                            Value::Rel(*op, Box::new(rat_val(env, l)), Box::new(rat_val(env, r)))
+                        }
+                        Value::Eq(l, r) => {
+                            Value::Eq(Box::new(rat_val(env, l)), Box::new(rat_val(env, r)))
+                        }
+                        Value::Call(n, xs) => {
+                            Value::Call(n.clone(), xs.iter().map(|x| rat_val(env, x)).collect())
+                        }
+                        Value::Expr(e) => {
+                            let converted = rat_expr(e);
+                            Value::Expr(crate::simp::simp_with_ctx(&converted, &env.simp_ctx()))
+                        }
+                        other => other.clone(),
+                    }
+                }
+                Ok(rat_val(env, v))
+            }
+            _ => Err(EvalError::Runtime("rationalize expects 1 arg".into())),
+        },
+        "unit_step" => match args.as_slice() {
+            [v] => {
+                if env.listarith
+                    && let Value::List(ref items) = *v
+                {
+                    let mut out = Vec::with_capacity(items.len());
+                    for it in items {
+                        out.push(call_builtin(env, name, vec![it.clone()])?);
+                    }
+                    return Ok(Value::List(out));
+                }
+                if let Some(e) = v.as_expr() {
+                    let re = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
+                    return match env.assumptions.csign_mode(&re) {
+                        Sign::Pos => Ok(Value::int(1)),
+                        Sign::Neg | Sign::Zero | Sign::NonPos => Ok(Value::int(0)),
+                        _ => Ok(Value::Call("unit_step".to_string(), vec![Value::Expr(re)])),
+                    };
+                }
+                Ok(Value::Call("unit_step".to_string(), args))
+            }
+            _ => Err(EvalError::Runtime("unit_step expects 1 arg".into())),
+        },
+        "lmax" | "lmin" => match args.as_slice() {
+            [Value::List(items)] => {
+                let target_fn = if name == "lmax" { "max" } else { "min" };
+                call_builtin(env, target_fn, items.clone())
+            }
+            [Value::Set(items)] => {
+                let target_fn = if name == "lmax" { "max" } else { "min" };
+                call_builtin(env, target_fn, items.iter().cloned().collect())
+            }
+            _ => Err(EvalError::Runtime(format!("{name} expects a list or set"))),
+        },
         "signum" => {
             if args.len() != 1 {
                 return Err(EvalError::Runtime("signum expects 1 arg".into()));
+            }
+            if let Value::Call(ref fn_name, ref fn_args) = args[0]
+                && fn_name == "signum"
+                && fn_args.len() == 1
+            {
+                return Ok(args[0].clone());
             }
             if env.listarith
                 && let Value::List(ref items) = args[0]
@@ -7681,10 +8199,15 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                             if args.len() == 1
                                 && matches!(
                                     n.as_str(),
-                                    "floor" | "ceiling" | "round" | "truncate"
+                                    "floor" | "ceiling" | "round" | "truncate" | "charfun"
                                 ) =>
                         {
                             true
+                        }
+                        Expr::Call(n, args)
+                            if !args.is_empty() && matches!(n.as_str(), "max" | "min") =>
+                        {
+                            args.iter().all(|it| is_proven_int(env, it))
                         }
                         Expr::Call(n, args) if args.len() == 1 && n == "abs" => {
                             is_proven_int(env, &args[0])
@@ -7802,6 +8325,179 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                         }
                         return Value::Call("+".to_string(), vec![Value::Expr(int_sum), shifted]);
                     }
+                }
+
+                // Assumption-interval resolution for `floor` and `ceiling`.
+                if name == "floor" || name == "ceiling" {
+                    type IntervalBounds = (
+                        Option<(num_rational::BigRational, bool)>,
+                        Option<(num_rational::BigRational, bool)>,
+                    );
+                    fn tighten_lower(
+                        lo: &mut Option<(num_rational::BigRational, bool)>,
+                        val: num_rational::BigRational,
+                        strict: bool,
+                    ) {
+                        match lo {
+                            None => *lo = Some((val, strict)),
+                            Some((cur, cur_s)) => {
+                                if val > *cur || (val == *cur && strict && !*cur_s) {
+                                    *lo = Some((val, strict));
+                                }
+                            }
+                        }
+                    }
+                    fn tighten_upper(
+                        hi: &mut Option<(num_rational::BigRational, bool)>,
+                        val: num_rational::BigRational,
+                        strict: bool,
+                    ) {
+                        match hi {
+                            None => *hi = Some((val, strict)),
+                            Some((cur, cur_s)) => {
+                                if val < *cur || (val == *cur && strict && !*cur_s) {
+                                    *hi = Some((val, strict));
+                                }
+                            }
+                        }
+                    }
+                    fn extract_bounds(env: &Env, expr: &Expr) -> IntervalBounds {
+                        let mut lo = None;
+                        let mut hi = None;
+                        match expr {
+                            Expr::Var(v) => {
+                                if let Some(b) = env.assumptions.var_bounds.get(v) {
+                                    if let Some((lv, ls)) = &b.lower {
+                                        tighten_lower(&mut lo, lv.clone(), *ls);
+                                    }
+                                    if let Some((hv, hs)) = &b.upper {
+                                        tighten_upper(&mut hi, hv.clone(), *hs);
+                                    }
+                                }
+                            }
+                            Expr::Neg(inner) => {
+                                let (ilo, ihi) = extract_bounds(env, inner);
+                                if let Some((lv, ls)) = ilo {
+                                    tighten_upper(&mut hi, -lv, ls);
+                                }
+                                if let Some((hv, hs)) = ihi {
+                                    tighten_lower(&mut lo, -hv, hs);
+                                }
+                            }
+                            Expr::Add(a, b) => {
+                                if let Some(r) = crate::simp::as_const_rat(a) {
+                                    let (ilo, ihi) = extract_bounds(env, b);
+                                    if let Some((lv, ls)) = ilo {
+                                        tighten_lower(&mut lo, lv + &r, ls);
+                                    }
+                                    if let Some((hv, hs)) = ihi {
+                                        tighten_upper(&mut hi, hv + &r, hs);
+                                    }
+                                } else if let Some(r) = crate::simp::as_const_rat(b) {
+                                    let (ilo, ihi) = extract_bounds(env, a);
+                                    if let Some((lv, ls)) = ilo {
+                                        tighten_lower(&mut lo, lv + &r, ls);
+                                    }
+                                    if let Some((hv, hs)) = ihi {
+                                        tighten_upper(&mut hi, hv + &r, hs);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                        for f in env.assumptions.facts() {
+                            if let crate::assume::Fact::Rel(lhs, op, rhs) = f {
+                                if lhs == expr
+                                    && let Some(r) = crate::simp::as_const_rat(rhs)
+                                {
+                                    match op {
+                                        crate::assume::Comparison::GreaterThan => {
+                                            tighten_lower(&mut lo, r, true)
+                                        }
+                                        crate::assume::Comparison::GreaterThanOrEqual => {
+                                            tighten_lower(&mut lo, r, false)
+                                        }
+                                        crate::assume::Comparison::LessThan => {
+                                            tighten_upper(&mut hi, r, true)
+                                        }
+                                        crate::assume::Comparison::LessThanOrEqual => {
+                                            tighten_upper(&mut hi, r, false)
+                                        }
+                                        crate::assume::Comparison::Equal => {
+                                            tighten_lower(&mut lo, r.clone(), false);
+                                            tighten_upper(&mut hi, r, false);
+                                        }
+                                        _ => {}
+                                    }
+                                } else if rhs == expr
+                                    && let Some(r) = crate::simp::as_const_rat(lhs)
+                                {
+                                    match op {
+                                        crate::assume::Comparison::LessThan => {
+                                            tighten_lower(&mut lo, r, true)
+                                        }
+                                        crate::assume::Comparison::LessThanOrEqual => {
+                                            tighten_lower(&mut lo, r, false)
+                                        }
+                                        crate::assume::Comparison::GreaterThan => {
+                                            tighten_upper(&mut hi, r, true)
+                                        }
+                                        crate::assume::Comparison::GreaterThanOrEqual => {
+                                            tighten_upper(&mut hi, r, false)
+                                        }
+                                        crate::assume::Comparison::Equal => {
+                                            tighten_lower(&mut lo, r.clone(), false);
+                                            tighten_upper(&mut hi, r, false);
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        }
+                        (lo, hi)
+                    }
+                    let (lo_opt, hi_opt) = extract_bounds(env, &re);
+                    if let (Some((lo, lo_strict)), Some((hi, hi_strict))) = (lo_opt, hi_opt) {
+                        if name == "floor" {
+                            let flo = crate::simp::power::floor_rat(&lo);
+                            let fhi = if hi_strict && hi.is_integer() {
+                                hi.to_integer() - 1
+                            } else {
+                                crate::simp::power::floor_rat(&hi)
+                            };
+                            if flo == fhi {
+                                return Value::Expr(Expr::Const(
+                                    num_rational::BigRational::from_integer(flo),
+                                ));
+                            }
+                        } else {
+                            let clo = if lo_strict && lo.is_integer() {
+                                lo.to_integer() + 1
+                            } else {
+                                crate::simp::power::ceiling_rat(&lo)
+                            };
+                            let chi = crate::simp::power::ceiling_rat(&hi);
+                            if clo == chi {
+                                return Value::Expr(Expr::Const(
+                                    num_rational::BigRational::from_integer(clo),
+                                ));
+                            }
+                        }
+                    }
+                }
+
+                // Reflection identity: `ceiling(-u) -> -floor(u)`, `floor(-u) -> -ceiling(u)`.
+                if (name == "ceiling" || name == "floor")
+                    && let Expr::Neg(ref inner) = re
+                {
+                    let dual = if name == "ceiling" {
+                        "floor"
+                    } else {
+                        "ceiling"
+                    };
+                    let inner_val = eval_rounding_val(env, dual, &Value::Expr((**inner).clone()));
+                    return crate::eval::control::eval_neg(inner_val)
+                        .unwrap_or_else(|_| Value::Call(name.to_string(), vec![Value::Expr(re)]));
                 }
 
                 Value::Call(name.to_string(), vec![Value::Expr(re)])

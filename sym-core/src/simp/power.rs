@@ -224,7 +224,7 @@ pub fn simp_pow(base: &Expr, exp: &Expr, ctx: &SimpContext) -> Expr {
             }
         }
     }
-    // (-1)^(2*k) -> 1 for integer k or `2 * floor(...)`
+    // (-1)^(2*k) -> 1 for integer k or `2 * floor(...)`, and (-1)^(even/odd) via assumptions.
     if as_const_rat(base) == Some(Rat::from_int(-1)) {
         let factors = crate::simp::flatten_mul(exp);
         if factors.iter().any(|f| {
@@ -232,6 +232,63 @@ pub fn simp_pow(base: &Expr, exp: &Expr, ctx: &SimpContext) -> Expr {
                 .is_some_and(|r| r.is_integer() && (r.numer() % BigInt::from(2)).is_zero())
         }) {
             return Expr::int(1);
+        }
+        #[cfg(feature = "assume")]
+        if let Some(a) = ctx.assumptions {
+            let mut is_even_exp = false;
+            let mut is_odd_exp = false;
+            if matches!(
+                a.has_property(exp, crate::assume::PropertyKind::Even),
+                crate::assume::PredicateResult::True
+            ) {
+                is_even_exp = true;
+            } else if matches!(
+                a.has_property(exp, crate::assume::PropertyKind::Odd),
+                crate::assume::PredicateResult::True
+            ) {
+                is_odd_exp = true;
+            } else {
+                let terms = crate::simp::flatten_add(exp);
+                if terms.len() > 1 {
+                    let mut parity = 0i8;
+                    let mut all_known = true;
+                    for t in &terms {
+                        if let Some(r) = as_const_rat(t)
+                            && r.is_integer()
+                        {
+                            if !(r.numer() % BigInt::from(2)).is_zero() {
+                                parity ^= 1;
+                            }
+                        } else if matches!(
+                            a.has_property(t, crate::assume::PropertyKind::Even),
+                            crate::assume::PredicateResult::True
+                        ) {
+                            // +0
+                        } else if matches!(
+                            a.has_property(t, crate::assume::PropertyKind::Odd),
+                            crate::assume::PredicateResult::True
+                        ) {
+                            parity ^= 1;
+                        } else {
+                            all_known = false;
+                            break;
+                        }
+                    }
+                    if all_known {
+                        if parity == 0 {
+                            is_even_exp = true;
+                        } else {
+                            is_odd_exp = true;
+                        }
+                    }
+                }
+            }
+            if is_even_exp {
+                return Expr::int(1);
+            }
+            if is_odd_exp {
+                return Expr::int(-1);
+            }
         }
     }
     // Distribute exact square over half-angle `((-1)^floor(...) * sqrt(...)) / sqrt(2)` forms.
@@ -442,6 +499,33 @@ pub fn simp_signum(arg: &Expr, ctx: &SimpContext) -> Option<Expr> {
             "minf" | "zerob" => return Some(Expr::int(-1)),
             _ => {}
         }
+    }
+    if let Expr::Sqrt(inner) = arg
+        && simp_signum(inner, ctx) == Some(Expr::int(1))
+    {
+        return Some(Expr::int(1));
+    }
+    if let Expr::Exp(inner) = arg {
+        #[cfg(feature = "assume")]
+        let is_real = ctx.assumptions.is_none_or(|a| {
+            !matches!(
+                a.csign_mode(inner),
+                crate::assume::Sign::Complex | crate::assume::Sign::Imaginary
+            )
+        });
+        #[cfg(not(feature = "assume"))]
+        let is_real = true;
+        if is_real && !format!("{inner}").contains("%i") {
+            return Some(Expr::int(1));
+        }
+    }
+    if arg.variables().is_empty()
+        && !format!("{arg}").contains("%i")
+        && let Some(v) = arg.eval(&std::collections::HashMap::new())
+        && v.is_finite()
+        && v != 0.0
+    {
+        return Some(if v > 0.0 { Expr::int(1) } else { Expr::int(-1) });
     }
     #[cfg(feature = "assume")]
     if let Some(a) = ctx.assumptions {
@@ -705,15 +789,85 @@ fn ord_const_value(e: &Expr) -> Option<f64> {
     }
 }
 
-/// Canonical `min` of a slice of expressions (exact numeric reduction + inf/zeroa/zerob + dedup).
+fn flatten_minmax_args(name: &str, args: &[Expr], out: &mut Vec<Expr>) {
+    for a in args {
+        if let Expr::Call(n, inner) = a
+            && n == name
+        {
+            flatten_minmax_args(name, inner, out);
+        } else {
+            out.push(a.clone());
+        }
+    }
+}
+
+fn is_always_nonneg_expr(e: &Expr) -> bool {
+    if let Some(r) = as_const_rat(e) {
+        return !r.is_negative();
+    }
+    match e {
+        Expr::Abs(_) => true,
+        Expr::Pow(_, exp) => as_const_rat(exp).is_some_and(|r| {
+            r.is_integer() && (r.numer() % BigInt::from(2)).is_zero() && !r.is_negative()
+        }),
+        Expr::Mul(a, b) if a == b => true,
+        _ => false,
+    }
+}
+
+fn is_always_nonpos_expr(e: &Expr) -> bool {
+    if let Expr::Neg(inner) = e {
+        return is_always_nonneg_expr(inner);
+    }
+    if let Some(r) = as_const_rat(e) {
+        return !r.is_positive();
+    }
+    false
+}
+
+/// Canonical `min` of a slice of expressions (exact numeric reduction + inf/zeroa/zerob + flatten + dedup).
 pub fn simp_min(args: &[Expr]) -> Option<Expr> {
     if args.is_empty() {
         return None;
     }
+    let mut flat = Vec::with_capacity(args.len());
+    flatten_minmax_args("min", args, &mut flat);
+    let norm_inf = |e: &Expr| -> Option<&'static str> {
+        match e {
+            Expr::Var(s) if s == "inf" => Some("inf"),
+            Expr::Var(s) if s == "minf" => Some("minf"),
+            Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(s) if s == "inf") => {
+                Some("minf")
+            }
+            Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(s) if s == "minf") => {
+                Some("inf")
+            }
+            Expr::Add(a, b) | Expr::Sub(a, b) => {
+                let sa = matches!(a.as_ref(), Expr::Var(s) if s == "inf");
+                let sb = matches!(b.as_ref(), Expr::Var(s) if s == "inf");
+                let ma = matches!(a.as_ref(), Expr::Var(s) if s == "minf");
+                let mb = matches!(b.as_ref(), Expr::Var(s) if s == "minf");
+                if (sa && !mb) || (sb && !ma) {
+                    Some("inf")
+                } else if (ma && !sb) || (mb && !sa) {
+                    Some("minf")
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    };
     let mut best_rat: Option<BigRational> = None;
     let mut best_const: Option<(f64, Expr)> = None;
     let mut syms: Vec<Expr> = Vec::new();
-    for a in args {
+    for a in &flat {
+        if let Some(inf_s) = norm_inf(a) {
+            if inf_s == "minf" {
+                return Some(Expr::var("minf"));
+            }
+            continue;
+        }
         if let Some(r) = as_const_rat(a) {
             best_rat = Some(match best_rat {
                 Some(b) => b.min(r),
@@ -734,7 +888,33 @@ pub fn simp_min(args: &[Expr]) -> Option<Expr> {
             syms.push(a.clone());
         }
     }
-    let mut combined: Vec<Expr> = syms;
+    let mut folded: Vec<Expr> = Vec::new();
+    let mut skip = vec![false; syms.len()];
+    for i in 0..syms.len() {
+        if skip[i] {
+            continue;
+        }
+        let neg_i = match &syms[i] {
+            Expr::Neg(inner) => (**inner).clone(),
+            other => Expr::neg(other.clone()),
+        };
+        if let Some(j) = (i + 1..syms.len()).find(|&j| !skip[j] && syms[j] == neg_i) {
+            skip[j] = true;
+            let base = match &syms[i] {
+                Expr::Neg(inner) => (**inner).clone(),
+                other => other.clone(),
+            };
+            folded.push(Expr::neg(Expr::abs(base)));
+        } else {
+            folded.push(syms[i].clone());
+        }
+    }
+    if let Some(ref r) = best_rat
+        && !r.is_positive()
+    {
+        folded.retain(|e| !is_always_nonneg_expr(e));
+    }
+    let mut combined: Vec<Expr> = folded;
     match (best_rat, best_const) {
         (Some(r), Some((cv, ce))) => {
             if r.to_f64().is_some_and(|rv| rv <= cv) {
@@ -757,15 +937,49 @@ pub fn simp_min(args: &[Expr]) -> Option<Expr> {
     Some(Expr::Call("min".to_string(), combined))
 }
 
-/// Canonical `max` of a slice of expressions (exact numeric reduction + inf/zeroa/zerob + dedup).
+/// Canonical `max` of a slice of expressions (exact numeric reduction + inf/zeroa/zerob + flatten + dedup).
 pub fn simp_max(args: &[Expr]) -> Option<Expr> {
     if args.is_empty() {
         return None;
     }
+    let mut flat = Vec::with_capacity(args.len());
+    flatten_minmax_args("max", args, &mut flat);
+    let norm_inf = |e: &Expr| -> Option<&'static str> {
+        match e {
+            Expr::Var(s) if s == "inf" => Some("inf"),
+            Expr::Var(s) if s == "minf" => Some("minf"),
+            Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(s) if s == "inf") => {
+                Some("minf")
+            }
+            Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(s) if s == "minf") => {
+                Some("inf")
+            }
+            Expr::Add(a, b) | Expr::Sub(a, b) => {
+                let sa = matches!(a.as_ref(), Expr::Var(s) if s == "inf");
+                let sb = matches!(b.as_ref(), Expr::Var(s) if s == "inf");
+                let ma = matches!(a.as_ref(), Expr::Var(s) if s == "minf");
+                let mb = matches!(b.as_ref(), Expr::Var(s) if s == "minf");
+                if (sa && !mb) || (sb && !ma) {
+                    Some("inf")
+                } else if (ma && !sb) || (mb && !sa) {
+                    Some("minf")
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    };
     let mut best_rat: Option<BigRational> = None;
     let mut best_const: Option<(f64, Expr)> = None;
     let mut syms: Vec<Expr> = Vec::new();
-    for a in args {
+    for a in &flat {
+        if let Some(inf_s) = norm_inf(a) {
+            if inf_s == "inf" {
+                return Some(Expr::var("inf"));
+            }
+            continue;
+        }
         if let Some(r) = as_const_rat(a) {
             best_rat = Some(match best_rat {
                 Some(b) => b.max(r),
@@ -786,7 +1000,33 @@ pub fn simp_max(args: &[Expr]) -> Option<Expr> {
             syms.push(a.clone());
         }
     }
-    let mut combined: Vec<Expr> = syms;
+    let mut folded: Vec<Expr> = Vec::new();
+    let mut skip = vec![false; syms.len()];
+    for i in 0..syms.len() {
+        if skip[i] {
+            continue;
+        }
+        let neg_i = match &syms[i] {
+            Expr::Neg(inner) => (**inner).clone(),
+            other => Expr::neg(other.clone()),
+        };
+        if let Some(j) = (i + 1..syms.len()).find(|&j| !skip[j] && syms[j] == neg_i) {
+            skip[j] = true;
+            let base = match &syms[i] {
+                Expr::Neg(inner) => (**inner).clone(),
+                other => other.clone(),
+            };
+            folded.push(Expr::abs(base));
+        } else {
+            folded.push(syms[i].clone());
+        }
+    }
+    if let Some(ref r) = best_rat
+        && !r.is_negative()
+    {
+        folded.retain(|e| !is_always_nonpos_expr(e));
+    }
+    let mut combined: Vec<Expr> = folded;
     match (best_rat, best_const) {
         (Some(r), Some((cv, ce))) => {
             if r.to_f64().is_some_and(|rv| rv >= cv) {

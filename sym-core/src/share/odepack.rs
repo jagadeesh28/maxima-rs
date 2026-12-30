@@ -280,6 +280,7 @@ where
     let mut y = y0.to_vec();
     let mut y_prev = y.clone();
     let mut has_prev = false;
+    let mut h_prev = 0.0f64;
     let mut results = vec![{
         let mut r = Vec::with_capacity(n + 1);
         r.push(t);
@@ -292,7 +293,6 @@ where
             return Err(OdeError::InvalidStep);
         }
         let mut h = ((t_target - t) * 0.05).clamp(1e-7, 0.1);
-        let mut h_prev = h;
         let mut steps = 0usize;
 
         while t < t_target - 1e-13 * (1.0 + t_target.abs()) {

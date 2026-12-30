@@ -134,4 +134,17 @@ pub const BUILTIN_SHARE_PACKAGES: &[&str] = &[
     "linearalgebra",
     "orthopoly",
     "pdiff",
+    // Native core/share packages already built into sym-core:
+    "hypergeometric",
+    "ode2",
+    "grobner",
+    "functs",
+    "unwind_protect",
+    "sqdnst",
+    "absimp",
+    "simplify_sum",
+    "contrib_ode",
+    "odelin",
+    "stringproc",
+    "numericalio",
 ];

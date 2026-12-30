@@ -224,6 +224,7 @@ const CATEGORY_META = {
   assume: { name: 'Assumptions & Signs', icon: '≷' },
   complex: { name: 'Complex & Residues', icon: 'ℂ' },
   vector: { name: 'Vector & Multivariable', icon: '∇' },
+  plot: { name: 'Plotting', icon: '∿' },
   codegen: { name: 'Code Generation', icon: 'rs' },
   reference: { name: 'Reference & Inspection', icon: '§' }
 };
@@ -237,6 +238,7 @@ const CATEGORY_ORDER = [
   'assume',
   'complex',
   'vector',
+  'plot',
   'codegen',
   'reference'
 ];
