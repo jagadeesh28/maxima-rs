@@ -66,12 +66,11 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                 return Ok(Expr::mul(*b.clone(), try_laplace(a, t, s)?));
             }
 
-            #[cfg(feature = "specfn")]
             if let Some(shift) = extract_unit_step_shift(a, t) {
                 let shifted_g = if shift.is_zero() {
                     (**b).clone()
                 } else {
-                    subst(b, t, &Expr::add(Expr::var(t), shift.clone()))
+                    crate::simp::simp(&subst(b, t, &Expr::add(Expr::var(t), shift.clone())))
                 };
                 let g_s = try_laplace(&shifted_g, t, s)?;
                 return Ok(if shift.is_zero() {
@@ -80,12 +79,11 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                     Expr::mul(Expr::exp(Expr::neg(Expr::mul(shift, Expr::var(s)))), g_s)
                 });
             }
-            #[cfg(feature = "specfn")]
             if let Some(shift) = extract_unit_step_shift(b, t) {
                 let shifted_g = if shift.is_zero() {
                     (**a).clone()
                 } else {
-                    subst(a, t, &Expr::add(Expr::var(t), shift.clone()))
+                    crate::simp::simp(&subst(a, t, &Expr::add(Expr::var(t), shift.clone())))
                 };
                 let g_s = try_laplace(&shifted_g, t, s)?;
                 return Ok(if shift.is_zero() {
@@ -429,7 +427,7 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
                     Ok(Expr::div(exp_factor, Expr::abs(a)))
                 }
             }
-            crate::specfn::SpecialFnKind::UnitStep => {
+            crate::specfn::SpecialFnKind::UnitStep | crate::specfn::SpecialFnKind::Hstep => {
                 let Some(shift) = extract_unit_step_shift(f, t) else {
                     return Err(TransformError::UnsupportedLaplace(f.to_string()));
                 };
@@ -493,6 +491,19 @@ pub fn try_laplace(f: &Expr, t: &str, s: &str) -> Result<Expr, TransformError> {
 
         // Operational rules on quoted Call nodes: 'diff, 'integrate, 'sum, 'ilt
         Expr::Call(name, cargs) => match (name.as_str(), cargs.as_slice()) {
+            ("unit_step" | "hstep", [_]) => {
+                let Some(shift) = extract_unit_step_shift(f, t) else {
+                    return Err(TransformError::UnsupportedLaplace(f.to_string()));
+                };
+                if shift.is_zero() {
+                    Ok(Expr::div(Expr::int(1), Expr::var(s)))
+                } else {
+                    Ok(Expr::div(
+                        Expr::exp(Expr::neg(Expr::mul(shift, Expr::var(s)))),
+                        Expr::var(s),
+                    ))
+                }
+            }
             ("ilt", [f_s, s_var, t_var])
                 if matches!(s_var, Expr::Var(sv) if sv == s)
                     && matches!(t_var, Expr::Var(tv) if tv == t) =>
@@ -1430,18 +1441,23 @@ fn extract_exp_affine(expr: &Expr, t: &str) -> Option<(Expr, Expr)> {
     }
 }
 
-#[cfg(feature = "specfn")]
 fn extract_unit_step_shift(expr: &Expr, t: &str) -> Option<Expr> {
-    let Expr::SpecialFn(crate::specfn::SpecialFnKind::UnitStep, args) = expr else {
-        return None;
+    let arg = match expr {
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(
+            crate::specfn::SpecialFnKind::UnitStep | crate::specfn::SpecialFnKind::Hstep,
+            args,
+        ) => args.first()?,
+        Expr::Call(name, args) if name == "unit_step" || name == "hstep" => args.first()?,
+        _ => return None,
     };
-    let arg = args.first()?;
     let (a, b) = extract_linear_affine(arg, t)?;
     if a.is_one() {
-        if b.is_zero() {
+        let shift = crate::simp::simp(&Expr::neg(b));
+        if shift.is_zero() {
             Some(Expr::int(0))
         } else {
-            Some(Expr::neg(b))
+            Some(shift)
         }
     } else {
         None

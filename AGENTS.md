@@ -1,4 +1,4 @@
-# AGENTS.md — `maxima-rs` Autonomous Engineering Guide (Active: F03 -> F10)
+# AGENTS.md — `maxima-rs` Autonomous Engineering Guide (F01–F10 Complete, v0.2.0)
 
 `maxima-rs` is a pure-Rust symbolic mathematics, Computer Algebra System (CAS), and compile-time code optimization workspace targeting **1:1 Core Parity with Maxima 5.50.0** (`References/maxima-5.50.0/src/`), paired with an offline-first Axum WebUI (`maxima-web`).
 
@@ -6,7 +6,7 @@ Read this file first before modifying any code. Completed P0–F02 module tables
 
 ## 1. Prime Directive & Mandatory Reading Order
 
-1. **Phase Status (Phase F10 Closed):** All gates `G-F03` (9/9, incl. `rtest_great` 28/31 = 90.3%, `rtest_round` 83/101 = 82.2%, `rtest_allnummod` 452/572 = 79.0%, `rtest_maxmin` 76/114 = 66.7%, `rtest_signum` 68/109 = 62.4%, `rtest_log` 91/140 = 65.0%, `rtest_power` 61/72 = 84.7%), `G-F04` (7/7, incl. `rtest_sign` 495/656 = 75.5%), `G-F05` (6/6, incl. `rtest5` 57/85 = 67.1%), `G-F06` (3/3), `G-F07` (6/6), `G-F08` (11/11), `G-F09` (7/7, incl. `rtestode` 96/109 = 88.1%, `rtest_nfloat` 35/51 = 68.6%), and `G-F10` (`rtest_unicode_display` 91/119 = 76.5%, Core Aggregate 6,985/9,278 = 75.3% total / 76.0% supported, All 100 suites 10,432/16,092 = 64.8% total / 66.6% supported, 0 panics) are **closed**. See [docs/instructions/further_plan-10.md](docs/instructions/further_plan-10.md) and [docs/audits/PARITY_SCOREBOARD.md](docs/audits/PARITY_SCOREBOARD.md).
+1. **Phase Status (Phase F10 Closed):** All gates `G-F03` (9/9, incl. `rtest_great` 28/31 = 90.3%, `rtest_round` 83/101 = 82.2%, `rtest_allnummod` 452/572 = 79.0%, `rtest_maxmin` 76/114 = 66.7%, `rtest_signum` 68/109 = 62.4%, `rtest_log` 91/140 = 65.0%, `rtest_power` 61/72 = 84.7%), `G-F04` (7/7, incl. `rtest_sign` 495/656 = 75.5%), `G-F05` (6/6, incl. `rtest5` 57/85 = 67.1%), `G-F06` (3/3), `G-F07` (6/6), `G-F08` (11/11), `G-F09` (7/7, incl. `rtestode` 96/109 = 88.1%, `rtest_nfloat` 35/51 = 68.6%), and `G-F10` (`rtest_unicode_display` 91/119 = 76.5%, Core Aggregate 6,991/9,278 = 75.4% total / 76.0% supported, All 100 suites 10,435/16,092 = 64.8% total / 66.7% supported, 0 panics) are **closed**. See [docs/instructions/further_plan-10.md](docs/instructions/further_plan-10.md) and [docs/audits/PARITY_SCOREBOARD.md](docs/audits/PARITY_SCOREBOARD.md).
 2. **Master Plan & Phase Cards:** Consult [docs/instructions/complete_1to1_parity_plan.md](docs/instructions/complete_1to1_parity_plan.md) and the active phase card (`docs/instructions/old/further_plan-03.md` through `further_plan-10.md`). Execute phases strictly in order.
 3. **Completed Reference:** See [docs/code_completed/code_completed.md](docs/code_completed/code_completed.md) for the P0–F02 completed module map and historical phase gates.
 4. **Live Parity & ADRs:** Check `docs/audits/PARITY_SCOREBOARD.md` and governing ADRs (`docs/adr/0001-*.md` through `docs/adr/0016-*.md`).

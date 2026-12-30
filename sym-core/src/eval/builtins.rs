@@ -9826,30 +9826,41 @@ fn try_laplace_operational(expr: &Expr, t: &str, s: &str) -> Option<Expr> {
                 ));
             }
             // Time-shifting rule for unit_step(t - a) * g(t) => exp(-a*s) * L{g(t + a)}
-            #[cfg(feature = "specfn")]
             for (u_side, g_side) in [(a.as_ref(), b.as_ref()), (b.as_ref(), a.as_ref())] {
-                if let Expr::SpecialFn(crate::specfn::SpecialFnKind::UnitStep, uargs) = u_side
-                    && uargs.len() == 1
-                {
-                    let shift = match &uargs[0] {
+                let u_arg = match u_side {
+                    #[cfg(feature = "specfn")]
+                    Expr::SpecialFn(
+                        crate::specfn::SpecialFnKind::UnitStep
+                        | crate::specfn::SpecialFnKind::Hstep,
+                        uargs,
+                    ) if uargs.len() == 1 => Some(&uargs[0]),
+                    Expr::Call(name, uargs)
+                        if (name == "unit_step" || name == "hstep") && uargs.len() == 1 =>
+                    {
+                        Some(&uargs[0])
+                    }
+                    _ => None,
+                };
+                if let Some(u_arg) = u_arg {
+                    let shift = match u_arg {
                         Expr::Var(v) if v == t => Some(Expr::int(0)),
                         Expr::Sub(x, y)
                             if matches!(x.as_ref(), Expr::Var(v) if v == t)
                                 && !y.variables().iter().any(|v| v == t) =>
                         {
-                            Some((**y).clone())
+                            Some(crate::simp::simp(y))
                         }
                         Expr::Add(x, y)
                             if matches!(x.as_ref(), Expr::Var(v) if v == t)
                                 && !y.variables().iter().any(|v| v == t) =>
                         {
-                            Some(Expr::neg((**y).clone()))
+                            Some(crate::simp::simp(&Expr::neg((**y).clone())))
                         }
                         Expr::Add(x, y)
                             if matches!(y.as_ref(), Expr::Var(v) if v == t)
                                 && !x.variables().iter().any(|v| v == t) =>
                         {
-                            Some(Expr::neg((**x).clone()))
+                            Some(crate::simp::simp(&Expr::neg((**x).clone())))
                         }
                         _ => None,
                     };

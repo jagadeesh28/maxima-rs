@@ -261,7 +261,7 @@ impl Poly {
                 Some(a) => Expr::add(a, term_expr),
             });
         }
-        acc.expect("non-empty poly has at least one term")
+        acc.unwrap_or_else(|| Expr::int(0))
     }
 
     fn term_to_expr(&self, t: &Term) -> Expr {
