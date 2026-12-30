@@ -14,7 +14,8 @@ use maxima_rs::saturate::SaturationConfig;
 
 use crate::api::{
     ComputeRequest, ComputeResponse, ErrorSpan, FileRuleCount, Operation, Output, ParamSpec,
-    ParseRequest, ParseResponse, RuleEntry, RulesResponse, SessionContext, Status,
+    ParseRequest, ParseResponse, PlotRequest, PlotResponse, PlotSeries, RuleEntry, RulesResponse,
+    SessionContext, Status,
 };
 
 static PARAM_VAR: &[ParamSpec] = &[ParamSpec {
@@ -1106,6 +1107,307 @@ pub static OPERATIONS: &[Operation] = &[
         needs_env: false,
         params: PARAM_EMPTY,
     },
+    // ── Post-F09 Solvers & Roots ──
+    Operation {
+        id: "linsolve",
+        name: "Linear Solve",
+        notation_latex: r"Ax = b",
+        short_code: "linslv",
+        category: "solve",
+        description: "Solve a system of linear equations exactly",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_VARS,
+    },
+    Operation {
+        id: "eliminate",
+        name: "Eliminate Vars",
+        notation_latex: r"\operatorname{elim}",
+        short_code: "elim",
+        category: "solve",
+        description: "Eliminate variables from a polynomial system via resultants",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_VARS,
+    },
+    Operation {
+        id: "allroots",
+        name: "All Roots",
+        notation_latex: r"\text{roots}_{\mathbb{C}}",
+        short_code: "allrt",
+        category: "solve",
+        description: "Compute all complex numerical roots of a univariate polynomial",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "realroots",
+        name: "Real Roots",
+        notation_latex: r"\text{roots}_{\mathbb{R}}",
+        short_code: "realrt",
+        category: "solve",
+        description: "Isolate exact rational approximations of real polynomial roots",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "find_root",
+        name: "Find Root",
+        notation_latex: r"f(x^*)=0",
+        short_code: "froot",
+        category: "solve",
+        description: "Numerically bracket and refine a root on an interval [a, b]",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_DEFINT,
+    },
+    Operation {
+        id: "nfloat",
+        name: "Bigfloat Eval",
+        notation_latex: r"\text{nfloat}",
+        short_code: "nfloat",
+        category: "algebra",
+        description: "High-precision floating-point evaluation",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "desolve",
+        name: "ODE System (Laplace)",
+        notation_latex: r"\mathcal{L}\{\text{ODE}\}",
+        short_code: "deslv",
+        category: "solve",
+        description: "Solve linear ODEs and systems via Laplace transform",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_ODE2,
+    },
+    // ── Post-F09 Matrix Operations ──
+    Operation {
+        id: "echelon",
+        name: "Row Echelon",
+        notation_latex: r"\operatorname{REF}",
+        short_code: "ech",
+        category: "matrix",
+        description: "Compute row echelon form of a matrix",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "triangularize",
+        name: "Triangularize",
+        notation_latex: r"\triangle A",
+        short_code: "tri",
+        category: "matrix",
+        description: "Fraction-free upper triangularization of a matrix",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "rank",
+        name: "Matrix Rank",
+        notation_latex: r"\operatorname{rank}(A)",
+        short_code: "rank",
+        category: "matrix",
+        description: "Compute exact symbolic rank of a matrix",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "nullspace",
+        name: "Nullspace",
+        notation_latex: r"\ker(A)",
+        short_code: "null",
+        category: "matrix",
+        description: "Compute basis of the kernel (nullspace) of a matrix",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "lu_factor",
+        name: "LU Factor",
+        notation_latex: r"PA = LU",
+        short_code: "lu",
+        category: "matrix",
+        description: "Compute LU factorization of a square matrix",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "cholesky",
+        name: "Cholesky",
+        notation_latex: r"A = LL^T",
+        short_code: "chol",
+        category: "matrix",
+        description: "Compute Cholesky decomposition of a symmetric positive-definite matrix",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "eigenvectors",
+        name: "Eigenvectors",
+        notation_latex: r"Av = \lambda v",
+        short_code: "eigv",
+        category: "matrix",
+        description: "Compute eigenvalues, multiplicities, and eigenvectors",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "matrixexp",
+        name: "Matrix Exp",
+        notation_latex: r"e^{A}",
+        short_code: "matexp",
+        category: "matrix",
+        description: "Compute matrix exponential exp(A)",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    // ── Phase F10 Display & Export ──
+    Operation {
+        id: "tex",
+        name: "Maxima TeX",
+        notation_latex: r"\TeX",
+        short_code: "tex",
+        category: "codegen",
+        description: "Emit Maxima mactex.lisp TeX markup",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "displa2d",
+        name: "2D Unicode Display",
+        notation_latex: r"\text{2D}",
+        short_code: "2d",
+        category: "codegen",
+        description: "Render expression using the 2D Unicode pretty-printer",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "grind",
+        name: "Grind (1D)",
+        notation_latex: r"\text{1D}",
+        short_code: "grind",
+        category: "codegen",
+        description: "Format canonical re-parseable 1D Maxima syntax",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "fortran",
+        name: "Fortran 77",
+        notation_latex: r"\text{F77}",
+        short_code: "fort",
+        category: "codegen",
+        description: "Emit fixed-form Fortran 77 code with 72-column wrapping",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    // ── Phase F10 Share Packages ──
+    Operation {
+        id: "fourier_elim",
+        name: "Fourier Elim",
+        notation_latex: r"\exists x\,\Phi",
+        short_code: "felim",
+        category: "solve",
+        description: "Eliminate variables from linear/polynomial inequalities",
+        needs_variables: true,
+        needs_env: false,
+        params: PARAM_VARS,
+    },
+    Operation {
+        id: "minimize_lp",
+        name: "Minimize LP",
+        notation_latex: r"\min c^T x",
+        short_code: "minlp",
+        category: "solve",
+        description: "Exact rational two-phase Simplex minimization",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "maximize_lp",
+        name: "Maximize LP",
+        notation_latex: r"\max c^T x",
+        short_code: "maxlp",
+        category: "solve",
+        description: "Exact rational two-phase Simplex maximization",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "solve_rec",
+        name: "Solve Recurrence",
+        notation_latex: r"a_{n+1}",
+        short_code: "srec",
+        category: "solve",
+        description: "Solve linear recurrence relations with optional initial conditions",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "rk",
+        name: "Runge-Kutta (RK4)",
+        notation_latex: r"\text{RK}_4",
+        short_code: "rk4",
+        category: "solve",
+        description: "Numerical ODE integration via 4th-order Runge-Kutta",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "fft",
+        name: "FFT",
+        notation_latex: r"\mathcal{F}",
+        short_code: "fft",
+        category: "transform",
+        description: "Forward radix-2/Bluestein FFT (Maxima 1/N convention)",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "inverse_fft",
+        name: "Inverse FFT",
+        notation_latex: r"\mathcal{F}^{-1}",
+        short_code: "ifft",
+        category: "transform",
+        description: "Inverse radix-2/Bluestein FFT",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
+    Operation {
+        id: "stats_summary",
+        name: "Stats Summary",
+        notation_latex: r"\bar{x}, s",
+        short_code: "stats",
+        category: "reference",
+        description: "Compute mean, population/sample variance, std, and median for a list",
+        needs_variables: false,
+        needs_env: false,
+        params: PARAM_EMPTY,
+    },
 ];
 
 /// Returns the declarative list of available operations.
@@ -1171,8 +1473,38 @@ fn run_operation(
         return Ok(());
     }
 
+    // Bypass single-expr parse failure for evaluator-dispatched F09/F10 commands.
+    let raw_passthrough = matches!(
+        req.operation.as_str(),
+        "linsolve"
+            | "eliminate"
+            | "allroots"
+            | "realroots"
+            | "find_root"
+            | "nfloat"
+            | "desolve"
+            | "echelon"
+            | "triangularize"
+            | "rank"
+            | "nullspace"
+            | "lu_factor"
+            | "cholesky"
+            | "eigenvectors"
+            | "matrixexp"
+            | "fourier_elim"
+            | "minimize_lp"
+            | "maximize_lp"
+            | "solve_rec"
+            | "rk"
+            | "fft"
+            | "inverse_fft"
+            | "stats_summary"
+    );
+
     // For jacobian and algsys, allow vector `[f1, f2, ...]` inputs in Maxima format.
-    let (mut expr, mut vector_exprs) = if matches!(req.operation.as_str(), "jacobian" | "algsys")
+    let (mut expr, mut vector_exprs) = if raw_passthrough {
+        (Expr::int(0), None)
+    } else if matches!(req.operation.as_str(), "jacobian" | "algsys")
         && req.input_format != "latex"
         && is_bracket_vector(&req.expression)
     {
@@ -1234,16 +1566,35 @@ fn run_operation(
     let sat_cfg = saturation_config(req);
 
     match op_name {
-        "simplify" | "optimize" => {
+        "simplify" => {
             let opt = optimize(&expr, &sat_cfg);
             let res_str = opt.to_string();
             let res_latex = latex(&opt);
             resp.result = res_str.clone();
             resp.result_latex = res_latex.clone();
             resp.extra.insert("result".into(), res_str.clone().into());
-            resp.extra
-                .insert("result_latex".into(), res_latex.clone().into());
+            resp.extra.insert("result_latex".into(), latex(&opt).into());
             resp.outputs = vec![Output::new("simplified", res_str, res_latex)];
+            resp.status = Status::Ok;
+        }
+        "optimize" => {
+            let opt_block = maxima_rs::cse::optimize_to_block(&expr, "%");
+            if opt_block == expr {
+                let opt = optimize(&expr, &sat_cfg);
+                let res_str = opt.to_string();
+                let res_latex = latex(&opt);
+                resp.result = res_str.clone();
+                resp.result_latex = res_latex.clone();
+                resp.extra.insert("result".into(), res_str.clone().into());
+                resp.outputs = vec![Output::new("optimize", res_str, res_latex)];
+            } else {
+                let res_str = maxima_rs::display::to_grind(&opt_block);
+                let res_latex = latex(&opt_block);
+                resp.result = res_str.clone();
+                resp.result_latex = res_latex.clone();
+                resp.extra.insert("result".into(), res_str.clone().into());
+                resp.outputs = vec![Output::new("optimize", res_str, res_latex)];
+            }
             resp.status = Status::Ok;
         }
         "expand" => {
@@ -2662,6 +3013,75 @@ fn run_operation(
                 }
             }
         }
+        "tex" => {
+            let tex = format!("$${}$$", maxima_rs::latex::to_mactex(&expr));
+            resp.result = tex.clone();
+            resp.result_latex = maxima_rs::latex::to_mactex(&expr);
+            resp.outputs = vec![Output::new("tex", tex, resp.result_latex.clone())];
+            resp.status = Status::Ok;
+        }
+        "displa2d" => {
+            let rendered =
+                maxima_rs::display::render_2d(&expr, true, 79, &std::collections::BTreeMap::new());
+            resp.result = rendered.clone();
+            resp.result_latex = r"\text{2D}".to_string();
+            resp.outputs = vec![Output::new("displa2d", rendered, latex(&expr))];
+            resp.status = Status::Ok;
+        }
+        "grind" => {
+            let g = maxima_rs::display::to_grind(&expr);
+            let l = latex(&expr);
+            resp.result = g.clone();
+            resp.result_latex = l.clone();
+            resp.outputs = vec![Output::new("grind", g, l)];
+            resp.status = Status::Ok;
+        }
+        "fortran" => {
+            let f = maxima_rs::display::to_fortran(&expr, 6);
+            resp.result = f.clone();
+            resp.result_latex = latex(&expr);
+            resp.rust_code = Some(f.clone());
+            resp.outputs = vec![Output::new("fortran", f, latex(&expr))];
+            resp.status = Status::Ok;
+        }
+        "linsolve" | "eliminate" | "allroots" | "realroots" | "find_root" | "nfloat"
+        | "desolve" | "echelon" | "triangularize" | "rank" | "nullspace" | "lu_factor"
+        | "cholesky" | "eigenvectors" | "matrixexp" | "fourier_elim" | "minimize_lp"
+        | "maximize_lp" | "solve_rec" | "rk" | "fft" | "inverse_fft" | "stats_summary" => {
+            let mut session = maxima_rs::eval::Session::new();
+            let raw = req.expression.trim();
+            let cmd_str = if op_name == "stats_summary" {
+                format!(
+                    "[mean({raw}), var({raw}), var1({raw}), std({raw}), std1({raw}), median({raw})]"
+                )
+            } else if raw.starts_with(&format!("{op_name}(")) {
+                raw.to_string()
+            } else if matches!(op_name, "linsolve" | "eliminate" | "fourier_elim")
+                && !req.variables.is_empty()
+            {
+                let vlist = req.variables.join(", ");
+                format!("{op_name}({raw}, [{vlist}])")
+            } else {
+                format!("{op_name}({raw})")
+            };
+            match session.eval_str(&cmd_str) {
+                Ok(val) => {
+                    let res_str = val.to_maxima_string();
+                    let res_latex = val
+                        .as_expr()
+                        .map(|e| latex(&e))
+                        .unwrap_or_else(|| format!(r"\text{{{}}}", res_str.replace('_', r"\_")));
+                    resp.result = res_str.clone();
+                    resp.result_latex = res_latex.clone();
+                    resp.extra.insert("result".into(), res_str.clone().into());
+                    resp.outputs = vec![Output::new(op_name, res_str, res_latex)];
+                    resp.status = Status::Ok;
+                }
+                Err(e) => {
+                    return Err((format!("{op_name} failed: {e}"), None));
+                }
+            }
+        }
         other => return Err((format!("unknown operation: {other}"), None)),
     }
 
@@ -2677,6 +3097,160 @@ fn run_operation(
 
     resp.elapsed_ms = start.elapsed().as_millis() as u64;
     Ok(())
+}
+
+/// Sample expressions for offline Canvas/SVG plotting (`plot2d` & `plot3d`).
+pub fn plot(req: &PlotRequest) -> Result<PlotResponse, String> {
+    if req.exprs.is_empty() || req.exprs.len() > 8 {
+        return Err("exprs must contain between 1 and 8 expressions".into());
+    }
+    if !req.x_min.is_finite() || !req.x_max.is_finite() || req.x_max <= req.x_min {
+        return Err("x_min and x_max must be finite with x_max > x_min".into());
+    }
+    let var_x = if req.var_x.trim().is_empty() {
+        "x"
+    } else {
+        req.var_x.trim()
+    };
+    let parsed_exprs: Vec<(String, Expr)> = req
+        .exprs
+        .iter()
+        .map(|s| {
+            let e = parse_maxima(s).map_err(|err| format!("parse error in `{s}`: {err}"))?;
+            Ok((s.clone(), e))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    match req.kind.as_str() {
+        "plot2d" => {
+            let n = req.samples.unwrap_or(240).clamp(16, 2000);
+            let mut y_min = f64::INFINITY;
+            let mut y_max = f64::NEG_INFINITY;
+            let mut series = Vec::with_capacity(parsed_exprs.len());
+
+            for (label, expr) in parsed_exprs {
+                let mut segments: Vec<Vec<[f64; 2]>> = Vec::new();
+                let mut cur: Vec<[f64; 2]> = Vec::new();
+                let mut prev_y: Option<f64> = None;
+
+                for i in 0..n {
+                    if maxima_rs::cancel::is_cancelled() {
+                        return Err("plot sampling cancelled".into());
+                    }
+                    let t = i as f64 / (n - 1).max(1) as f64;
+                    let x = req.x_min + t * (req.x_max - req.x_min);
+                    let mut env = HashMap::new();
+                    env.insert(var_x.to_string(), x);
+                    let y = expr.eval(&env).filter(|v| v.is_finite() && v.abs() < 1e9);
+                    match y {
+                        Some(yv) => {
+                            let jump = prev_y.is_some_and(|py| {
+                                let dy = (yv - py).abs();
+                                dy > 1e6
+                                    || (py * yv < 0.0
+                                        && dy > 100.0
+                                        && py.abs().min(yv.abs()) > 50.0)
+                            });
+                            if jump && !cur.is_empty() {
+                                segments.push(std::mem::take(&mut cur));
+                            }
+                            y_min = y_min.min(yv);
+                            y_max = y_max.max(yv);
+                            cur.push([x, yv]);
+                            prev_y = Some(yv);
+                        }
+                        None => {
+                            if !cur.is_empty() {
+                                segments.push(std::mem::take(&mut cur));
+                            }
+                            prev_y = None;
+                        }
+                    }
+                }
+                if !cur.is_empty() {
+                    segments.push(cur);
+                }
+                series.push(PlotSeries {
+                    label,
+                    segments,
+                    grid: None,
+                });
+            }
+            if !y_min.is_finite() || !y_max.is_finite() {
+                y_min = -1.0;
+                y_max = 1.0;
+            } else if (y_max - y_min).abs() < 1e-12 {
+                y_min -= 1.0;
+                y_max += 1.0;
+            }
+            Ok(PlotResponse {
+                kind: "plot2d".into(),
+                series,
+                x_bounds: [req.x_min, req.x_max],
+                y_bounds: [y_min, y_max],
+                z_bounds: None,
+                samples_used: n,
+            })
+        }
+        "plot3d" => {
+            let var_y = req.var_y.as_deref().unwrap_or("y").trim();
+            let y_lo = req.y_min.unwrap_or(req.x_min);
+            let y_hi = req.y_max.unwrap_or(req.x_max);
+            if !y_lo.is_finite() || !y_hi.is_finite() || y_hi <= y_lo {
+                return Err("y_min and y_max must be finite with y_max > y_min".into());
+            }
+            let n = req.samples.unwrap_or(32).clamp(8, 80);
+            let mut z_min = f64::INFINITY;
+            let mut z_max = f64::NEG_INFINITY;
+            let mut series = Vec::with_capacity(parsed_exprs.len());
+
+            for (label, expr) in parsed_exprs {
+                let mut grid = Vec::with_capacity(n);
+                for j in 0..n {
+                    if maxima_rs::cancel::is_cancelled() {
+                        return Err("plot3d sampling cancelled".into());
+                    }
+                    let ty = j as f64 / (n - 1).max(1) as f64;
+                    let y = y_lo + ty * (y_hi - y_lo);
+                    let mut row = Vec::with_capacity(n);
+                    for i in 0..n {
+                        let tx = i as f64 / (n - 1).max(1) as f64;
+                        let x = req.x_min + tx * (req.x_max - req.x_min);
+                        let mut env = HashMap::new();
+                        env.insert(var_x.to_string(), x);
+                        env.insert(var_y.to_string(), y);
+                        let z = expr.eval(&env).filter(|v| v.is_finite() && v.abs() < 1e9);
+                        if let Some(zv) = z {
+                            z_min = z_min.min(zv);
+                            z_max = z_max.max(zv);
+                        }
+                        row.push(z);
+                    }
+                    grid.push(row);
+                }
+                series.push(PlotSeries {
+                    label,
+                    segments: Vec::new(),
+                    grid: Some(grid),
+                });
+            }
+            if !z_min.is_finite() || !z_max.is_finite() {
+                z_min = -1.0;
+                z_max = 1.0;
+            }
+            Ok(PlotResponse {
+                kind: "plot3d".into(),
+                series,
+                x_bounds: [req.x_min, req.x_max],
+                y_bounds: [y_lo, y_hi],
+                z_bounds: Some([z_min, z_max]),
+                samples_used: n,
+            })
+        }
+        other => Err(format!(
+            "unsupported plot kind: {other} (expected plot2d or plot3d)"
+        )),
+    }
 }
 
 /// Compute a request, producing a [`ComputeResponse`].

@@ -17,6 +17,14 @@ tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tokio = { workspace = true }
 
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "cas_benchmarks"
+path = "../benches/cas_benchmarks.rs"
+harness = false
+
 [[test]]
 name = "basic_arithmetic"
 path = "integration/basic_arithmetic.rs"
@@ -164,6 +172,18 @@ path = "integration/assume_deduction.rs"
 [[test]]
 name = "golden_parity"
 path = "integration/golden_parity.rs"
+
+[[test]]
+name = "display_export"
+path = "integration/display_export.rs"
+
+[[test]]
+name = "share_symbolic"
+path = "integration/share_symbolic.rs"
+
+[[test]]
+name = "share_numeric"
+path = "integration/share_numeric.rs"
 
 
 

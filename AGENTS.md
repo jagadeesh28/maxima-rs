@@ -16,23 +16,23 @@ Read this file first before modifying any code. Completed P0–F02 module tables
 
 - **Toolchain:** Rust `edition = "2024"`, workspace version `0.2.0` (verify `rust-version` matches CI).
 - **Workspace Members (`Cargo.toml`):**
-  - `sym-core/` — Foundational symbolic engine (`full` enables 22 features: `diff`, `egraph`, `cse`, `codegen`, `parser`, `pipeline`, `tensor`, `poly`, `integrate`, `series`, `limit`, `solve`, `cas`, `bfloat`, `matrix`, `complex`, `specfn`, `transform`, `assume`, `pattern`, `numth`, `eval`).
+  - `sym-core/` — Foundational symbolic engine (`full` enables 24 features: `diff`, `egraph`, `cse`, `codegen`, `parser`, `pipeline`, `tensor`, `poly`, `integrate`, `series`, `limit`, `solve`, `cas`, `bfloat`, `matrix`, `complex`, `specfn`, `transform`, `assume`, `pattern`, `numth`, `display`, `share`, `eval`).
   - `sym-macros/` — Compile-time proc macros (`sym_fn!`, `sym_eval!`).
-  - `maxima-rs/` — User-facing facade crate re-exporting `sym-core` + `sym-macros` via `maxima_rs::prelude::*` (must mirror all 22 features in `Cargo.toml`).
+  - `maxima-rs/` — User-facing facade crate re-exporting `sym-core` + `sym-macros` via `maxima_rs::prelude::*` (must mirror all 24 features in `Cargo.toml`).
   - `maxima-web/` — Offline-first Axum 0.8 web server & notebook UI (`rust-embed` assets in `maxima-web/static/`). Configured strictly via CLI flags (`clap`) + optional TOML (`maxima-web/src/config.rs`); **zero environment variables**.
   - `tests/` (package `maxima-tests`) — Integration tests, proptests, and the upstream `.mac` golden parity harness (`tests/integration/golden_parity.rs`).
 
-### Active F09 Focus Modules (For P0–F02 Completed Modules, See `docs/code_completed/code_completed.md`)
+### Active F10 Focus Modules (For P0–F02 Completed Modules, See `docs/code_completed/code_completed.md`)
 
-| Path | Responsibility | Key Focus for G-F09 |
+| Path | Responsibility | Key Focus for G-F10 |
 | :--- | :--- | :--- |
-| `sym-core/src/solve/` | Algebraic & ODE solvers (`grobner.rs`, `alg.rs`, `roots_num.rs`, `ode*.rs`, `desolve.rs`) | Buchberger/subresultant `algsys`, `tmlinsolve`, `eliminate`, Sturm/`allroots`/`find_root`/`nfloat`/`quad_qags`, `ode2`, `desolve` |
-| `sym-core/src/matrix/` | Exact matrices & dot algebra (`bareiss.rs`, `decomp.rs`, `eigen.rs`, `dot.rs`) | `echelon`, `triangularize`, `rank`, `nullspace`, `lu_factor`, `cholesky`, `eigenvalues`/`eigenvectors`, `matrixexp`, `.` / `^^` |
-| `sym-core/src/transform/bvp.rs` | ODE boundary/initial-value solvers | `ic1`, `ic2`, `bc2` on explicit and implicit solutions |
-| `sym-core/src/transform/laplace.rs` | Laplace / inverse Laplace transforms | Cooperative cancellation; backend for `desolve` |
-| `sym-core/src/specfn/` | Special functions & `hypgeo` (`specint`) | Completed in `G-F08` (11/11); cooperative cancellation added in `F09.0` |
-| `sym-core/src/eval/` | Pure-Rust Maxima evaluator (`env.rs`, `control.rs`, `builtins.rs`, `parser.rs`) | Exact `DBig` rounding, dot flags, `atvalues`, F09 solver/root/ODE/matrix builtins |
-| `tests/integration/golden_parity.rs` | Upstream `.mac` parity harness & gates | `phase_f03`–`phase_f09_parity_gates` with `SUITE=` filter, `eval_with_deadline`, fail-closed `total_pairs == 0` |
+| `sym-core/src/display/` | 2D ASCII/Unicode `displa`, `grind`, `fortran` | `displa2d.rs`, `grind.rs`, `fortran.rs` (`rtest_unicode_display.mac`) |
+| `sym-core/src/latex.rs` | TeX/LaTeX emission | `mactex.lisp` parity, subscripts, `texput` overrides |
+| `sym-core/src/cse.rs` | Common subexpression elimination | `optimize(expr)` -> `block([%1, ...], ...)` |
+| `sym-core/src/share/` | Pure-Rust `share/` packages | `fourier_elim`, `simplex`, `solve_rec`, `quadpack`, `odepack`, `stats`, `fft` |
+| `maxima-web/` | Offline-first Axum WebUI & notebook | Full post-F09/F10 op catalog + offline `POST /plot` Canvas/SVG |
+| `tests/integration/golden_parity.rs` | Upstream `.mac` parity harness & gates | `phase_f03`–`phase_f10_parity_gates` & 100-suite scoreboard |
+| `benches/` | Criterion benchmarks | Performance suite vs. Maxima 5.50.0 (SBCL) |
 
 ## 3. Build, Test & CI Verification Commands
 
@@ -64,6 +64,7 @@ cargo test --test golden_parity phase_f06_parity_gates -- --nocapture
 cargo test --test golden_parity phase_f07_parity_gates -- --nocapture
 cargo test --test golden_parity phase_f08_parity_gates -- --nocapture
 cargo test --test golden_parity phase_f09_parity_gates -- --nocapture
+cargo test --test golden_parity phase_f10_parity_gates -- --nocapture
 cargo test --test golden_parity golden_upstream_mac_parity_scoreboard -- --nocapture
 
 # WebUI JS syntax & CSS class integrity (zero undefined classes allowed)

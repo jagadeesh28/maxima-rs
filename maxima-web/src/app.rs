@@ -14,7 +14,8 @@ use std::time::Duration;
 use tokio::sync::Semaphore;
 
 use crate::api::{
-    self, ComputeRequest, HealthResponse, Operation, ParseRequest, ParseResponse, Status,
+    self, ComputeRequest, HealthResponse, Operation, ParseRequest, ParseResponse, PlotRequest,
+    PlotResponse, Status,
 };
 use crate::config::ServerConfig;
 use crate::service::{self, compute};
@@ -51,6 +52,7 @@ pub fn build_app(state: Arc<AppState>) -> Router {
         .route("/functions", get(functions))
         .route("/compute", post(compute_isolated))
         .route("/parse", post(parse_isolated))
+        .route("/plot", post(plot_isolated))
         .fallback(api_not_found);
 
     Router::new()
@@ -215,6 +217,25 @@ async fn parse_isolated(
     let expr_len = req.expression.len();
     let resp = run_isolated(&state, expr_len, move || service::parse(&req)).await?;
     Ok(Json(resp))
+}
+
+/// Isolated plot endpoint for offline Canvas/SVG rendering (`plot2d` & `plot3d`).
+async fn plot_isolated(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<PlotRequest>,
+) -> Result<Json<PlotResponse>, (StatusCode, Json<serde_json::Value>)> {
+    let expr_len: usize = req.exprs.iter().map(String::len).sum();
+    let res = run_isolated(&state, expr_len, move || service::plot(&req)).await?;
+    match res {
+        Ok(plot_resp) => Ok(Json(plot_resp)),
+        Err(msg) => Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": msg,
+                "status": "bad_request"
+            })),
+        )),
+    }
 }
 
 /// Hardened compute endpoint with timeout, concurrency throttle, and panic isolation.

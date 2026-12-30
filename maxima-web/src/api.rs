@@ -285,3 +285,59 @@ pub struct FunctionCatalogEntry {
 pub struct FunctionCatalog {
     pub functions: Vec<FunctionCatalogEntry>,
 }
+
+/// Incoming plot request for offline Canvas/SVG rendering (`POST /api/plot`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlotRequest {
+    /// `"plot2d"` or `"plot3d"`.
+    pub kind: String,
+    /// Mathematical expressions (Maxima syntax).
+    pub exprs: Vec<String>,
+    /// Primary variable name (default `"x"`).
+    #[serde(default = "default_var_x")]
+    pub var_x: String,
+    /// Minimum x bound.
+    pub x_min: f64,
+    /// Maximum x bound.
+    pub x_max: f64,
+    /// Secondary variable name (for `plot3d`).
+    #[serde(default)]
+    pub var_y: Option<String>,
+    /// Minimum y bound (for `plot3d`).
+    #[serde(default)]
+    pub y_min: Option<f64>,
+    /// Maximum y bound (for `plot3d`).
+    #[serde(default)]
+    pub y_max: Option<f64>,
+    /// Requested sample count (clamped server-side).
+    #[serde(default)]
+    pub samples: Option<usize>,
+}
+
+fn default_var_x() -> String {
+    "x".to_string()
+}
+
+/// One plotted curve (2D segments split at singularities) or surface grid (3D).
+#[derive(Debug, Clone, Serialize)]
+pub struct PlotSeries {
+    pub label: String,
+    /// Disjoint contiguous `[x, y]` segments for `plot2d`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub segments: Vec<Vec<[f64; 2]>>,
+    /// Grid of `z` values (`Option<f64>` serializing non-finite as `null`) for `plot3d`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grid: Option<Vec<Vec<Option<f64>>>>,
+}
+
+/// Response payload for `POST /api/plot`.
+#[derive(Debug, Clone, Serialize)]
+pub struct PlotResponse {
+    pub kind: String,
+    pub series: Vec<PlotSeries>,
+    pub x_bounds: [f64; 2],
+    pub y_bounds: [f64; 2],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub z_bounds: Option<[f64; 2]>,
+    pub samples_used: usize,
+}

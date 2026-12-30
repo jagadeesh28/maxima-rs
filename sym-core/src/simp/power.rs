@@ -678,12 +678,40 @@ fn num_integer_div_rem(n: &BigInt, d: &BigInt) -> (BigInt, BigInt) {
     (n / d, n % d)
 }
 
-/// Canonical `min` of a slice of expressions (exact numeric reduction + deduplication).
+/// Canonical ordering key for `min`/`max` constants (`minf < negative < zerob < 0 < zeroa < positive < inf`).
+fn ord_const_value(e: &Expr) -> Option<f64> {
+    match e {
+        Expr::Var(s) => match s.as_str() {
+            "minf" => Some(f64::NEG_INFINITY),
+            "inf" => Some(f64::INFINITY),
+            "zerob" => Some(-1e-300),
+            "zeroa" => Some(1e-300),
+            "%pi" => Some(std::f64::consts::PI),
+            "%e" => Some(std::f64::consts::E),
+            "%phi" => Some(0.5 * (1.0 + 5.0f64.sqrt())),
+            "%gamma" => Some(0.5772156649015329),
+            _ => None,
+        },
+        Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(s) if s == "inf") => {
+            Some(f64::NEG_INFINITY)
+        }
+        Expr::Neg(inner) if matches!(inner.as_ref(), Expr::Var(s) if s == "minf") => {
+            Some(f64::INFINITY)
+        }
+        Expr::Const(r) => r.to_f64(),
+        Expr::Pi => Some(std::f64::consts::PI),
+        Expr::E => Some(std::f64::consts::E),
+        _ => None,
+    }
+}
+
+/// Canonical `min` of a slice of expressions (exact numeric reduction + inf/zeroa/zerob + dedup).
 pub fn simp_min(args: &[Expr]) -> Option<Expr> {
     if args.is_empty() {
         return None;
     }
     let mut best_rat: Option<BigRational> = None;
+    let mut best_const: Option<(f64, Expr)> = None;
     let mut syms: Vec<Expr> = Vec::new();
     for a in args {
         if let Some(r) = as_const_rat(a) {
@@ -691,26 +719,51 @@ pub fn simp_min(args: &[Expr]) -> Option<Expr> {
                 Some(b) => b.min(r),
                 None => r,
             });
+        } else if let Some(v) = ord_const_value(a) {
+            if v == f64::NEG_INFINITY {
+                return Some(Expr::var("minf"));
+            }
+            if v == f64::INFINITY {
+                continue;
+            }
+            best_const = Some(match best_const {
+                Some((bv, be)) if bv <= v => (bv, be),
+                _ => (v, a.clone()),
+            });
         } else if !syms.contains(a) {
             syms.push(a.clone());
         }
     }
-    if syms.is_empty() {
-        return best_rat.map(Expr::Const);
+    let mut combined: Vec<Expr> = syms;
+    match (best_rat, best_const) {
+        (Some(r), Some((cv, ce))) => {
+            if r.to_f64().is_some_and(|rv| rv <= cv) {
+                combined.push(Expr::Const(r));
+            } else {
+                combined.push(ce);
+            }
+        }
+        (Some(r), None) => combined.push(Expr::Const(r)),
+        (None, Some((_, ce))) => combined.push(ce),
+        (None, None) => {}
     }
-    if let Some(r) = best_rat {
-        syms.push(Expr::Const(r));
+    if combined.is_empty() {
+        return Some(Expr::var("inf"));
     }
-    syms.sort_by(cmp_great);
-    Some(syms[0].clone())
+    if combined.len() == 1 {
+        return combined.into_iter().next();
+    }
+    combined.sort_by(cmp_great);
+    Some(Expr::Call("min".to_string(), combined))
 }
 
-/// Canonical `max` of a slice of expressions.
+/// Canonical `max` of a slice of expressions (exact numeric reduction + inf/zeroa/zerob + dedup).
 pub fn simp_max(args: &[Expr]) -> Option<Expr> {
     if args.is_empty() {
         return None;
     }
     let mut best_rat: Option<BigRational> = None;
+    let mut best_const: Option<(f64, Expr)> = None;
     let mut syms: Vec<Expr> = Vec::new();
     for a in args {
         if let Some(r) = as_const_rat(a) {
@@ -718,18 +771,42 @@ pub fn simp_max(args: &[Expr]) -> Option<Expr> {
                 Some(b) => b.max(r),
                 None => r,
             });
+        } else if let Some(v) = ord_const_value(a) {
+            if v == f64::INFINITY {
+                return Some(Expr::var("inf"));
+            }
+            if v == f64::NEG_INFINITY {
+                continue;
+            }
+            best_const = Some(match best_const {
+                Some((bv, be)) if bv >= v => (bv, be),
+                _ => (v, a.clone()),
+            });
         } else if !syms.contains(a) {
             syms.push(a.clone());
         }
     }
-    if syms.is_empty() {
-        return best_rat.map(Expr::Const);
+    let mut combined: Vec<Expr> = syms;
+    match (best_rat, best_const) {
+        (Some(r), Some((cv, ce))) => {
+            if r.to_f64().is_some_and(|rv| rv >= cv) {
+                combined.push(Expr::Const(r));
+            } else {
+                combined.push(ce);
+            }
+        }
+        (Some(r), None) => combined.push(Expr::Const(r)),
+        (None, Some((_, ce))) => combined.push(ce),
+        (None, None) => {}
     }
-    if let Some(r) = best_rat {
-        syms.push(Expr::Const(r));
+    if combined.is_empty() {
+        return Some(Expr::var("minf"));
     }
-    syms.sort_by(cmp_great);
-    syms.pop()
+    if combined.len() == 1 {
+        return combined.into_iter().next();
+    }
+    combined.sort_by(cmp_great);
+    Some(Expr::Call("max".to_string(), combined))
 }
 
 /// Return `+1`, `-1`, or `0` (unknown) for the sign of `e`.

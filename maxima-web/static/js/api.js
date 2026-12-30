@@ -70,3 +70,20 @@ export async function parse(payload, signal = undefined) {
   }
   return data;
 }
+
+export async function plot(payload) {
+  const res = await fetch('/api/plot', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = await readJsonSafe(res);
+  if (!res.ok) {
+    const msg = data.error || `Plot failed with HTTP ${res.status}`;
+    const err = new Error(msg);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}

@@ -1194,11 +1194,27 @@ pub fn eval_quoted(env: &Env, stmt: &Stmt) -> Value {
                     BinOp::Mul => Expr::mul(le, re),
                     BinOp::Div => Expr::div(le, re),
                     BinOp::Pow => Expr::pow(le, re),
-                    _ => return Value::Quoted(Box::new(stmt.clone())),
+                    _ => {
+                        let sym = match op {
+                            BinOp::Dot => ".",
+                            BinOp::NCExpt => "^^",
+                            _ => "?",
+                        };
+                        return Value::Call(sym.to_string(), vec![lv, rv]);
+                    }
                 };
                 return Value::Expr(expr);
             }
-            Value::Quoted(Box::new(stmt.clone()))
+            let sym = match op {
+                BinOp::Add => "+",
+                BinOp::Sub => "-",
+                BinOp::Mul => "*",
+                BinOp::Div => "/",
+                BinOp::Pow => "^",
+                BinOp::Dot => ".",
+                BinOp::NCExpt => "^^",
+            };
+            Value::Call(sym.to_string(), vec![lv, rv])
         }
         Stmt::Call(callee, args) => {
             if let Stmt::LispVar(name) = callee.as_ref() {
@@ -1241,6 +1257,21 @@ pub fn eval_quoted(env: &Env, stmt: &Stmt) -> Value {
                             }
                         }
                         return Value::Call(name.clone(), vec![inner]);
+                    }
+                    "min" | "max" => {
+                        let qargs: Vec<Value> = args.iter().map(|a| eval_quoted(env, a)).collect();
+                        let exprs: Option<Vec<Expr>> = qargs.iter().map(Value::as_expr).collect();
+                        if let Some(es) = exprs {
+                            let res = if name == "min" {
+                                crate::simp::power::simp_min(&es)
+                            } else {
+                                crate::simp::power::simp_max(&es)
+                            };
+                            if let Some(e) = res {
+                                return Value::Expr(e);
+                            }
+                        }
+                        return Value::Call(name.clone(), qargs);
                     }
                     "diff" if args.len() == 2 => {
                         let mut qargs: Vec<Value> =
@@ -1861,6 +1892,42 @@ pub fn eval_binary(env: &Env, op: BinOp, l: Value, r: Value) -> EvalResult {
         let nl = eval_binary(env, op, (**l1).clone(), (**l2).clone())?;
         let nr = eval_binary(env, op, (**r1).clone(), (**r2).clone())?;
         return Ok(Value::Rel(*op1, Box::new(nl), Box::new(nr)));
+    }
+
+    // Symbolic fallback when a subscripted variable (`x[1]`, `t[k]`) appears in arithmetic.
+    if (matches!(l, Value::SubscriptedFn(_, _))
+        || matches!(r, Value::SubscriptedFn(_, _))
+        || matches!(&l, Value::Call(n, _) if matches!(n.as_str(), "+" | "-" | "*" | "/" | "^" | "^^" | "."))
+        || matches!(&r, Value::Call(n, _) if matches!(n.as_str(), "+" | "-" | "*" | "/" | "^" | "^^" | ".")))
+        && matches!(
+            op,
+            BinOp::Add
+                | BinOp::Sub
+                | BinOp::Mul
+                | BinOp::Div
+                | BinOp::Pow
+                | BinOp::Dot
+                | BinOp::NCExpt
+        )
+        && (l.as_expr().is_some() || matches!(l, Value::SubscriptedFn(_, _) | Value::Call(_, _)))
+        && (r.as_expr().is_some() || matches!(r, Value::SubscriptedFn(_, _) | Value::Call(_, _)))
+    {
+        if matches!(op, BinOp::Add) && l.as_i64() == Some(0) {
+            return Ok(r);
+        }
+        if matches!(op, BinOp::Add) && r.as_i64() == Some(0) {
+            return Ok(l);
+        }
+        let sym = match op {
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Pow => "^",
+            BinOp::Dot => ".",
+            BinOp::NCExpt => "^^",
+        };
+        return Ok(Value::Call(sym.to_string(), vec![l, r]));
     }
 
     let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) else {

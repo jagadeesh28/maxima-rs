@@ -96,6 +96,8 @@ jobs:
           - assume
           - pattern
           - numth
+          - display
+          - share
           - eval
     steps:
       - uses: actions/checkout@v4

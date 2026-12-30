@@ -291,6 +291,99 @@ fn substitute_bindings(expr: &Expr, binding_map: &HashMap<Expr, String>) -> Expr
     }
 }
 
+/// Optimize an expression using CSE and emit a Maxima-style
+/// `block([%1, %2, ...], %1 : ..., ..., final_expr)` AST matching `optim.lisp`.
+///
+/// Returns `expr.clone()` unchanged when no repeated non-trivial subexpressions exist.
+pub fn optimize_to_block(expr: &Expr, prefix: &str) -> Expr {
+    let cse = eliminate_common_subexprs(std::slice::from_ref(expr));
+    if cse.bindings.is_empty() {
+        return expr.clone();
+    }
+    let used: HashSet<String> = expr.variables().into_iter().collect();
+    let mut rename: HashMap<String, String> = HashMap::new();
+    let mut idx = 1usize;
+    let mut local_vars = Vec::with_capacity(cse.bindings.len());
+    for b in &cse.bindings {
+        let mut new_name = format!("{prefix}{idx}");
+        while used.contains(&new_name) {
+            idx += 1;
+            new_name = format!("{prefix}{idx}");
+        }
+        idx += 1;
+        rename.insert(b.name.clone(), new_name.clone());
+        local_vars.push(Expr::var(&new_name));
+    }
+    let mut block_args = Vec::with_capacity(cse.bindings.len() + 2);
+    block_args.push(Expr::Call("mlist".to_string(), local_vars));
+    for b in &cse.bindings {
+        let lhs = Expr::var(rename.get(&b.name).map(String::as_str).unwrap_or(&b.name));
+        let rhs = rename_vars(&b.expr, &rename);
+        block_args.push(Expr::Call("msetq".to_string(), vec![lhs, rhs]));
+    }
+    if let Some(out) = cse.outputs.first() {
+        block_args.push(rename_vars(out, &rename));
+    }
+    Expr::Call("block".to_string(), block_args)
+}
+
+fn rename_vars(expr: &Expr, map: &HashMap<String, String>) -> Expr {
+    match expr {
+        Expr::Var(n) => map
+            .get(n)
+            .map(|r| Expr::Var(r.clone()))
+            .unwrap_or_else(|| expr.clone()),
+        Expr::Const(_) | Expr::Pi | Expr::E => expr.clone(),
+        #[cfg(feature = "bfloat")]
+        Expr::Bfloat(_) => expr.clone(),
+        #[cfg(feature = "complex")]
+        Expr::I => Expr::I,
+        Expr::Tensor(_, _) => expr.clone(),
+        Expr::Add(a, b) => Expr::add(rename_vars(a, map), rename_vars(b, map)),
+        Expr::Sub(a, b) => Expr::sub(rename_vars(a, map), rename_vars(b, map)),
+        Expr::Mul(a, b) => Expr::mul(rename_vars(a, map), rename_vars(b, map)),
+        Expr::Div(a, b) => Expr::div(rename_vars(a, map), rename_vars(b, map)),
+        Expr::Pow(a, b) => Expr::pow(rename_vars(a, map), rename_vars(b, map)),
+        Expr::Neg(a) => Expr::neg(rename_vars(a, map)),
+        Expr::Sin(a) => Expr::sin(rename_vars(a, map)),
+        Expr::Cos(a) => Expr::cos(rename_vars(a, map)),
+        Expr::Tan(a) => Expr::tan(rename_vars(a, map)),
+        Expr::Exp(a) => Expr::exp(rename_vars(a, map)),
+        Expr::Ln(a) => Expr::ln(rename_vars(a, map)),
+        Expr::Sqrt(a) => Expr::sqrt(rename_vars(a, map)),
+        Expr::Sinh(a) => Expr::sinh(rename_vars(a, map)),
+        Expr::Cosh(a) => Expr::cosh(rename_vars(a, map)),
+        Expr::Tanh(a) => Expr::tanh(rename_vars(a, map)),
+        Expr::Asin(a) => Expr::asin(rename_vars(a, map)),
+        Expr::Acos(a) => Expr::acos(rename_vars(a, map)),
+        Expr::Atan(a) => Expr::atan(rename_vars(a, map)),
+        Expr::Abs(a) => Expr::abs(rename_vars(a, map)),
+        Expr::Atan2(y, x) => Expr::atan2(rename_vars(y, map), rename_vars(x, map)),
+        Expr::Factorial(a) => Expr::factorial(rename_vars(a, map)),
+        Expr::Derivative(a, b) => Expr::derivative(rename_vars(a, map), rename_vars(b, map)),
+        Expr::Integral(a, b) => Expr::integral(rename_vars(a, map), rename_vars(b, map)),
+        Expr::Sum(a, b, c, d) => Expr::sum(
+            rename_vars(a, map),
+            rename_vars(b, map),
+            rename_vars(c, map),
+            rename_vars(d, map),
+        ),
+        Expr::Matrix(rows) => Expr::Matrix(
+            rows.iter()
+                .map(|r| r.iter().map(|e| rename_vars(e, map)).collect())
+                .collect(),
+        ),
+        #[cfg(feature = "specfn")]
+        Expr::SpecialFn(k, args) => {
+            Expr::SpecialFn(*k, args.iter().map(|a| rename_vars(a, map)).collect())
+        }
+        Expr::Call(n, args) => Expr::Call(
+            n.clone(),
+            args.iter().map(|a| rename_vars(a, map)).collect(),
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

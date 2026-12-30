@@ -503,3 +503,120 @@ fn compute_phase51_session_context_continuity_and_bounds() {
     assert!(!resp_over.success);
     assert_eq!(resp_over.status, Status::Error);
 }
+
+#[test]
+fn f10_operations_and_offline_plot_endpoint_work() {
+    let ops = operations_catalog();
+    for id in [
+        "linsolve",
+        "eliminate",
+        "allroots",
+        "realroots",
+        "find_root",
+        "nfloat",
+        "desolve",
+        "echelon",
+        "triangularize",
+        "rank",
+        "nullspace",
+        "lu_factor",
+        "cholesky",
+        "eigenvectors",
+        "matrixexp",
+        "tex",
+        "displa2d",
+        "grind",
+        "fortran",
+        "fourier_elim",
+        "minimize_lp",
+        "maximize_lp",
+        "solve_rec",
+        "rk",
+        "fft",
+        "inverse_fft",
+        "stats_summary",
+    ] {
+        assert!(
+            ops.iter().any(|o| o.id == id),
+            "missing F09/F10 operation in catalog: {id}"
+        );
+    }
+
+    // Export operations
+    let fort = compute(&req("x^2 + sin(x)", "fortran", &[]));
+    assert!(fort.success, "{:?}", fort.error);
+    assert!(fort.result.contains("**"));
+
+    let gr = compute(&req("x^2 + 1", "grind", &[]));
+    assert!(gr.success, "{:?}", gr.error);
+    assert_eq!(gr.result, "x^2+1");
+
+    let d2 = compute(&req("(x+1)/(x-1)", "displa2d", &[]));
+    assert!(d2.success, "{:?}", d2.error);
+    assert!(d2.result.contains('─'));
+
+    let fft_resp = compute(&req("[1, 2, 3, 4]", "fft", &[]));
+    assert!(fft_resp.success, "{:?}", fft_resp.error);
+
+    let lp_resp = compute(&req(
+        "x + y, [x + y >= 3, x >= 1, y >= 0]",
+        "minimize_lp",
+        &[],
+    ));
+    assert!(lp_resp.success, "{:?}", lp_resp.error);
+    assert!(lp_resp.result.starts_with("[3,"), "got {}", lp_resp.result);
+
+    let fe_resp = compute(&req("[x > 5, x < 1], [x]", "fourier_elim", &[]));
+    assert!(fe_resp.success, "{:?}", fe_resp.error);
+    assert_eq!(fe_resp.result, "emptyset");
+
+    // Offline plot2d (sin(x) + 1/x asymptote splitting + sample clamping)
+    let p2 = maxima_web::service::plot(&maxima_web::api::PlotRequest {
+        kind: "plot2d".into(),
+        exprs: vec!["sin(x)".into(), "1/x".into()],
+        var_x: "x".into(),
+        x_min: -3.0,
+        x_max: 3.0,
+        var_y: None,
+        y_min: None,
+        y_max: None,
+        samples: Some(99_999), // must clamp to 2000
+    })
+    .expect("plot2d");
+    assert_eq!(p2.samples_used, 2000);
+    assert_eq!(p2.series.len(), 2);
+    assert!(
+        p2.series[1].segments.len() >= 2,
+        "1/x must split across asymptote at x=0"
+    );
+
+    // Offline plot3d
+    let p3 = maxima_web::service::plot(&maxima_web::api::PlotRequest {
+        kind: "plot3d".into(),
+        exprs: vec!["x^2 - y^2".into()],
+        var_x: "x".into(),
+        x_min: -2.0,
+        x_max: 2.0,
+        var_y: Some("y".into()),
+        y_min: Some(-2.0),
+        y_max: Some(2.0),
+        samples: Some(500), // must clamp to 80
+    })
+    .expect("plot3d");
+    assert_eq!(p3.samples_used, 80);
+    assert!(p3.z_bounds.is_some());
+
+    // Invalid bounds rejected
+    let bad = maxima_web::service::plot(&maxima_web::api::PlotRequest {
+        kind: "plot2d".into(),
+        exprs: vec!["x".into()],
+        var_x: "x".into(),
+        x_min: 2.0,
+        x_max: 1.0,
+        var_y: None,
+        y_min: None,
+        y_max: None,
+        samples: None,
+    });
+    assert!(bad.is_err());
+}

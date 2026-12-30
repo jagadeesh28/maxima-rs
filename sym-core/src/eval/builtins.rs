@@ -250,6 +250,36 @@ pub fn try_eval_special_form(
             env.pop_frame();
             Ok(Some(last))
         }
+        "with_stdout" => {
+            if args.is_empty() {
+                return Err(EvalError::Runtime(
+                    "with_stdout expects at least 1 argument".into(),
+                ));
+            }
+            let target = eval_stmt(env, &args[0])?;
+            let prev = env.active_stdout_stream;
+            if let Some(sid) = target.as_i64().map(|n| n as usize)
+                && env.string_streams.contains_key(&sid)
+            {
+                env.active_stdout_stream = Some(sid);
+            }
+            let mut last = Value::Done;
+            let mut err_out = None;
+            for a in &args[1..] {
+                match eval_stmt(env, a) {
+                    Ok(v) => last = v,
+                    Err(e) => {
+                        err_out = Some(e);
+                        break;
+                    }
+                }
+            }
+            env.active_stdout_stream = prev;
+            if let Some(e) = err_out {
+                return Err(e);
+            }
+            Ok(Some(last))
+        }
         "errcatch" => {
             if args.len() != 1 {
                 return Err(EvalError::Runtime("errcatch expects 1 argument".into()));
@@ -1477,7 +1507,210 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             .into_iter()
             .next()
             .ok_or_else(|| EvalError::Runtime("identity expects 1 arg".into())),
-        "print" => Ok(args.last().cloned().unwrap_or(Value::Done)),
+        "print" => {
+            let last = args.last().cloned().unwrap_or(Value::Done);
+            if env.active_stdout_stream.is_some() {
+                let mut bx = super::display2d::format_2d_box(env, &last);
+                if args.len() > 1 {
+                    let parts: Vec<_> = args
+                        .iter()
+                        .map(|a| super::display2d::format_2d_box(env, a))
+                        .collect();
+                    bx = crate::display::displa2d::hcat(&parts);
+                }
+                // Maxima `print(...)` appends a trailing space on the baseline row.
+                let mut rendered = String::new();
+                for (i, line) in bx.lines.iter().enumerate() {
+                    let trimmed = line.trim_end();
+                    rendered.push_str(trimmed);
+                    if i == bx.baseline && bx.height > 1 {
+                        rendered.push(' ');
+                    }
+                    rendered.push('\n');
+                }
+                env.write_stdout(&rendered);
+            }
+            Ok(last)
+        }
+        "?terpri" | "newline" => {
+            env.write_stdout("\n");
+            Ok(Value::Done)
+        }
+        "make_string_output_stream" => {
+            let sid = env.next_stream_id;
+            env.next_stream_id += 1;
+            env.string_streams.insert(sid, String::new());
+            Ok(Value::int(sid as i64))
+        }
+        "get_output_stream_string" => match args.as_slice() {
+            [stream_v] => {
+                if let Some(sid) = stream_v.as_i64().map(|n| n as usize)
+                    && let Some(buf) = env.string_streams.get_mut(&sid)
+                {
+                    return Ok(Value::Str(std::mem::take(buf)));
+                }
+                Ok(Value::Str(String::new()))
+            }
+            _ => Err(EvalError::Runtime(
+                "get_output_stream_string expects 1 arg".into(),
+            )),
+        },
+        "close" => match args.as_slice() {
+            [stream_v] => {
+                if let Some(sid) = stream_v.as_i64().map(|n| n as usize) {
+                    env.string_streams.remove(&sid);
+                }
+                Ok(Value::Bool(true))
+            }
+            _ => Ok(Value::Bool(true)),
+        },
+        "tex1" => match args.as_slice() {
+            [val] => Ok(Value::Str(value_to_mactex(env, val))),
+            _ => Err(EvalError::Runtime("tex1 expects 1 arg".into())),
+        },
+        "tex" => match args.as_slice() {
+            [val] => {
+                let s = format!("$${}$$\n", value_to_mactex(env, val));
+                env.write_stdout(&s);
+                Ok(Value::Bool(false))
+            }
+            [val, dest] => {
+                let s = format!("$${}$$\n", value_to_mactex(env, val));
+                if matches!(dest, Value::Bool(false)) {
+                    Ok(Value::Str(s))
+                } else if let Some(sid) = dest.as_i64().map(|n| n as usize)
+                    && let Some(buf) = env.string_streams.get_mut(&sid)
+                {
+                    buf.push_str(&s);
+                    Ok(Value::Bool(false))
+                } else {
+                    env.write_stdout(&s);
+                    Ok(Value::Bool(false))
+                }
+            }
+            _ => Err(EvalError::Runtime("tex expects 1 or 2 args".into())),
+        },
+        "texput" => match args.as_slice() {
+            [sym_v, text_v] => {
+                let key = sym_v
+                    .as_symbol_name()
+                    .map(str::to_string)
+                    .or_else(|| match sym_v {
+                        Value::Str(s) => Some(s.clone()),
+                        _ => None,
+                    });
+                let txt = match text_v {
+                    Value::Str(s) => s.clone(),
+                    Value::List(items) => items
+                        .first()
+                        .and_then(|v| match v {
+                            Value::Str(s) => Some(s.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default(),
+                    other => other.to_maxima_string(),
+                };
+                if let Some(k) = key {
+                    env.texput_rules.insert(
+                        k,
+                        crate::eval::env::TexPutRule {
+                            text: txt.clone(),
+                            fixity: None,
+                            lbp: None,
+                            rbp: None,
+                        },
+                    );
+                }
+                Ok(Value::Str(txt))
+            }
+            [sym_v, text_v, fixity_v] => {
+                let key = sym_v
+                    .as_symbol_name()
+                    .map(str::to_string)
+                    .or_else(|| match sym_v {
+                        Value::Str(s) => Some(s.clone()),
+                        _ => None,
+                    });
+                let txt = match text_v {
+                    Value::Str(s) => s.clone(),
+                    other => other.to_maxima_string(),
+                };
+                let fixity = fixity_v.as_symbol_name().map(str::to_string);
+                if let Some(k) = key {
+                    env.texput_rules.insert(
+                        k,
+                        crate::eval::env::TexPutRule {
+                            text: txt.clone(),
+                            fixity,
+                            lbp: None,
+                            rbp: None,
+                        },
+                    );
+                }
+                Ok(Value::Str(txt))
+            }
+            _ => Err(EvalError::Runtime("texput expects 2 or 3 args".into())),
+        },
+        "grind" => match args.as_slice() {
+            [val] => {
+                let s = match val {
+                    Value::Expr(e) => crate::display::grind::to_grind(e),
+                    other => other.to_maxima_string(),
+                };
+                env.write_stdout(&format!("{s}$\n"));
+                Ok(Value::Done)
+            }
+            _ => Err(EvalError::Runtime("grind expects 1 arg".into())),
+        },
+        "fortran" => match args.as_slice() {
+            [val] => {
+                let fortfloat = env.get_fortfloat();
+                let s = match val {
+                    Value::Expr(e) => {
+                        crate::display::fortran::to_fortran_with_options(e, 6, fortfloat)
+                    }
+                    Value::Matrix(rows) => {
+                        let mat_expr = Expr::Matrix(
+                            rows.iter()
+                                .map(|r| {
+                                    r.iter()
+                                        .map(|c| c.as_expr().unwrap_or_else(|| Expr::int(0)))
+                                        .collect()
+                                })
+                                .collect(),
+                        );
+                        crate::display::fortran::to_fortran_with_options(&mat_expr, 6, fortfloat)
+                    }
+                    Value::Rel(crate::eval::value::RelOp::Eq, l, r) => {
+                        if let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) {
+                            let eq = Expr::Call("eq".to_string(), vec![le, re]);
+                            crate::display::fortran::to_fortran_with_options(&eq, 6, fortfloat)
+                        } else {
+                            format!(
+                                "      {} = {}\n",
+                                l.to_maxima_string(),
+                                r.to_maxima_string()
+                            )
+                        }
+                    }
+                    other => format!("      {}\n", other.to_maxima_string()),
+                };
+                env.write_stdout(&s);
+                Ok(Value::Done)
+            }
+            _ => Err(EvalError::Runtime("fortran expects 1 arg".into())),
+        },
+        "optimize" => match args.as_slice() {
+            [val] => {
+                let prefix = env.get_optimprefix();
+                if let Some(e) = val.as_expr() {
+                    Ok(Value::Expr(crate::cse::optimize_to_block(&e, &prefix)))
+                } else {
+                    Ok(val.clone())
+                }
+            }
+            _ => Err(EvalError::Runtime("optimize expects 1 arg".into())),
+        },
         "string" => match args.as_slice() {
             [v] => {
                 #[cfg(feature = "bfloat")]
@@ -2022,6 +2255,20 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                         ) {
                             return Ok(mat_to_val(matrix::ematrix(r, c, val, i, j)));
                         }
+                    }
+                    ("transpose", [Value::Matrix(rows)]) => {
+                        if rows.is_empty() {
+                            return Ok(Value::Matrix(Vec::new()));
+                        }
+                        let nrows = rows.len();
+                        let ncols = rows.iter().map(Vec::len).max().unwrap_or(0);
+                        let mut out = vec![Vec::with_capacity(nrows); ncols];
+                        for row in rows {
+                            for (c, col) in out.iter_mut().enumerate().take(ncols) {
+                                col.push(row.get(c).cloned().unwrap_or(Value::int(0)));
+                            }
+                        }
+                        return Ok(Value::Matrix(out));
                     }
                     ("transpose", [mv]) => {
                         if let Some(m) = val_to_mat(env, mv) {
@@ -5629,21 +5876,29 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             }
             _ => Err(EvalError::Runtime("arrayinfo expects 1 arg".into())),
         },
-        "declare_index_properties" => match args.as_slice() {
-            [sym_v, Value::List(props)] => {
-                if let Some(name) = sym_v.as_symbol_name() {
+        "declare_index_properties" => {
+            if args.is_empty() || !args.len().is_multiple_of(2) {
+                return Err(EvalError::Runtime(
+                    "declare_index_properties expects (symbol, list) pairs".into(),
+                ));
+            }
+            for pair in args.chunks_exact(2) {
+                if let [sym_v, Value::List(props)] = pair
+                    && let Some(name) = sym_v.as_symbol_name()
+                {
                     let ps: Vec<String> = props
                         .iter()
                         .filter_map(|p| p.as_symbol_name().map(str::to_string))
                         .collect();
                     env.index_properties.insert(name.to_string(), ps);
+                } else {
+                    return Err(EvalError::Runtime(
+                        "declare_index_properties expects (symbol, list) pairs".into(),
+                    ));
                 }
-                Ok(Value::Done)
             }
-            _ => Err(EvalError::Runtime(
-                "declare_index_properties expects (symbol, list)".into(),
-            )),
-        },
+            Ok(Value::Done)
+        }
         "get_index_properties" => match args.as_slice() {
             [sym_v] => {
                 let props = sym_v
@@ -5669,53 +5924,264 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
             )),
         },
         "box" => Ok(Value::Call("box".to_string(), args)),
+        "dpart" => {
+            if args.is_empty() {
+                return Err(EvalError::Runtime("dpart expects at least 1 arg".into()));
+            }
+            let idxs: Vec<i64> = args[1..].iter().filter_map(Value::as_i64).collect();
+            Ok(apply_dpart(&args[0], &idxs))
+        }
         "printf" => {
             if args.len() >= 2
-                && matches!(args[0], Value::Bool(false))
                 && let Value::Str(ref fmt) = args[1]
             {
-                if fmt == "~m" && args.len() >= 3 {
+                let to_string = matches!(args[0], Value::Bool(false));
+                let target_sid = if !to_string {
+                    args[0]
+                        .as_i64()
+                        .map(|n| n as usize)
+                        .filter(|sid| env.string_streams.contains_key(sid))
+                } else {
+                    None
+                };
+                if to_string && fmt == "~m" && args.len() >= 3 {
                     return Ok(Value::Str(super::display2d::format_2d(env, &args[2])));
                 }
-                let mut out = String::new();
+                let mut lines: Vec<Vec<crate::display::displa2d::Box2D>> = vec![Vec::new()];
+                let mut cur_text = String::new();
                 let mut arg_idx = 2usize;
-                let mut chars = fmt.chars();
+                let mut used_2d = false;
+                let mut chars = fmt.chars().peekable();
+                let flush_text =
+                    |buf: &mut String, rows: &mut Vec<Vec<crate::display::displa2d::Box2D>>| {
+                        if !buf.is_empty() {
+                            if let Some(row) = rows.last_mut() {
+                                row.push(crate::display::displa2d::Box2D::text(buf));
+                            }
+                            buf.clear();
+                        }
+                    };
                 while let Some(ch) = chars.next() {
-                    if ch == '~'
-                        && let Some(spec) = chars.next()
-                    {
-                        match spec {
-                            '%' => out.push('\n'),
-                            '~' => out.push('~'),
-                            'm' => {
-                                if let Some(v) = args.get(arg_idx) {
-                                    out.push_str(&super::display2d::format_2d(env, v));
-                                    arg_idx += 1;
-                                }
+                    if ch == '~' {
+                        let mut colon = false;
+                        let mut at = false;
+                        while let Some(&flag) = chars.peek() {
+                            if flag == ':' {
+                                colon = true;
+                                chars.next();
+                            } else if flag == '@' {
+                                at = true;
+                                chars.next();
+                            } else {
+                                break;
                             }
-                            'a' | 's' | 'd' => {
-                                if let Some(v) = args.get(arg_idx) {
-                                    match v {
-                                        Value::Str(s) => out.push_str(s),
-                                        other => out.push_str(&other.to_maxima_string()),
+                        }
+                        if let Some(spec) = chars.next() {
+                            match spec {
+                                '%' => {
+                                    flush_text(&mut cur_text, &mut lines);
+                                    lines.push(Vec::new());
+                                }
+                                '~' => cur_text.push('~'),
+                                'm' => {
+                                    if let Some(v) = args.get(arg_idx) {
+                                        if colon && !at {
+                                            cur_text.push_str(&format_printf_1d(v));
+                                        } else {
+                                            used_2d = true;
+                                            flush_text(&mut cur_text, &mut lines);
+                                            if let Some(row) = lines.last_mut() {
+                                                row.push(super::display2d::format_2d_box(env, v));
+                                            }
+                                        }
+                                        arg_idx += 1;
                                     }
-                                    arg_idx += 1;
                                 }
-                            }
-                            other => {
-                                out.push('~');
-                                out.push(other);
+                                'a' | 's' | 'd' => {
+                                    if let Some(v) = args.get(arg_idx) {
+                                        match v {
+                                            Value::Str(s) => cur_text.push_str(s),
+                                            other => cur_text.push_str(&format_printf_1d(other)),
+                                        }
+                                        arg_idx += 1;
+                                    }
+                                }
+                                other => {
+                                    cur_text.push('~');
+                                    cur_text.push(other);
+                                }
                             }
                         }
                     } else {
-                        out.push(ch);
+                        cur_text.push(ch);
                     }
                 }
-                return Ok(Value::Str(out));
+                flush_text(&mut cur_text, &mut lines);
+                let out = if used_2d {
+                    let mut s = String::new();
+                    let trailing_nl = lines.last().is_some_and(Vec::is_empty) && lines.len() > 1;
+                    let eff = if trailing_nl {
+                        &lines[..lines.len() - 1]
+                    } else {
+                        &lines[..]
+                    };
+                    for row in eff {
+                        if !row.is_empty() {
+                            s.push_str(&crate::display::displa2d::hcat(row).render());
+                        }
+                        s.push('\n');
+                    }
+                    s
+                } else {
+                    lines
+                        .into_iter()
+                        .map(|r| crate::display::displa2d::hcat(&r).render())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                if to_string {
+                    return Ok(Value::Str(out));
+                }
+                if let Some(sid) = target_sid
+                    && let Some(buf) = env.string_streams.get_mut(&sid)
+                {
+                    buf.push_str(&out);
+                    return Ok(Value::Bool(false));
+                }
+                env.write_stdout(&out);
+                return Ok(Value::Bool(false));
             }
             Ok(Value::Done)
         }
         "ldisplay" | "ldisp" => Ok(Value::Done),
+        "load" => match args.as_slice() {
+            [pkg_v] => {
+                let raw = match pkg_v {
+                    Value::Str(s) => s.clone(),
+                    other => other.as_symbol_name().unwrap_or("").to_string(),
+                };
+                let stem = raw
+                    .trim_matches('"')
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(&raw)
+                    .trim_end_matches(".mac")
+                    .trim_end_matches(".lisp");
+                if crate::share::BUILTIN_SHARE_PACKAGES.contains(&stem) {
+                    Ok(Value::Str(format!("share/{stem}")))
+                } else {
+                    Err(EvalError::Unsupported(format!("load({raw})")))
+                }
+            }
+            _ => Err(EvalError::Runtime("load expects 1 arg".into())),
+        },
+        "fourier_elim" => match args.as_slice() {
+            [Value::List(ineqs), Value::List(vars)] => {
+                let mut cons = Vec::with_capacity(ineqs.len());
+                for ineq in ineqs {
+                    match ineq {
+                        Value::Rel(op, l, r) => {
+                            let Some(le) = l.as_expr() else {
+                                return Err(EvalError::Runtime("invalid inequality lhs".into()));
+                            };
+                            let Some(re) = r.as_expr() else {
+                                return Err(EvalError::Runtime("invalid inequality rhs".into()));
+                            };
+                            let rk = match op {
+                                crate::eval::value::RelOp::Lt => crate::share::RelKind::Lt,
+                                crate::eval::value::RelOp::Le => crate::share::RelKind::Le,
+                                crate::eval::value::RelOp::Gt => crate::share::RelKind::Gt,
+                                crate::eval::value::RelOp::Ge => crate::share::RelKind::Ge,
+                                crate::eval::value::RelOp::Eq
+                                | crate::eval::value::RelOp::Equal => crate::share::RelKind::Eq,
+                                crate::eval::value::RelOp::Ne
+                                | crate::eval::value::RelOp::NotEq => crate::share::RelKind::Ne,
+                            };
+                            cons.push(crate::share::Constraint::new(
+                                env.resolve_expr(&le),
+                                rk,
+                                env.resolve_expr(&re),
+                            ));
+                        }
+                        _ => {
+                            return Err(EvalError::Runtime(
+                                "fourier_elim expects relational constraints".into(),
+                            ));
+                        }
+                    }
+                }
+                let var_names: Vec<String> = vars
+                    .iter()
+                    .filter_map(|v| v.as_symbol_name().map(str::to_string))
+                    .collect();
+                let var_refs: Vec<&str> = var_names.iter().map(String::as_str).collect();
+                match crate::share::fourier_elim(&cons, &var_refs) {
+                    crate::share::FourierResult::All => Ok(Value::Symbol("all".into())),
+                    crate::share::FourierResult::EmptySet => Ok(Value::Symbol("emptyset".into())),
+                    crate::share::FourierResult::Or(clauses) => {
+                        let to_clause_val = |cl: Vec<crate::share::Constraint>| {
+                            Value::List(
+                                cl.into_iter()
+                                    .map(|c| {
+                                        let rop = match c.op {
+                                            crate::share::RelKind::Lt => {
+                                                crate::eval::value::RelOp::Lt
+                                            }
+                                            crate::share::RelKind::Le => {
+                                                crate::eval::value::RelOp::Le
+                                            }
+                                            crate::share::RelKind::Gt => {
+                                                crate::eval::value::RelOp::Gt
+                                            }
+                                            crate::share::RelKind::Ge => {
+                                                crate::eval::value::RelOp::Ge
+                                            }
+                                            crate::share::RelKind::Eq => {
+                                                crate::eval::value::RelOp::Eq
+                                            }
+                                            crate::share::RelKind::Ne => {
+                                                crate::eval::value::RelOp::Ne
+                                            }
+                                        };
+                                        Value::Rel(
+                                            rop,
+                                            Box::new(Value::Expr(c.expr)),
+                                            Box::new(Value::int(0)),
+                                        )
+                                    })
+                                    .collect(),
+                            )
+                        };
+                        if clauses.len() == 1 {
+                            Ok(to_clause_val(
+                                clauses.into_iter().next().unwrap_or_default(),
+                            ))
+                        } else {
+                            Ok(Value::BoolExpr(
+                                crate::eval::value::BoolOp::Or,
+                                clauses.into_iter().map(to_clause_val).collect(),
+                            ))
+                        }
+                    }
+                }
+            }
+            _ => Err(EvalError::Runtime(
+                "fourier_elim expects ([constraints], [vars])".into(),
+            )),
+        },
+        "minimize_lp" | "maximize_lp" | "linear_program" => eval_simplex_builtin(env, name, &args),
+        "solve_rec" | "solve_rec_rat" => eval_solve_rec_builtin(env, name, &args),
+        "quad_qagp" => eval_quad_qagp_builtin(env, &args),
+        "rk" => eval_rk_builtin(env, &args),
+        "fft" | "inverse_fft" | "real_fft" | "inverse_real_fft" => {
+            eval_fft_builtin(env, name, &args)
+        }
+        "pdf_normal" | "cdf_normal" | "quantile_normal" | "pdf_chi2" | "cdf_chi2"
+        | "quantile_chi2" | "pdf_student_t" | "cdf_student_t" | "quantile_student_t" | "pdf_f"
+        | "cdf_f" | "pdf_exp" | "cdf_exp" | "pdf_gamma" | "cdf_gamma" | "pdf_beta" | "cdf_beta"
+        | "pdf_poisson" | "cdf_poisson" | "pdf_binomial" | "cdf_binomial" | "mean" | "var"
+        | "var1" | "std" | "std1" | "median" | "quantile" | "skewness" | "kurtosis" | "cov"
+        | "cov1" | "cor" => eval_stats_builtin(env, name, &args),
         "sqfr" => match args.as_slice() {
             [v] => {
                 if let Some(e) = v.as_expr() {
@@ -6972,10 +7438,77 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                 return Ok(Value::List(out));
             }
             if let Some(e) = args[0].as_expr() {
-                let re = env.resolve_expr(&e);
+                let re = crate::simp::simp_with_ctx(&env.resolve_expr(&e), &env.simp_ctx());
                 let ctx = env.simp_ctx();
                 if let Some(res) = crate::simp::power::simp_signum(&re, &ctx) {
                     return Ok(Value::Expr(res));
+                }
+                // Complex constant normalization: `signum(z) = z / |z|` for non-zero constant complex z.
+                #[cfg(feature = "complex")]
+                if re.variables().is_empty()
+                    && crate::eval::value::expr_to_maxima_string(&re).contains("%i")
+                {
+                    let (rp, ip) = crate::complex::rectform(&re);
+                    let norm2 = crate::simp::simp_with_ctx(
+                        &Expr::add(Expr::pow(rp, Expr::int(2)), Expr::pow(ip, Expr::int(2))),
+                        &ctx,
+                    );
+                    if !norm2.is_zero() {
+                        let norm = crate::simp::simp_with_ctx(&Expr::sqrt(norm2), &ctx);
+                        return Ok(Value::Expr(crate::simp::simp_with_ctx(
+                            &Expr::div(re, norm),
+                            &ctx,
+                        )));
+                    }
+                }
+                // Multiplicative sign pullout: `signum(p * x) -> signum(x)`, `signum(n * x) -> -signum(x)`.
+                let factors = crate::simp::flatten_mul(&re);
+                if factors.len() > 1 {
+                    let mut sign = 1i8;
+                    let mut rest = Vec::new();
+                    let mut changed = false;
+                    for f in factors {
+                        if let Some(s) = crate::simp::power::simp_signum(&f, &ctx) {
+                            if s.is_one() {
+                                changed = true;
+                                continue;
+                            }
+                            if s == Expr::int(-1) {
+                                sign = -sign;
+                                changed = true;
+                                continue;
+                            }
+                            if s.is_zero() {
+                                return Ok(Value::Expr(Expr::int(0)));
+                            }
+                        }
+                        rest.push(f);
+                    }
+                    if changed && !rest.is_empty() {
+                        let rem = rest
+                            .into_iter()
+                            .reduce(Expr::mul)
+                            .unwrap_or_else(|| Expr::int(1));
+                        let inner = call_builtin(env, "signum", vec![Value::Expr(rem)])?;
+                        return if sign < 0 {
+                            crate::eval::control::eval_neg(inner)
+                        } else {
+                            Ok(inner)
+                        };
+                    }
+                }
+                // Canonical odd symmetry: `signum(-a) -> -signum(a)`, `signum(b - a) -> -signum(a - b)`.
+                if let Expr::Neg(inner) = re {
+                    return Ok(Value::Expr(Expr::neg(Expr::Call(
+                        "signum".to_string(),
+                        vec![*inner],
+                    ))));
+                }
+                if let Some(neg_re) = canonical_odd_negate(&re, &ctx) {
+                    return Ok(Value::Expr(Expr::neg(Expr::Call(
+                        "signum".to_string(),
+                        vec![neg_re],
+                    ))));
                 }
                 return Ok(Value::Call("signum".to_string(), vec![Value::Expr(re)]));
             }
@@ -7131,7 +7664,7 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                     }
                 }
 
-                // Proven integer expression (including declare(n, integer), 5*n+7, n*(n+1)).
+                // Proven integer expression (including declare(n, integer), floor/ceiling/round/truncate, abs(n), n!, 5*n+7, n*(n+1)).
                 fn is_proven_int(env: &Env, expr: &Expr) -> bool {
                     if let Some(r) = crate::simp::as_const_rat(expr) {
                         return r.is_integer();
@@ -7144,6 +7677,20 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                         return true;
                     }
                     match expr {
+                        Expr::Call(n, args)
+                            if args.len() == 1
+                                && matches!(
+                                    n.as_str(),
+                                    "floor" | "ceiling" | "round" | "truncate"
+                                ) =>
+                        {
+                            true
+                        }
+                        Expr::Call(n, args) if args.len() == 1 && n == "abs" => {
+                            is_proven_int(env, &args[0])
+                        }
+                        Expr::Abs(a) => is_proven_int(env, a),
+                        Expr::Factorial(a) => is_proven_int(env, a),
                         Expr::Neg(a) => is_proven_int(env, a),
                         Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b) => {
                             is_proven_int(env, a) && is_proven_int(env, b)
@@ -7155,13 +7702,42 @@ pub fn call_builtin(env: &mut Env, name: &str, args: Vec<Value>) -> EvalResult {
                             if let Some(er) = crate::simp::as_const_rat(e) {
                                 return er.is_integer() && !num_traits::Signed::is_negative(&er);
                             }
-                            false
+                            is_proven_int(env, e)
+                                && matches!(
+                                    crate::assume::csign(e, Some(&env.assumptions)),
+                                    crate::assume::Sign::Pos
+                                        | crate::assume::Sign::NonNeg
+                                        | crate::assume::Sign::Zero
+                                )
                         }
                         _ => false,
                     }
                 }
                 if is_proven_int(env, &re) {
                     return Value::Expr(re);
+                }
+
+                // Exact values for mathematical constants (`%phi`, `%gamma`, `%pi`, `%e`).
+                if let Expr::Var(sym) = &re {
+                    let cval: Option<f64> = match sym.as_str() {
+                        "%phi" => Some(0.5 * (1.0 + 5.0f64.sqrt())),
+                        "%gamma" => Some(0.5772156649015329),
+                        "%pi" => Some(std::f64::consts::PI),
+                        "%e" => Some(std::f64::consts::E),
+                        _ => None,
+                    };
+                    if let Some(val) = cval {
+                        let n_f64 = match name {
+                            "floor" => val.floor(),
+                            "ceiling" => val.ceil(),
+                            "round" => val.round_ties_even(),
+                            "truncate" => val.trunc(),
+                            _ => unreachable!(),
+                        };
+                        return Value::Expr(Expr::Const(num_rational::BigRational::from_integer(
+                            num_bigint::BigInt::from(n_f64 as i128),
+                        )));
+                    }
                 }
 
                 // Constant numeric expression (no free variables) with 1e-9 boundary guard.
@@ -10285,5 +10861,907 @@ fn niceindices_expr(expr: &Expr) -> Expr {
         }
         Expr::Call(n, args) => Expr::Call(n.clone(), args.iter().map(niceindices_expr).collect()),
         _ => expr.clone(),
+    }
+}
+
+/// If `expr`'s canonical additive form starts with a negative term (e.g. `-a + b`),
+/// return `Some(-expr)` so odd functions like `signum` canonicalize `signum(b-a) = -signum(a-b)`.
+fn canonical_odd_negate(expr: &Expr, ctx: &crate::simp::SimpContext<'_>) -> Option<Expr> {
+    let terms = crate::simp::flatten_add(expr);
+    if terms.len() < 2 {
+        return None;
+    }
+    let first = &terms[0];
+    let is_neg = match first {
+        Expr::Neg(_) => true,
+        Expr::Const(r) => num_traits::Signed::is_negative(r),
+        Expr::Mul(a, _) => {
+            matches!(a.as_ref(), Expr::Const(r) if num_traits::Signed::is_negative(r))
+        }
+        _ => false,
+    };
+    if is_neg {
+        Some(crate::simp::simp_with_ctx(&Expr::neg(expr.clone()), ctx))
+    } else {
+        None
+    }
+}
+
+/// Format a `Value` in canonical 1D Maxima syntax (matching `~a` / `~:m` in `printf`).
+fn format_printf_1d(val: &Value) -> String {
+    match val {
+        Value::Expr(e) => {
+            let mut s = format_grind_powerdisp_false(e);
+            if s.starts_with('(') && s.ends_with(')') {
+                // Only strip balanced outer parens
+                let mut depth = 0i32;
+                let mut outer_wraps = true;
+                let len = s.len();
+                for (i, ch) in s.char_indices() {
+                    if ch == '(' {
+                        depth += 1;
+                    } else if ch == ')' {
+                        depth -= 1;
+                        if depth == 0 && i + 1 < len {
+                            outer_wraps = false;
+                            break;
+                        }
+                    }
+                }
+                if outer_wraps {
+                    s = s[1..len - 1].to_string();
+                }
+            }
+            s
+        }
+        other => other.to_maxima_string(),
+    }
+}
+
+fn format_grind_powerdisp_false(e: &Expr) -> String {
+    match e {
+        Expr::Add(a, b) => match (a.as_ref(), b.as_ref()) {
+            (Expr::Const(r), Expr::Var(v)) if !num_traits::Signed::is_negative(r) => {
+                format!("{v}+{r}")
+            }
+            (Expr::Const(r), Expr::Neg(inner)) if !num_traits::Signed::is_negative(r) => {
+                format!("{r}-{}", format_grind_powerdisp_false(inner))
+            }
+            (Expr::Const(r), Expr::Mul(c, rest))
+                if !num_traits::Signed::is_negative(r)
+                    && matches!(c.as_ref(), Expr::Const(cr) if num_traits::Signed::is_negative(cr)) =>
+            {
+                if let Expr::Const(cr) = c.as_ref() {
+                    let pos = -cr.clone();
+                    if num_traits::One::is_one(&pos) {
+                        format!("{r}-{}", format_grind_powerdisp_false(rest))
+                    } else {
+                        format!("{r}-{pos}*{}", format_grind_powerdisp_false(rest))
+                    }
+                } else {
+                    crate::display::grind::to_grind(e)
+                }
+            }
+            _ => crate::display::grind::to_grind(e),
+        },
+        Expr::Div(a, b) => {
+            let num = format_grind_powerdisp_false(a);
+            let den = format_grind_powerdisp_false(b);
+            let nf = if matches!(a.as_ref(), Expr::Add(_, _) | Expr::Sub(_, _)) {
+                format!("({num})")
+            } else {
+                num
+            };
+            let df = if matches!(
+                b.as_ref(),
+                Expr::Add(_, _) | Expr::Sub(_, _) | Expr::Mul(_, _) | Expr::Div(_, _)
+            ) {
+                format!("({den})")
+            } else {
+                den
+            };
+            format!("{nf}/{df}")
+        }
+        _ => crate::display::grind::to_grind(e),
+    }
+}
+
+/// Recursively wrap the part selected by `idxs` inside `box(...)` for `dpart`.
+fn apply_dpart(val: &Value, idxs: &[i64]) -> Value {
+    let Some((&first, rest)) = idxs.split_first() else {
+        return Value::Call("box".to_string(), vec![val.clone()]);
+    };
+    if first <= 0 {
+        return Value::Call("box".to_string(), vec![val.clone()]);
+    }
+    let idx = (first - 1) as usize;
+    match val {
+        Value::Expr(e) => match e {
+            Expr::Add(a, b) => {
+                // Maxima `dpart` follows `nformat` display order (fractions/higher terms before atoms).
+                let (l, r) = (Value::Expr((**a).clone()), Value::Expr((**b).clone()));
+                let swap = matches!(a.as_ref(), Expr::Var(_) | Expr::Const(_))
+                    && matches!(
+                        b.as_ref(),
+                        Expr::Div(_, _) | Expr::Pow(_, _) | Expr::Mul(_, _)
+                    );
+                let (first_v, second_v) = if swap { (r, l) } else { (l, r) };
+                let args = if idx == 0 {
+                    vec![apply_dpart(&first_v, rest), second_v]
+                } else {
+                    vec![first_v, apply_dpart(&second_v, rest)]
+                };
+                Value::Call("+".to_string(), args)
+            }
+            Expr::Sub(a, b) => {
+                let (l, r) = (Value::Expr((**a).clone()), Value::Expr((**b).clone()));
+                let args = if idx == 0 {
+                    vec![apply_dpart(&l, rest), r]
+                } else {
+                    vec![l, apply_dpart(&r, rest)]
+                };
+                Value::Call("-".to_string(), args)
+            }
+            Expr::Div(a, b) => {
+                let (l, r) = (Value::Expr((**a).clone()), Value::Expr((**b).clone()));
+                let args = if idx == 0 {
+                    vec![apply_dpart(&l, rest), r]
+                } else {
+                    vec![l, apply_dpart(&r, rest)]
+                };
+                Value::Call("/".to_string(), args)
+            }
+            Expr::Pow(a, b) => {
+                let (l, r) = (Value::Expr((**a).clone()), Value::Expr((**b).clone()));
+                let args = if idx == 0 {
+                    vec![apply_dpart(&l, rest), r]
+                } else {
+                    vec![l, apply_dpart(&r, rest)]
+                };
+                Value::Call("^".to_string(), args)
+            }
+            _ => Value::Call("box".to_string(), vec![val.clone()]),
+        },
+        Value::Call(op, args) if idx < args.len() => {
+            let mut new_args = args.clone();
+            new_args[idx] = apply_dpart(&args[idx], rest);
+            Value::Call(op.clone(), new_args)
+        }
+        _ => Value::Call("box".to_string(), vec![val.clone()]),
+    }
+}
+
+/// Evaluate `minimize_lp`, `maximize_lp`, or `linear_program` using exact rational Simplex.
+fn eval_simplex_builtin(env: &Env, name: &str, args: &[Value]) -> Result<Value, EvalError> {
+    use num_rational::BigRational;
+    use num_traits::Zero;
+
+    if name == "linear_program" {
+        if args.len() < 3 {
+            return Err(EvalError::Runtime(
+                "linear_program expects (A, b, c)".into(),
+            ));
+        }
+        let (Value::Matrix(a_rows), Value::List(b_vals), Value::List(c_vals)) =
+            (&args[0], &args[1], &args[2])
+        else {
+            return Err(EvalError::Runtime(
+                "linear_program expects (matrix, list, list)".into(),
+            ));
+        };
+        let to_rat = |v: &Value| -> Option<BigRational> {
+            let e = v.as_expr()?;
+            crate::simp::as_const_rat(&e)
+        };
+        let obj: Vec<BigRational> = c_vals.iter().filter_map(to_rat).collect();
+        let mut cons = Vec::with_capacity(a_rows.len());
+        for (i, r) in a_rows.iter().enumerate() {
+            let coeffs: Vec<BigRational> = r.iter().filter_map(to_rat).collect();
+            let rhs = b_vals
+                .get(i)
+                .and_then(to_rat)
+                .unwrap_or_else(BigRational::zero);
+            cons.push(crate::share::LpConstraint {
+                coeffs,
+                sense: crate::share::LpSense::Eq,
+                rhs,
+            });
+        }
+        return match crate::share::minimize_lp(&obj, &cons, true) {
+            crate::share::LpOutcome::Optimal { value, solution } => Ok(Value::List(vec![
+                Value::List(
+                    solution
+                        .into_iter()
+                        .map(|r| Value::Expr(Expr::constant(r)))
+                        .collect(),
+                ),
+                Value::Expr(Expr::constant(value)),
+            ])),
+            crate::share::LpOutcome::Infeasible => Ok(Value::Str("Problem not feasible!".into())),
+            crate::share::LpOutcome::Unbounded => Ok(Value::Str("Problem not bounded!".into())),
+            crate::share::LpOutcome::LimitExceeded => Err(EvalError::Runtime(
+                "simplex iteration limit exceeded".into(),
+            )),
+        };
+    }
+
+    if args.len() < 2 {
+        return Err(EvalError::Runtime(format!(
+            "{name} expects (objective, constraints [, nonegative_lp])"
+        )));
+    }
+    let Some(obj_raw) = args[0].as_expr() else {
+        return Err(EvalError::Runtime(format!(
+            "{name} expects a linear objective expression"
+        )));
+    };
+    let obj_expr = env.resolve_expr(&obj_raw);
+    let Value::List(con_vals) = &args[1] else {
+        return Err(EvalError::Runtime(format!(
+            "{name} expects a list of constraints"
+        )));
+    };
+    let nonnegative = args.get(2).is_some_and(|v| {
+        matches!(v, Value::Symbol(s) if s == "nonegative_lp" || s == "nonnegative_lp")
+            || matches!(v, Value::Bool(true))
+    });
+
+    // Collect all decision variables deterministically.
+    let mut vars: Vec<String> = obj_expr.variables();
+    let mut parsed_cons = Vec::with_capacity(con_vals.len());
+    for cv in con_vals {
+        let Value::Rel(op, l, r) = cv else {
+            return Err(EvalError::Runtime(
+                "simplex constraint must be an inequality or equality".into(),
+            ));
+        };
+        let (Some(le), Some(re)) = (l.as_expr(), r.as_expr()) else {
+            return Err(EvalError::Runtime("invalid constraint expression".into()));
+        };
+        let diff = crate::simp::simp(&Expr::sub(env.resolve_expr(&le), env.resolve_expr(&re)));
+        for v in diff.variables() {
+            if !vars.contains(&v) {
+                vars.push(v);
+            }
+        }
+        let sense = match op {
+            crate::eval::value::RelOp::Le | crate::eval::value::RelOp::Lt => {
+                crate::share::LpSense::Le
+            }
+            crate::eval::value::RelOp::Ge | crate::eval::value::RelOp::Gt => {
+                crate::share::LpSense::Ge
+            }
+            crate::eval::value::RelOp::Eq | crate::eval::value::RelOp::Equal => {
+                crate::share::LpSense::Eq
+            }
+            _ => {
+                return Err(EvalError::Runtime(
+                    "unsupported relation in simplex constraint".into(),
+                ));
+            }
+        };
+        parsed_cons.push((diff, sense));
+    }
+    vars.sort();
+
+    let extract_linear = |expr: &Expr| -> Option<(Vec<BigRational>, BigRational)> {
+        let expanded = crate::simp::simp(&crate::poly::expand(expr));
+        let mut coeffs = Vec::with_capacity(vars.len());
+        let mut rem = expanded;
+        for v in &vars {
+            let parts = crate::share::solve_rec::split_expr_by_var(&rem, v)?;
+            if parts.len() > 2 {
+                return None;
+            }
+            let c_expr = parts.get(1).cloned().unwrap_or_else(|| Expr::int(0));
+            let c_rat = crate::simp::as_const_rat(&c_expr)?;
+            coeffs.push(c_rat);
+            rem = parts.first().cloned().unwrap_or_else(|| Expr::int(0));
+        }
+        let const_rat = crate::simp::as_const_rat(&rem)?;
+        Some((coeffs, const_rat))
+    };
+
+    let Some((obj_coeffs, obj_const)) = extract_linear(&obj_expr) else {
+        return Err(EvalError::Runtime(format!(
+            "{name}: objective is not linear"
+        )));
+    };
+    let mut lp_cons = Vec::with_capacity(parsed_cons.len());
+    for (diff, sense) in &parsed_cons {
+        let Some((coeffs, const_term)) = extract_linear(diff) else {
+            return Err(EvalError::Runtime(format!(
+                "{name}: constraint is not linear"
+            )));
+        };
+        lp_cons.push(crate::share::LpConstraint {
+            coeffs,
+            sense: *sense,
+            rhs: -const_term,
+        });
+    }
+
+    let outcome = if name == "maximize_lp" {
+        crate::share::maximize_lp(&obj_coeffs, &lp_cons, nonnegative)
+    } else {
+        crate::share::minimize_lp(&obj_coeffs, &lp_cons, nonnegative)
+    };
+    match outcome {
+        crate::share::LpOutcome::Optimal { value, solution } => {
+            let total_val = value + obj_const;
+            let assigns: Vec<Value> = vars
+                .into_iter()
+                .zip(solution)
+                .map(|(v, r)| {
+                    Value::Rel(
+                        crate::eval::value::RelOp::Eq,
+                        Box::new(Value::Expr(Expr::var(&v))),
+                        Box::new(Value::Expr(Expr::constant(r))),
+                    )
+                })
+                .collect();
+            Ok(Value::List(vec![
+                Value::Expr(Expr::constant(total_val)),
+                Value::List(assigns),
+            ]))
+        }
+        crate::share::LpOutcome::Infeasible => Ok(Value::Str("Problem not feasible!".into())),
+        crate::share::LpOutcome::Unbounded => Ok(Value::Str("Problem not bounded!".into())),
+        crate::share::LpOutcome::LimitExceeded => Err(EvalError::Runtime(
+            "simplex iteration limit exceeded".into(),
+        )),
+    }
+}
+
+/// Evaluate `solve_rec(eq, y[n] [, init...])` and `solve_rec_rat(eq, y[n])`.
+fn eval_solve_rec_builtin(env: &Env, name: &str, args: &[Value]) -> Result<Value, EvalError> {
+    if args.len() < 2 {
+        return Err(EvalError::Runtime(format!(
+            "{name} expects (eq, fn[var] [, init...])"
+        )));
+    }
+    let (fn_name, var_name) = match &args[1] {
+        Value::SubscriptedFn(f, subs) if subs.len() == 1 => {
+            let Some(v) = subs[0].as_symbol_name() else {
+                return Err(EvalError::Runtime(
+                    "solve_rec index must be a symbol".into(),
+                ));
+            };
+            (f.clone(), v.to_string())
+        }
+        Value::Call(f, subs) if subs.len() == 1 => {
+            let Some(v) = subs[0].as_symbol_name() else {
+                return Err(EvalError::Runtime(
+                    "solve_rec index must be a symbol".into(),
+                ));
+            };
+            (f.clone(), v.to_string())
+        }
+        _ => {
+            return Err(EvalError::Runtime(
+                "solve_rec second arg must be like y[n]".into(),
+            ));
+        }
+    };
+
+    // Flatten recurrence relation `lhs = rhs` into `lhs - rhs` as a Value tree.
+    let eq_val = match &args[0] {
+        Value::Rel(_, l, r) => Value::Call("-".to_string(), vec![(**l).clone(), (**r).clone()]),
+        other => other.clone(),
+    };
+
+    // Collect coefficient of `fn_name[var + k]` and remaining RHS.
+    let mut shifts: std::collections::BTreeMap<i64, Expr> = std::collections::BTreeMap::new();
+    let mut rhs = Expr::int(0);
+    collect_rec_terms(
+        &eq_val,
+        &fn_name,
+        &var_name,
+        Expr::int(1),
+        &mut shifts,
+        &mut rhs,
+    );
+    if shifts.is_empty() {
+        return Ok(Value::Bool(false));
+    }
+    let min_shift = shifts.keys().copied().min().unwrap_or(0);
+    let max_shift = shifts.keys().copied().max().unwrap_or(0);
+    if max_shift <= min_shift {
+        return Ok(Value::Bool(false));
+    }
+    // Shift index so lowest shift is 0: substitute `n -> n - min_shift`.
+    let shift_expr = Expr::sub(Expr::var(&var_name), Expr::int(min_shift));
+    let order = (max_shift - min_shift) as usize;
+    let mut coeffs = vec![Expr::int(0); order + 1];
+    for (s, c) in shifts {
+        let idx = (s - min_shift) as usize;
+        coeffs[idx] = crate::simp::simp(&crate::maxima_ops::subst_expr(&shift_expr, &var_name, &c));
+    }
+    let rhs_shifted = crate::simp::simp(&crate::maxima_ops::subst_expr(
+        &shift_expr,
+        &var_name,
+        &Expr::neg(rhs),
+    ));
+
+    // Parse optional initial conditions `y[0] = v0, y[1] = v1, ...`.
+    let mut inits = Vec::new();
+    for init_v in &args[2..] {
+        if let Value::Rel(_, l, r) = init_v
+            && let Value::SubscriptedFn(f, subs) = l.as_ref()
+            && f == &fn_name
+            && subs.len() == 1
+            && let Some(n0) = subs[0].as_i64()
+            && let Some(ve) = r.as_expr()
+        {
+            inits.push((n0, env.resolve_expr(&ve)));
+        }
+    }
+
+    let sol = if name == "solve_rec_rat" {
+        crate::share::solve_rec_rat(&coeffs, &rhs_shifted, &var_name, 6)
+    } else if order == 1
+        && (coeffs[0].variables().iter().any(|v| v == &var_name)
+            || coeffs[1].variables().iter().any(|v| v == &var_name))
+    {
+        crate::share::solve_first_order_rec(&coeffs[1], &coeffs[0], &rhs_shifted, &var_name, &inits)
+    } else {
+        crate::share::solve_const_rec(&coeffs, &rhs_shifted, &var_name, &inits)
+    };
+    match sol {
+        Some(expr) => Ok(Value::Rel(
+            crate::eval::value::RelOp::Eq,
+            Box::new(Value::SubscriptedFn(
+                fn_name,
+                vec![Value::Expr(Expr::var(&var_name))],
+            )),
+            Box::new(Value::Expr(expr)),
+        )),
+        None => Ok(Value::Bool(false)),
+    }
+}
+
+fn collect_rec_terms(
+    v: &Value,
+    fn_name: &str,
+    var_name: &str,
+    scale: Expr,
+    shifts: &mut std::collections::BTreeMap<i64, Expr>,
+    rhs: &mut Expr,
+) {
+    match v {
+        Value::SubscriptedFn(f, subs) if f == fn_name && subs.len() == 1 => {
+            if let Some(se) = subs[0].as_expr() {
+                let offset = crate::simp::simp(&Expr::sub(se, Expr::var(var_name)));
+                if let Some(r) = crate::simp::as_const_rat(&offset)
+                    && num_traits::One::is_one(r.denom())
+                    && let Ok(k) = r.numer().to_string().parse::<i64>()
+                {
+                    let entry = shifts.entry(k).or_insert_with(|| Expr::int(0));
+                    *entry = crate::simp::simp(&Expr::add(entry.clone(), scale));
+                    return;
+                }
+            }
+        }
+        Value::Call(op, args) if op == "+" => {
+            for a in args {
+                collect_rec_terms(a, fn_name, var_name, scale.clone(), shifts, rhs);
+            }
+            return;
+        }
+        Value::Call(op, args) if op == "-" && args.len() == 1 => {
+            collect_rec_terms(&args[0], fn_name, var_name, Expr::neg(scale), shifts, rhs);
+            return;
+        }
+        Value::Call(op, args) if op == "-" && args.len() == 2 => {
+            collect_rec_terms(&args[0], fn_name, var_name, scale.clone(), shifts, rhs);
+            collect_rec_terms(&args[1], fn_name, var_name, Expr::neg(scale), shifts, rhs);
+            return;
+        }
+        Value::Call(op, args) if op == "*" && args.len() == 2 => {
+            if let Some(le) = args[0].as_expr() {
+                collect_rec_terms(
+                    &args[1],
+                    fn_name,
+                    var_name,
+                    Expr::mul(scale, le),
+                    shifts,
+                    rhs,
+                );
+                return;
+            }
+            if let Some(re) = args[1].as_expr() {
+                collect_rec_terms(
+                    &args[0],
+                    fn_name,
+                    var_name,
+                    Expr::mul(scale, re),
+                    shifts,
+                    rhs,
+                );
+                return;
+            }
+        }
+        _ => {}
+    }
+    if let Some(e) = v.as_expr() {
+        *rhs = crate::simp::simp(&Expr::add(rhs.clone(), Expr::mul(scale, e)));
+    }
+}
+
+/// Evaluate `quad_qagp(f, var, a, b, points [, epsrel=..., epsabs=..., limit=...])`.
+fn eval_quad_qagp_builtin(env: &Env, args: &[Value]) -> Result<Value, EvalError> {
+    if args.len() < 5 {
+        return Err(EvalError::Runtime(
+            "quad_qagp expects (expr, var, a, b, points)".into(),
+        ));
+    }
+    let Some(expr_raw) = args[0].as_expr() else {
+        return Err(EvalError::Runtime("quad_qagp expr must be symbolic".into()));
+    };
+    let expr = env.resolve_expr(&expr_raw);
+    let Some(var) = args[1].as_symbol_name() else {
+        return Err(EvalError::Runtime("quad_qagp var must be a symbol".into()));
+    };
+    let a = args[2]
+        .as_f64()
+        .ok_or_else(|| EvalError::Runtime("quad_qagp a must be numeric".into()))?;
+    let b = args[3]
+        .as_f64()
+        .ok_or_else(|| EvalError::Runtime("quad_qagp b must be numeric".into()))?;
+    let Value::List(pt_vals) = &args[4] else {
+        return Err(EvalError::Runtime("quad_qagp points must be a list".into()));
+    };
+    let points: Vec<f64> = pt_vals.iter().filter_map(Value::as_f64).collect();
+    let var_owned = var.to_string();
+    let (res, err, neval, code) = crate::share::quadpack::quad_qagp_f64(
+        |x| {
+            let mut m = std::collections::HashMap::new();
+            m.insert(var_owned.clone(), x);
+            expr.eval(&m).filter(|v| v.is_finite())
+        },
+        a,
+        b,
+        &points,
+        1e-8,
+        0.0,
+        200,
+    );
+    Ok(Value::List(vec![
+        Value::Expr(Expr::constant(crate::rational::Rat::from_f64(res))),
+        Value::Expr(Expr::constant(crate::rational::Rat::from_f64(err))),
+        Value::int(neval as i64),
+        Value::int(i64::from(code)),
+    ]))
+}
+
+/// Evaluate `rk(odes, vars, init, [t, t0, t1, dt])` using classical RK4.
+fn eval_rk_builtin(env: &Env, args: &[Value]) -> Result<Value, EvalError> {
+    if args.len() < 4 {
+        return Err(EvalError::Runtime(
+            "rk expects (odes, vars, init, [t, t0, t1, dt])".into(),
+        ));
+    }
+    let odes: Vec<Expr> = match &args[0] {
+        Value::List(items) => items
+            .iter()
+            .filter_map(Value::as_expr)
+            .map(|e| env.resolve_expr(&e))
+            .collect(),
+        other => other
+            .as_expr()
+            .map(|e| vec![env.resolve_expr(&e)])
+            .unwrap_or_default(),
+    };
+    let vars: Vec<String> = match &args[1] {
+        Value::List(items) => items
+            .iter()
+            .filter_map(|v| v.as_symbol_name().map(str::to_string))
+            .collect(),
+        other => other
+            .as_symbol_name()
+            .map(|s| vec![s.to_string()])
+            .unwrap_or_default(),
+    };
+    let y0: Vec<f64> = match &args[2] {
+        Value::List(items) => items.iter().filter_map(Value::as_f64).collect(),
+        other => other.as_f64().into_iter().collect(),
+    };
+    let Value::List(dom) = &args[3] else {
+        return Err(EvalError::Runtime(
+            "rk domain must be [t, t0, t1, dt]".into(),
+        ));
+    };
+    if dom.len() < 4 {
+        return Err(EvalError::Runtime(
+            "rk domain must have 4 elements [t, t0, t1, dt]".into(),
+        ));
+    }
+    let t_var = dom[0].as_symbol_name().unwrap_or("t").to_string();
+    let (Some(t0), Some(t1), Some(dt)) = (dom[1].as_f64(), dom[2].as_f64(), dom[3].as_f64()) else {
+        return Err(EvalError::Runtime(
+            "rk domain bounds must be numeric".into(),
+        ));
+    };
+    let rows = crate::share::odepack::rk4_fixed(
+        |t, y| {
+            let mut m = std::collections::HashMap::new();
+            m.insert(t_var.clone(), t);
+            for (name, &val) in vars.iter().zip(y.iter()) {
+                m.insert(name.clone(), val);
+            }
+            odes.iter()
+                .map(|ode| ode.eval(&m).unwrap_or(f64::NAN))
+                .collect()
+        },
+        &y0,
+        t0,
+        t1,
+        dt,
+        50_000,
+    )
+    .map_err(|e| EvalError::Runtime(format!("rk failed: {e:?}")))?;
+    Ok(Value::List(
+        rows.into_iter()
+            .map(|r| {
+                Value::List(
+                    r.into_iter()
+                        .map(|x| Value::Expr(Expr::constant(crate::rational::Rat::from_f64(x))))
+                        .collect(),
+                )
+            })
+            .collect(),
+    ))
+}
+
+/// Evaluate `fft`, `inverse_fft`, `real_fft`, `inverse_real_fft` (Maxima convention).
+fn eval_fft_builtin(_env: &Env, name: &str, args: &[Value]) -> Result<Value, EvalError> {
+    if args.is_empty() {
+        return Err(EvalError::Runtime(format!(
+            "{name} expects a list argument"
+        )));
+    }
+    let Value::List(items) = &args[0] else {
+        return Err(EvalError::Runtime(format!("{name} expects a list")));
+    };
+    let to_complex = |v: &Value| -> (f64, f64) {
+        if let Some(x) = v.as_f64() {
+            return (x, 0.0);
+        }
+        if let Some(e) = v.as_expr() {
+            #[cfg(feature = "complex")]
+            {
+                let (re, im) = crate::complex::rectform(&e);
+                let rf = re.eval(&std::collections::HashMap::new()).unwrap_or(0.0);
+                let imf = im.eval(&std::collections::HashMap::new()).unwrap_or(0.0);
+                return (rf, imf);
+            }
+        }
+        (0.0, 0.0)
+    };
+    let from_complex = |(re, im): (f64, f64)| -> Value {
+        let re_r = crate::rational::Rat::from_f64(if re.abs() < 1e-14 { 0.0 } else { re });
+        let im_r = crate::rational::Rat::from_f64(if im.abs() < 1e-14 { 0.0 } else { im });
+        #[cfg(feature = "complex")]
+        if im.abs() >= 1e-14 {
+            return Value::Expr(crate::simp::simp(&Expr::add(
+                Expr::constant(re_r),
+                Expr::mul(Expr::constant(im_r), Expr::I),
+            )));
+        }
+        Value::Expr(Expr::constant(re_r))
+    };
+    match name {
+        "fft" => {
+            let input: Vec<(f64, f64)> = items.iter().map(to_complex).collect();
+            let out = crate::share::fft::fft(&input);
+            Ok(Value::List(out.into_iter().map(from_complex).collect()))
+        }
+        "inverse_fft" => {
+            let input: Vec<(f64, f64)> = items.iter().map(to_complex).collect();
+            let out = crate::share::fft::inverse_fft(&input);
+            Ok(Value::List(out.into_iter().map(from_complex).collect()))
+        }
+        "real_fft" => {
+            let input: Vec<f64> = items.iter().filter_map(Value::as_f64).collect();
+            let out = crate::share::fft::real_fft(&input);
+            Ok(Value::List(out.into_iter().map(from_complex).collect()))
+        }
+        "inverse_real_fft" => {
+            let bins: Vec<(f64, f64)> = items.iter().map(to_complex).collect();
+            let n = args
+                .get(1)
+                .and_then(Value::as_i64)
+                .map(|k| k as usize)
+                .unwrap_or_else(|| bins.len().saturating_sub(1) * 2);
+            let out = crate::share::fft::inverse_real_fft(&bins, n);
+            Ok(Value::List(
+                out.into_iter()
+                    .map(|x| Value::Expr(Expr::constant(crate::rational::Rat::from_f64(x))))
+                    .collect(),
+            ))
+        }
+        _ => Err(EvalError::Unsupported(name.to_string())),
+    }
+}
+
+/// Evaluate `distrib` and `descriptive` / `stats` builtins.
+fn eval_stats_builtin(_env: &Env, name: &str, args: &[Value]) -> Result<Value, EvalError> {
+    use crate::share::stats;
+    let f = |x: f64| Value::Expr(Expr::constant(crate::rational::Rat::from_f64(x)));
+    let list_f64 = |v: &Value| -> Option<Vec<f64>> {
+        let Value::List(items) = v else { return None };
+        items.iter().map(Value::as_f64).collect()
+    };
+    let compute = || -> Option<f64> {
+        let v = match (name, args) {
+            ("pdf_normal", [x, mu, s]) => stats::pdf_normal(x.as_f64()?, mu.as_f64()?, s.as_f64()?),
+            ("cdf_normal", [x, mu, s]) => stats::cdf_normal(x.as_f64()?, mu.as_f64()?, s.as_f64()?),
+            ("quantile_normal", [p, mu, s]) => {
+                stats::quantile_normal(p.as_f64()?, mu.as_f64()?, s.as_f64()?)?
+            }
+            ("pdf_chi2", [x, df]) => stats::pdf_chi2(x.as_f64()?, df.as_f64()?),
+            ("cdf_chi2", [x, df]) => stats::cdf_chi2(x.as_f64()?, df.as_f64()?),
+            ("quantile_chi2", [p, df]) => stats::quantile_chi2(p.as_f64()?, df.as_f64()?)?,
+            ("pdf_student_t", [x, df]) => stats::pdf_student_t(x.as_f64()?, df.as_f64()?),
+            ("cdf_student_t", [x, df]) => stats::cdf_student_t(x.as_f64()?, df.as_f64()?),
+            ("quantile_student_t", [p, df]) => {
+                stats::quantile_student_t(p.as_f64()?, df.as_f64()?)?
+            }
+            ("pdf_f", [x, m, n]) => stats::pdf_f(x.as_f64()?, m.as_f64()?, n.as_f64()?),
+            ("cdf_f", [x, m, n]) => stats::cdf_f(x.as_f64()?, m.as_f64()?, n.as_f64()?),
+            ("pdf_exp", [x, lam]) => stats::pdf_exp(x.as_f64()?, lam.as_f64()?),
+            ("cdf_exp", [x, lam]) => stats::cdf_exp(x.as_f64()?, lam.as_f64()?),
+            ("pdf_gamma", [x, a, b]) => stats::pdf_gamma(x.as_f64()?, a.as_f64()?, b.as_f64()?),
+            ("cdf_gamma", [x, a, b]) => stats::cdf_gamma(x.as_f64()?, a.as_f64()?, b.as_f64()?),
+            ("pdf_beta", [x, a, b]) => stats::pdf_beta(x.as_f64()?, a.as_f64()?, b.as_f64()?),
+            ("cdf_beta", [x, a, b]) => stats::cdf_beta(x.as_f64()?, a.as_f64()?, b.as_f64()?),
+            ("pdf_poisson", [k, lam]) => {
+                stats::pdf_poisson(k.as_i64()?.max(0) as u64, lam.as_f64()?)
+            }
+            ("cdf_poisson", [k, lam]) => {
+                stats::cdf_poisson(k.as_i64()?.max(0) as u64, lam.as_f64()?)
+            }
+            ("pdf_binomial", [k, n, p]) => stats::pdf_binomial(
+                k.as_i64()?.max(0) as u64,
+                n.as_i64()?.max(0) as u64,
+                p.as_f64()?,
+            ),
+            ("cdf_binomial", [k, n, p]) => stats::cdf_binomial(
+                k.as_i64()?.max(0) as u64,
+                n.as_i64()?.max(0) as u64,
+                p.as_f64()?,
+            ),
+            ("mean", [xs]) => stats::mean(&list_f64(xs)?)?,
+            ("var", [xs]) => stats::var_pop(&list_f64(xs)?)?,
+            ("var1", [xs]) => stats::var_sample(&list_f64(xs)?)?,
+            ("std", [xs]) => stats::std_pop(&list_f64(xs)?)?,
+            ("std1", [xs]) => stats::std_sample(&list_f64(xs)?)?,
+            ("median", [xs]) => stats::median(&list_f64(xs)?)?,
+            ("quantile", [xs, p]) => stats::quantile(&list_f64(xs)?, p.as_f64()?)?,
+            ("skewness", [xs]) => stats::skewness(&list_f64(xs)?)?,
+            ("kurtosis", [xs]) => stats::kurtosis(&list_f64(xs)?)?,
+            ("cov", [xs, ys]) => stats::cov_pop(&list_f64(xs)?, &list_f64(ys)?)?,
+            ("cov1", [xs, ys]) => stats::cov_sample(&list_f64(xs)?, &list_f64(ys)?)?,
+            ("cor", [xs, ys]) => stats::cor(&list_f64(xs)?, &list_f64(ys)?)?,
+            _ => return None,
+        };
+        Some(v)
+    };
+    let res =
+        compute().ok_or_else(|| EvalError::Runtime(format!("invalid arguments to {name}")))?;
+    Ok(f(res))
+}
+
+/// Convert an evaluated [`Value`] to Maxima `mactex.lisp` TeX (without `$$` delimiters).
+fn value_to_mactex(env: &Env, val: &Value) -> String {
+    let overrides = env.texput_text_map();
+    match val {
+        Value::Bool(true) => "\\mathbf{true}".to_string(),
+        Value::Bool(false) => "\\mathbf{false}".to_string(),
+        Value::Done => "\\mathbf{done}".to_string(),
+        Value::Str(s) => format!("\\text{{{s}}}"),
+        Value::Symbol(name) => crate::latex::format_mactex_symbol(name, &overrides),
+        Value::Expr(e) => crate::latex::to_mactex_with_overrides(e, &overrides),
+        Value::SubscriptedFn(name, subs) => {
+            let base = crate::latex::format_mactex_symbol(name, &overrides);
+            let sub_str: Vec<String> = subs.iter().map(|s| value_to_mactex(env, s)).collect();
+            format!("{base}_{{{}}}", sub_str.join(","))
+        }
+        Value::List(items) => {
+            let inner: Vec<String> = items.iter().map(|it| value_to_mactex(env, it)).collect();
+            format!("\\left[{}\\right]", inner.join(","))
+        }
+        Value::Set(items) => {
+            let inner: Vec<String> = items.iter().map(|it| value_to_mactex(env, it)).collect();
+            format!("\\left\\{{{}\\right\\}}", inner.join(","))
+        }
+        Value::Matrix(rows) => {
+            let rs: Vec<String> = rows
+                .iter()
+                .map(|r| {
+                    r.iter()
+                        .map(|c| value_to_mactex(env, c))
+                        .collect::<Vec<_>>()
+                        .join(" & ")
+                })
+                .collect();
+            format!("\\begin{{pmatrix}}{}\\end{{pmatrix}}", rs.join(" \\\\ "))
+        }
+        Value::Rel(op, l, r) => {
+            let op_tex = match op {
+                crate::eval::value::RelOp::Eq | crate::eval::value::RelOp::Equal => "=",
+                crate::eval::value::RelOp::Ne | crate::eval::value::RelOp::NotEq => "\\neq",
+                crate::eval::value::RelOp::Lt => "<",
+                crate::eval::value::RelOp::Le => "\\leq",
+                crate::eval::value::RelOp::Gt => ">",
+                crate::eval::value::RelOp::Ge => "\\geq",
+            };
+            format!(
+                "{} {op_tex} {}",
+                value_to_mactex(env, l),
+                value_to_mactex(env, r)
+            )
+        }
+        Value::Call(name, args) => {
+            if let Some(rule) = env.texput_rules.get(name) {
+                if rule.fixity.as_deref() == Some("infix") && args.len() == 2 {
+                    return format!(
+                        "{} {} {}",
+                        value_to_mactex(env, &args[0]),
+                        rule.text,
+                        value_to_mactex(env, &args[1])
+                    );
+                }
+                let inner: Vec<String> = args.iter().map(|a| value_to_mactex(env, a)).collect();
+                return format!("{}\\left({}\\right)", rule.text, inner.join(", "));
+            }
+            match (name.as_str(), args.as_slice()) {
+                ("^", [base, exp]) => {
+                    let b = value_to_mactex(env, base);
+                    let e = value_to_mactex(env, exp);
+                    let e_fmt = if e.chars().count() == 1 {
+                        e
+                    } else {
+                        format!("{{{e}}}")
+                    };
+                    format!("{b}^{e_fmt}")
+                }
+                ("/", [num, den]) => format!(
+                    "\\frac{{{}}}{{{}}}",
+                    value_to_mactex(env, num),
+                    value_to_mactex(env, den)
+                ),
+                ("+", parts) => parts
+                    .iter()
+                    .map(|p| value_to_mactex(env, p))
+                    .collect::<Vec<_>>()
+                    .join("+"),
+                ("*", parts) => parts
+                    .iter()
+                    .map(|p| value_to_mactex(env, p))
+                    .collect::<Vec<_>>()
+                    .join("\\,"),
+                ("-", [a]) => format!("-{}", value_to_mactex(env, a)),
+                ("-", [a, b]) => format!("{}-{}", value_to_mactex(env, a), value_to_mactex(env, b)),
+                ("conjugate", [x]) => format!("\\overline{{{}}}", value_to_mactex(env, x)),
+                _ => {
+                    let inner: Vec<String> = args.iter().map(|a| value_to_mactex(env, a)).collect();
+                    format!(
+                        "\\mathrm{{{}}}\\left({}\\right)",
+                        name.replace('_', "\\_"),
+                        inner.join(", ")
+                    )
+                }
+            }
+        }
+        Value::Quoted(stmt) => {
+            let qv = super::control::eval_quoted(env, stmt);
+            if matches!(qv, Value::Quoted(_)) {
+                stmt.to_maxima_string()
+            } else {
+                value_to_mactex(env, &qv)
+            }
+        }
+        other => other.to_maxima_string(),
     }
 }

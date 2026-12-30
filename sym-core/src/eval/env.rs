@@ -255,6 +255,15 @@ pub struct ArrayFuncDef {
     pub body: Stmt,
 }
 
+/// Custom TeX rule registered via `texput(sym, str [, fixity])`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TexPutRule {
+    pub text: String,
+    pub fixity: Option<String>,
+    pub lbp: Option<i32>,
+    pub rbp: Option<i32>,
+}
+
 /// Dynamic scoping frame pushed for `block`, function calls, and `ev(..., k: v)`.
 #[derive(Debug, Clone, Default)]
 pub struct ScopeFrame {
@@ -370,6 +379,22 @@ pub struct Env {
     pub bftrunc: bool,
     /// Flag: `linel` (default `79`).
     pub linel: usize,
+    /// Flag: `display2d_unicode` (default `true`).
+    pub display2d_unicode: bool,
+    /// Flag: `powerdisp` (default `false`).
+    pub powerdisp: bool,
+    /// Flag: `optimprefix` (default `"%"`).
+    pub optimprefix: String,
+    /// Flag: `fortfloat` (default `false`).
+    pub fortfloat: bool,
+    /// Custom `texput` overrides.
+    pub texput_rules: BTreeMap<String, TexPutRule>,
+    /// In-memory string output streams (`make_string_output_stream`).
+    pub string_streams: BTreeMap<usize, String>,
+    /// Next stream handle ID.
+    pub next_stream_id: usize,
+    /// Active stdout redirect stream handle (`with_stdout`).
+    pub active_stdout_stream: Option<usize>,
     /// Declared index properties (`declare_index_properties`).
     pub index_properties: BTreeMap<String, Vec<String>>,
     /// User pattern matching engine (`matcom.lisp` / `matrun.lisp`).
@@ -432,6 +457,62 @@ impl Env {
             }
         }
         self.linel
+    }
+
+    pub fn get_display2d_unicode(&self) -> bool {
+        for frame in self.stack.iter().rev() {
+            if let Some(Value::Bool(b)) = frame.vars.get("display2d_unicode") {
+                return *b;
+            }
+        }
+        self.display2d_unicode
+    }
+
+    pub fn get_powerdisp(&self) -> bool {
+        for frame in self.stack.iter().rev() {
+            if let Some(Value::Bool(b)) = frame.vars.get("powerdisp") {
+                return *b;
+            }
+        }
+        self.powerdisp
+    }
+
+    pub fn get_optimprefix(&self) -> String {
+        for frame in self.stack.iter().rev() {
+            if let Some(v) = frame.vars.get("optimprefix") {
+                if let Some(s) = v.as_symbol_name() {
+                    return s.to_string();
+                }
+                if let Value::Str(s) = v {
+                    return s.clone();
+                }
+            }
+        }
+        self.optimprefix.clone()
+    }
+
+    pub fn get_fortfloat(&self) -> bool {
+        for frame in self.stack.iter().rev() {
+            if let Some(Value::Bool(b)) = frame.vars.get("fortfloat") {
+                return *b;
+            }
+        }
+        self.fortfloat
+    }
+
+    pub fn texput_text_map(&self) -> BTreeMap<String, String> {
+        self.texput_rules
+            .iter()
+            .map(|(k, v)| (k.clone(), v.text.clone()))
+            .collect()
+    }
+
+    pub fn write_stdout(&mut self, text: &str) {
+        if let Some(sid) = self.active_stdout_stream
+            && let Some(buf) = self.string_streams.get_mut(&sid)
+        {
+            buf.push_str(text);
+        }
     }
 
     /// Generate a deterministic pseudo-random `u64` (SplitMix64, per-`Env` state).
@@ -502,6 +583,14 @@ impl Env {
             fpprintprec: 0,
             bftrunc: true,
             linel: 79,
+            display2d_unicode: true,
+            powerdisp: false,
+            optimprefix: "%".to_string(),
+            fortfloat: false,
+            texput_rules: BTreeMap::new(),
+            string_streams: BTreeMap::new(),
+            next_stream_id: 1,
+            active_stdout_stream: None,
             index_properties: BTreeMap::new(),
             pattern: crate::pattern::PatternEngine::new(),
             rule_rhs_stmts: BTreeMap::new(),
@@ -650,6 +739,10 @@ impl Env {
             "radexpand" => Some(Value::Bool(true)),
             "domain" => Some(Value::Symbol("real".into())),
             "display2d" => Some(Value::Bool(true)),
+            "display2d_unicode" => Some(Value::Bool(true)),
+            "powerdisp" => Some(Value::Bool(false)),
+            "optimprefix" => Some(Value::Symbol("%".into())),
+            "fortfloat" => Some(Value::Bool(false)),
             "doallmxops" => Some(Value::Bool(true)),
             "doscmxops" => Some(Value::Bool(true)),
             "fpprec" => Some(Value::int(16)),
@@ -730,6 +823,34 @@ impl Env {
                     && n >= 1
                 {
                     self.linel = n as usize;
+                    return;
+                }
+            }
+            "display2d_unicode" => {
+                if let Value::Bool(b) = val {
+                    self.display2d_unicode = b;
+                    return;
+                }
+            }
+            "powerdisp" => {
+                if let Value::Bool(b) = val {
+                    self.powerdisp = b;
+                    return;
+                }
+            }
+            "fortfloat" => {
+                if let Value::Bool(b) = val {
+                    self.fortfloat = b;
+                    return;
+                }
+            }
+            "optimprefix" => {
+                if let Some(s) = val.as_symbol_name() {
+                    self.optimprefix = s.to_string();
+                    return;
+                }
+                if let Value::Str(s) = val {
+                    self.optimprefix = s;
                     return;
                 }
             }

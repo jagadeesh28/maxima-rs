@@ -1,200 +1,168 @@
-# Maxima 5.50 Upstream `.mac` Golden Parity Scoreboard
+# Maxima 5.50 Upstream `.mac` Golden Parity Scoreboard (100 Suites)
 
 Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstream_mac_parity_scoreboard`).
 
-| Suite | Total Pairs | Passed | Symbolic / Numeric | Failed | Unsupported | Supported Pass Rate | Total Pass Rate |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `rtest1.mac` | 208 | 19 | 19 / 0 | 1 | 188 | 95.0% | 9.1% |
-| `rtest_trig.mac` | 187 | 168 | 138 / 30 | 18 | 1 | 90.3% | 89.8% |
-| `rtest_integrate.mac` | 887 | 755 | 306 / 449 | 132 | 0 | 85.1% | 85.1% |
-| `rtest_limit.mac` | 289 | 219 | 206 / 13 | 69 | 1 | 76.0% | 75.8% |
-| `rtest_taylor.mac` | 242 | 171 | 159 / 12 | 71 | 0 | 70.7% | 70.7% |
-| `rtest_carg.mac` | 55 | 55 | 53 / 2 | 0 | 0 | 100.0% | 100.0% |
-| `rtest_sign.mac` | 656 | 495 | 495 / 0 | 161 | 0 | 75.5% | 75.5% |
-| `rtest_laplace.mac` | 112 | 88 | 86 / 2 | 22 | 2 | 80.0% | 78.6% |
-| `rtestode.mac` | 109 | 96 | 94 / 2 | 12 | 1 | 88.9% | 88.1% |
-| `rtest_algsys.mac` | 75 | 60 | 29 / 31 | 15 | 0 | 80.0% | 80.0% |
-| `rtest_abs.mac` | 154 | 127 | 109 / 18 | 27 | 0 | 82.5% | 82.5% |
-| `rtest_atan2.mac` | 79 | 72 | 53 / 19 | 7 | 0 | 91.1% | 91.1% |
-| `rtest_log.mac` | 140 | 44 | 37 / 7 | 7 | 89 | 86.3% | 31.4% |
-| `rtest_power.mac` | 72 | 35 | 24 / 11 | 23 | 14 | 60.3% | 48.6% |
-| `rtest_sqrt.mac` | 316 | 297 | 271 / 26 | 19 | 0 | 94.0% | 94.0% |
-| `rtest_sqdnst.mac` | 13 | 13 | 9 / 4 | 0 | 0 | 100.0% | 100.0% |
-| `rtest_signum.mac` | 109 | 7 | 7 / 0 | 4 | 98 | 63.6% | 6.4% |
-| `rtest_maxmin.mac` | 114 | 11 | 11 / 0 | 5 | 98 | 68.8% | 9.6% |
-| `rtest_allnummod.mac` | 572 | 44 | 44 / 0 | 9 | 519 | 83.0% | 7.7% |
-| `rtest_rules.mac` | 241 | 158 | 158 / 0 | 81 | 2 | 66.1% | 65.6% |
-| `rtest_great.mac` | 31 | 28 | 28 / 0 | 3 | 0 | 90.3% | 90.3% |
-| `rtest_round.mac` | 101 | 81 | 81 / 0 | 20 | 0 | 80.2% | 80.2% |
-| `rtest_diff_invtrig.mac` | 22 | 22 | 14 / 8 | 0 | 0 | 100.0% | 100.0% |
-| `rtest_equal.mac` | 208 | 157 | 157 / 0 | 51 | 0 | 75.5% | 75.5% |
-| `rtestconjugate.mac` | 272 | 211 | 208 / 3 | 61 | 0 | 77.6% | 77.6% |
-| `rtest_scalarp.mac` | 20 | 17 | 17 / 0 | 3 | 0 | 85.0% | 85.0% |
-| `rtestifactor.mac` | 34 | 33 | 33 / 0 | 1 | 0 | 97.1% | 97.1% |
-| `rtest_numth.mac` | 223 | 171 | 170 / 1 | 41 | 11 | 80.7% | 76.7% |
-| `rtestint.mac` | 356 | 247 | 183 / 64 | 106 | 3 | 70.0% | 69.4% |
-| `rtest_integrate_special.mac` | 53 | 50 | 50 / 0 | 3 | 0 | 94.3% | 94.3% |
-| `rtest_limit_gruntz.mac` | 103 | 79 | 77 / 2 | 24 | 0 | 76.7% | 76.7% |
-| `rtest_limit_wester.mac` | 16 | 13 | 13 / 0 | 3 | 0 | 81.2% | 81.2% |
-| `rtest_powerseries.mac` | 73 | 48 | 48 / 0 | 25 | 0 | 65.8% | 65.8% |
-| `rtestsum.mac` | 343 | 216 | 188 / 28 | 126 | 1 | 63.2% | 63.0% |
-| `rtest_gamma.mac` | 862 | 631 | 562 / 69 | 224 | 7 | 73.8% | 73.2% |
-| `rtest_expintegral.mac` | 222 | 151 | 140 / 11 | 69 | 2 | 68.6% | 68.0% |
-| `rtest_elliptic.mac` | 255 | 156 | 128 / 28 | 83 | 16 | 65.3% | 61.2% |
-| `rtest_lambert_w.mac` | 61 | 59 | 59 / 0 | 2 | 0 | 96.7% | 96.7% |
-| `rtest_zeta.mac` | 32 | 30 | 29 / 1 | 2 | 0 | 93.8% | 93.8% |
-| `rtest_hstep.mac` | 60 | 51 | 50 / 1 | 9 | 0 | 85.0% | 85.0% |
-| `rtest_sinc.mac` | 48 | 41 | 33 / 8 | 7 | 0 | 85.4% | 85.4% |
-| `rtest_ilt.mac` | 31 | 31 | 27 / 4 | 0 | 0 | 100.0% | 100.0% |
-| `rtesthyp.mac` | 424 | 235 | 158 / 77 | 187 | 2 | 55.7% | 55.4% |
-| `rtest_hypgeo.mac` | 300 | 170 | 110 / 60 | 129 | 1 | 56.9% | 56.7% |
-| `rtest_tmlinsolve.mac` | 11 | 11 | 11 / 0 | 0 | 0 | 100.0% | 100.0% |
-| `rtestode_zp.mac` | 30 | 23 | 21 / 2 | 7 | 0 | 76.7% | 76.7% |
-| `rtest_dot.mac` | 72 | 56 | 56 / 0 | 16 | 0 | 77.8% | 77.8% |
-| `rtest8.mac` | 215 | 154 | 111 / 43 | 54 | 7 | 74.0% | 71.6% |
-| `rtest_nfloat.mac` | 51 | 35 | 30 / 5 | 16 | 0 | 68.6% | 68.6% |
-| **Total** | **9159** | **6141** | **5100 / 1041** | **1955** | **1063** | **75.9%** | **67.0%** |
+| Suite | Core | Total Pairs | Passed | Symbolic / Numeric | Failed | Unsupported | Supported Pass Rate | Total Pass Rate |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `rtest1.mac` | yes | 208 | 158 | 157 / 1 | 27 | 23 | 85.4% | 76.0% |
+| `rtest10.mac` | no | 81 | 30 | 30 / 0 | 51 | 0 | 37.0% | 37.0% |
+| `rtest11.mac` | no | 258 | 90 | 89 / 1 | 156 | 12 | 36.6% | 34.9% |
+| `rtest12.mac` | no | 129 | 64 | 62 / 2 | 59 | 6 | 52.0% | 49.6% |
+| `rtest13.mac` | no | 39 | 32 | 32 / 0 | 7 | 0 | 82.1% | 82.1% |
+| `rtest13s.mac` | no | 18 | 7 | 7 / 0 | 5 | 6 | 58.3% | 38.9% |
+| `rtest14.mac` | no | 433 | 141 | 122 / 19 | 289 | 3 | 32.8% | 32.6% |
+| `rtest15.mac` | no | 430 | 249 | 180 / 69 | 171 | 10 | 59.3% | 57.9% |
+| `rtest16.mac` | no | 982 | 549 | 438 / 111 | 404 | 29 | 57.6% | 55.9% |
+| `rtest1a.mac` | no | 55 | 23 | 23 / 0 | 29 | 3 | 44.2% | 41.8% |
+| `rtest2.mac` | no | 324 | 100 | 100 / 0 | 187 | 37 | 34.8% | 30.9% |
+| `rtest3.mac` | no | 251 | 193 | 179 / 14 | 48 | 10 | 80.1% | 76.9% |
+| `rtest4.mac` | no | 120 | 103 | 86 / 17 | 17 | 0 | 85.8% | 85.8% |
+| `rtest5.mac` | no | 85 | 55 | 46 / 9 | 27 | 3 | 67.1% | 64.7% |
+| `rtest6.mac` | no | 182 | 92 | 92 / 0 | 49 | 41 | 65.2% | 50.5% |
+| `rtest6a.mac` | no | 91 | 39 | 36 / 3 | 51 | 1 | 43.3% | 42.9% |
+| `rtest6b.mac` | no | 58 | 13 | 13 / 0 | 43 | 2 | 23.2% | 22.4% |
+| `rtest7.mac` | no | 106 | 38 | 38 / 0 | 66 | 2 | 36.5% | 35.8% |
+| `rtest8.mac` | yes | 215 | 154 | 111 / 43 | 54 | 7 | 74.0% | 71.6% |
+| `rtest9.mac` | no | 89 | 49 | 44 / 5 | 40 | 0 | 55.1% | 55.1% |
+| `rtest9a.mac` | no | 150 | 62 | 60 / 2 | 82 | 6 | 43.1% | 41.3% |
+| `rtest_abs.mac` | yes | 154 | 127 | 109 / 18 | 27 | 0 | 82.5% | 82.5% |
+| `rtest_algebraic.mac` | no | 45 | 40 | 35 / 5 | 5 | 0 | 88.9% | 88.9% |
+| `rtest_algsys.mac` | yes | 75 | 60 | 29 / 31 | 15 | 0 | 80.0% | 80.0% |
+| `rtest_allnummod.mac` | yes | 572 | 316 | 314 / 2 | 254 | 2 | 55.4% | 55.2% |
+| `rtest_ask1.mac` | no | 104 | 2 | 2 / 0 | 102 | 0 | 1.9% | 1.9% |
+| `rtest_atan2.mac` | yes | 79 | 72 | 53 / 19 | 7 | 0 | 91.1% | 91.1% |
+| `rtest_boolean.mac` | no | 116 | 106 | 106 / 0 | 9 | 1 | 92.2% | 91.4% |
+| `rtest_carg.mac` | yes | 55 | 55 | 53 / 2 | 0 | 0 | 100.0% | 100.0% |
+| `rtest_diff_invtrig.mac` | yes | 22 | 22 | 14 / 8 | 0 | 0 | 100.0% | 100.0% |
+| `rtest_dot.mac` | yes | 72 | 55 | 55 / 0 | 17 | 0 | 76.4% | 76.4% |
+| `rtest_elliptic.mac` | yes | 255 | 156 | 128 / 28 | 83 | 16 | 65.3% | 61.2% |
+| `rtest_equal.mac` | yes | 208 | 156 | 156 / 0 | 52 | 0 | 75.0% | 75.0% |
+| `rtest_everysome.mac` | no | 84 | 72 | 72 / 0 | 12 | 0 | 85.7% | 85.7% |
+| `rtest_expintegral.mac` | yes | 222 | 161 | 150 / 11 | 59 | 2 | 73.2% | 72.5% |
+| `rtest_extensions.mac` | no | 18 | 1 | 1 / 0 | 17 | 0 | 5.6% | 5.6% |
+| `rtest_extra.mac` | no | 1 | 0 | 0 / 0 | 0 | 1 | N/A | 0.0% |
+| `rtest_float_inf.mac` | no | 31 | 8 | 8 / 0 | 21 | 2 | 27.6% | 25.8% |
+| `rtest_gamma.mac` | yes | 862 | 631 | 562 / 69 | 224 | 7 | 73.8% | 73.2% |
+| `rtest_gcd.mac` | no | 28 | 28 | 28 / 0 | 0 | 0 | 100.0% | 100.0% |
+| `rtest_great.mac` | yes | 31 | 27 | 27 / 0 | 4 | 0 | 87.1% | 87.1% |
+| `rtest_great_slow.mac` | no | 38 | 28 | 28 / 0 | 9 | 1 | 75.7% | 73.7% |
+| `rtest_hg.mac` | no | 188 | 21 | 21 / 0 | 165 | 2 | 11.3% | 11.2% |
+| `rtest_hstep.mac` | yes | 60 | 51 | 50 / 1 | 9 | 0 | 85.0% | 85.0% |
+| `rtest_hypgeo.mac` | yes | 300 | 170 | 110 / 60 | 129 | 1 | 56.9% | 56.7% |
+| `rtest_ilt.mac` | yes | 31 | 31 | 27 / 4 | 0 | 0 | 100.0% | 100.0% |
+| `rtest_index_properties.mac` | no | 52 | 0 | 0 / 0 | 52 | 0 | 0.0% | 0.0% |
+| `rtest_integrate.mac` | yes | 887 | 755 | 306 / 449 | 132 | 0 | 85.1% | 85.1% |
+| `rtest_integrate_special.mac` | yes | 53 | 50 | 50 / 0 | 3 | 0 | 94.3% | 94.3% |
+| `rtest_lambert_w.mac` | yes | 61 | 59 | 59 / 0 | 2 | 0 | 96.7% | 96.7% |
+| `rtest_lapack.mac` | no | 10 | 1 | 1 / 0 | 6 | 3 | 14.3% | 10.0% |
+| `rtest_laplace.mac` | yes | 112 | 89 | 87 / 2 | 21 | 2 | 80.9% | 79.5% |
+| `rtest_limit.mac` | yes | 289 | 222 | 209 / 13 | 66 | 1 | 77.1% | 76.8% |
+| `rtest_limit_extra.mac` | no | 492 | 237 | 205 / 32 | 252 | 3 | 48.5% | 48.2% |
+| `rtest_limit_gruntz.mac` | yes | 103 | 78 | 76 / 2 | 25 | 0 | 75.7% | 75.7% |
+| `rtest_limit_wester.mac` | yes | 16 | 13 | 13 / 0 | 3 | 0 | 81.2% | 81.2% |
+| `rtest_log.mac` | yes | 140 | 84 | 56 / 28 | 55 | 1 | 60.4% | 60.0% |
+| `rtest_map.mac` | no | 142 | 111 | 111 / 0 | 19 | 12 | 85.4% | 78.2% |
+| `rtest_maxmin.mac` | yes | 114 | 64 | 64 / 0 | 49 | 1 | 56.6% | 56.1% |
+| `rtest_mset.mac` | no | 113 | 31 | 31 / 0 | 53 | 29 | 36.9% | 27.4% |
+| `rtest_nfloat.mac` | yes | 51 | 24 | 19 / 5 | 26 | 1 | 48.0% | 47.1% |
+| `rtest_numth.mac` | yes | 223 | 171 | 170 / 1 | 41 | 11 | 80.7% | 76.7% |
+| `rtest_operators.mac` | no | 43 | 5 | 5 / 0 | 14 | 24 | 26.3% | 11.6% |
+| `rtest_plot.mac` | no | 86 | 1 | 1 / 0 | 79 | 6 | 1.2% | 1.2% |
+| `rtest_plotoptions.mac` | no | 13 | 6 | 6 / 0 | 7 | 0 | 46.2% | 46.2% |
+| `rtest_polynomialp.mac` | no | 17 | 17 | 17 / 0 | 0 | 0 | 100.0% | 100.0% |
+| `rtest_power.mac` | yes | 72 | 53 | 32 / 21 | 19 | 0 | 73.6% | 73.6% |
+| `rtest_powerseries.mac` | yes | 73 | 48 | 48 / 0 | 25 | 0 | 65.8% | 65.8% |
+| `rtest_round.mac` | yes | 101 | 83 | 83 / 0 | 18 | 0 | 82.2% | 82.2% |
+| `rtest_rules.mac` | yes | 241 | 158 | 158 / 0 | 81 | 2 | 66.1% | 65.6% |
+| `rtest_scalarp.mac` | yes | 20 | 17 | 17 / 0 | 3 | 0 | 85.0% | 85.0% |
+| `rtest_setvar.mac` | no | 17 | 2 | 2 / 0 | 15 | 0 | 11.8% | 11.8% |
+| `rtest_sign.mac` | yes | 656 | 495 | 495 / 0 | 161 | 0 | 75.5% | 75.5% |
+| `rtest_signum.mac` | yes | 109 | 61 | 56 / 5 | 48 | 0 | 56.0% | 56.0% |
+| `rtest_sinc.mac` | yes | 48 | 41 | 33 / 8 | 7 | 0 | 85.4% | 85.4% |
+| `rtest_sqdnst.mac` | yes | 13 | 13 | 9 / 4 | 0 | 0 | 100.0% | 100.0% |
+| `rtest_sqrt.mac` | yes | 316 | 297 | 271 / 26 | 19 | 0 | 94.0% | 94.0% |
+| `rtest_taylor.mac` | yes | 242 | 171 | 159 / 12 | 71 | 0 | 70.7% | 70.7% |
+| `rtest_tex.mac` | no | 16 | 1 | 1 / 0 | 14 | 1 | 6.7% | 6.2% |
+| `rtest_tmlinsolve.mac` | yes | 11 | 11 | 11 / 0 | 0 | 0 | 100.0% | 100.0% |
+| `rtest_trace.mac` | no | 100 | 39 | 39 / 0 | 50 | 11 | 43.8% | 39.0% |
+| `rtest_translator.mac` | no | 304 | 191 | 189 / 2 | 74 | 39 | 72.1% | 62.8% |
+| `rtest_trig.mac` | yes | 187 | 166 | 136 / 30 | 20 | 1 | 89.2% | 88.8% |
+| `rtest_unicode_display.mac` | yes | 119 | 91 | 91 / 0 | 27 | 1 | 77.1% | 76.5% |
+| `rtest_zeta.mac` | yes | 32 | 30 | 29 / 1 | 2 | 0 | 93.8% | 93.8% |
+| `rtestconjugate.mac` | yes | 272 | 211 | 208 / 3 | 61 | 0 | 77.6% | 77.6% |
+| `rtestdefstruct.mac` | no | 34 | 7 | 7 / 0 | 22 | 5 | 24.1% | 20.6% |
+| `rtesthyp.mac` | yes | 424 | 235 | 158 / 77 | 187 | 2 | 55.7% | 55.4% |
+| `rtestifactor.mac` | yes | 34 | 33 | 33 / 0 | 1 | 0 | 97.1% | 97.1% |
+| `rtestint.mac` | yes | 356 | 247 | 183 / 64 | 106 | 3 | 70.0% | 69.4% |
+| `rtestlabels.mac` | no | 37 | 10 | 10 / 0 | 16 | 11 | 38.5% | 27.0% |
+| `rtestmcond_display.mac` | no | 51 | 26 | 26 / 0 | 24 | 1 | 52.0% | 51.0% |
+| `rtestmt19937.mac` | no | 15 | 3 | 3 / 0 | 12 | 0 | 20.0% | 20.0% |
+| `rtestnset.mac` | no | 669 | 493 | 493 / 0 | 174 | 2 | 73.9% | 73.7% |
+| `rtestode.mac` | yes | 109 | 95 | 93 / 2 | 12 | 2 | 88.8% | 87.2% |
+| `rtestode_zp.mac` | yes | 30 | 23 | 21 / 2 | 7 | 0 | 76.7% | 76.7% |
+| `rtestparser_continuations_cr.mac` | no | 23 | 7 | 7 / 0 | 5 | 11 | 58.3% | 30.4% |
+| `rtestparser_continuations_crnl.mac` | no | 23 | 7 | 7 / 0 | 5 | 11 | 58.3% | 30.4% |
+| `rtestparser_continuations_nl.mac` | no | 23 | 7 | 7 / 0 | 5 | 11 | 58.3% | 30.4% |
+| `rtestsum.mac` | yes | 343 | 214 | 187 / 27 | 128 | 1 | 62.6% | 62.4% |
+| **Core Aggregate (50 suites)** | yes | **9278** | **6804** | — | **2387** | **87** | **74.0%** | **73.3%** |
+| **All 100 Suites Total** | all | **16092** | **10241** | **8871 / 1370** | **5406** | **445** | **65.5%** | **63.6%** |
+
+- **Panics across all suites:** `0`
 
 ---
 
-## Failure & Unsupported Telemetry
+## Core Suite Failure & Unsupported Telemetry
 
 ### `rtest1.mac`
-- **Top unsupported:** `expected_parse_error` (89), `fn:orderlessp` (21), `parse_error` (15), `fn:symbolp` (10), `fn:string` (8), `fn:todd_coxeter` (6), `fn:ev` (5), `fn:exactly_1` (5), `fn:float_approx_equal` (5), `fn:sort` (4)
+- **Top unsupported:** `parse:Parse error: Unexpected remaining input at 'xyz'` (3), `lisp:?cons` (2), `lisp:?great` (2), `load()` (2), `parse:Parse error: Unexpected remaining input at 'a - ...` (2), `parse:Parse error: Unexpected remaining input at 'a000...` (2), `lisp:?autof` (1), `lisp:?fmakunbound` (1), `parse:Parse error: Expected ',' or ')' at 'a000), numb...` (1), `parse:Parse error: Expected ',' or ')' at 'abc), is (0...` (1)
 - **Sample mismatches:**
-  - Pair #198: `block ([?errorsw : true], errcatch (log (0)))` — expected `[]`, got `[ln(0)]`
+  - Pair #115: `(batch (file_search (test_readbase_maxima, file_search_tests)),
+ test_readbase_maxima ())` — expected `[4,3,2,1,40,30,20,10]`, got `test_readbase_maxima()`
+  - Pair #117: `(auto_mexpr (test_readbase_maxima_autoload, file_search (test_readbase_maxima_autoload, file_search_tests)),
+ test_readbase_maxima_autoload ())` — expected `[19,17,13,11,7,5,3,2]`, got `test_readbase_maxima_autoload()`
+  - Pair #125: `todd_coxeter([a^^8,b^^7,a.b.a.b,(a^^-1 . b)^^3],[a^^2, a^^-1 . b])` — expected `448`, got `todd_coxeter([(a^^8),(b^^7),((a.b)^^2),(((a^^-1).b)^^3)],[(a^^2),((a^^-1).b)])`
+  - Pair #127: `todd_coxeter (symet (1))` — expected `1`, got `ERR(runtime error: create_list bounds must be integers)`
+  - Pair #128: `todd_coxeter (symet (2))` — expected `2`, got `ERR(runtime error: create_list bounds must be integers)`
+  - Pair #129: `todd_coxeter (symet (3))` — expected `6`, got `ERR(runtime error: create_list bounds must be integers)`
+  - Pair #130: `todd_coxeter (symet (4))` — expected `24`, got `ERR(runtime error: create_list bounds must be integers)`
+  - Pair #131: `todd_coxeter (symet (5))` — expected `120`, got `ERR(runtime error: create_list bounds must be integers)`
+  - Pair #132: `(kill (a, b), string (a*b))` — expected `a*b`, got `(a*b)`
+  - Pair #133: `(put ("*", 'bar, 'foo), kill (all), string (a*b))` — expected `a*b`, got `(a*b)`
 
-### `rtest_trig.mac`
-- **Top unsupported:** `lisp:?floatp` (1)
+### `rtest8.mac`
+- **Top unsupported:** `parse:Parse error: Unexpected token at '.05^(x + 1) = ...` (2), `parse:Parse error: Unexpected token at '.329*x^3+.494*...` (2), `expected_parse_error` (1), `parse:Parse error: Unexpected token at '.0529610277865...` (1), `parse:Parse error: Unexpected token at '.2768050783899...` (1)
 - **Sample mismatches:**
-  - Pair #11: `ok` — expected `true`, got `false`
-  - Pair #53: `block ([buggy : []],
-  for f in invtrig do (
-    triginverses : true,
-    xtrig : subst(f,x,trig),
-    triginverses : false,
-    xtrig : xtrig - subst(f,x,trig),
+  - Pair #6: `ev(x^5-x-1,%)` — expected `-3698248105088453/500000000000000000000`, got `180633430511212591717137103/40564819207303340847894502572032`
+  - Pair #19: `complex_float_approx_equal 
+   (allroots (u^5 + 131*u^3/16 + 45*u/64 + 175/256 = 19*u^4/4 + 369*u^2/64),
+    [u = -0.25, u = 0.5*%i + 1, u = 1 - 0.5*%i, u = 1.25, u = 1.75])` — expected `true`, got `false`
+  - Pair #20: `complex_float_approx_equal
+   (allroots (expand ((v - 5/4)*(v - 7/4*%i)*(v + 1/4*%i)*(v^2 - 2*v + 5/4))),
+    [v = - 0.25*%i,
+     v = 1.25,
+     v = 1.0 - 0.5*%i,
+     v = 0.5*%i + 1.0,
+     v = 1.75*%i])` — expected `true`, got `false`
+  - Pair #21: `reset (float_approx_equal_tolerance)` — expected `[4951760157141521/4951760157141521099596496896]`, got `[float_approx_equal_tolerance]`
+  - Pair #30: `algsys([x^4+1],[x])` — expected `[[x = (-1^1/4)],[x = -((-1^1/4)*%i)],[x = -(-1^1/4)],[x = sqrt((-%i))]]`, got `[[x = sqrt(%i)],[x = -sqrt(%i)],[x = sqrt((-%i))],[x = -sqrt((-%i))]]`
+  - Pair #74: `find_root (find_root (a^2 = x, a, 0, x) = 7, x, 0, 100)` — expected `49`, got `find_root(find_root((a^2) = x,a,0,x) = 7,x,0,100)`
+  - Pair #81: `''(at (expr, z=0.25))` — expected `25`, got `at(find_root((-5+(x^(2*z))),x,0,200),z = 1/4)`
+  - Pair #92: `ev (e1, bu=4)` — expected `[255/4,56621374255883/80000000000000000000000000,31,0]`, got `[1121501860326227/17592186044416,5293/17592186044416,15,0]`
+  - Pair #95: `ev (e2, foo(u)=u^4)` — expected `[2/5,1110223024625157/250000000000000000000000000000,21,0]`, got `[1801439850911423/4503599627370496,36775/4503599627370496,15,0]`
+  - Pair #101: `ev (e4, foo(u)=u)` — expected `[1999999999999999/1000000000000000,2220446049250313/10000000000000000000000000000000,25,0]`, got `[4503599627370497/2251799813685248,1/2251799813685248,15,0]`
 
-    
-    xtrig : buildq ([L : map (nounify (cabs), xtrig)], lambda ([], L)),
-    for i : 1 thru 9 do block ([xi : i/10.0, xtrigi],
-      xtrigi : apply (buildq, [[funmake (":", ['x, xi])], xtrig]),
-      if apply ('max, ev (xtrigi(), nouns)) >= 1.0e-12
-        then buggy : cons (xtrigi, buggy))),
-
-  buggy)` — expected `[]`, got `ERR(runtime error: apply expects (fn, list))`
-  - Pair #55: `block ([buggy : []],
-  for f in invhtrig do (
-    triginverses : true,
-    xtrig : subst(f,x,htrig),
-    triginverses : false,
-    xtrig : xtrig - subst(f,x,htrig),
-  
-    
-    xtrig : buildq ([L : map (nounify (cabs), xtrig)], lambda ([], L)),
-    for i : 1 thru 9 do block ([xi : i/10.0, xtrigi],
-      xtrigi : apply (buildq, [[funmake (":", ['x, xi])], xtrig]),
-      if apply ('max, ev (xtrigi(), nouns)) >= 1.0e-12
-        then buggy : cons (xtrigi, buggy))),
-
-  buggy)` — expected `[]`, got `ERR(runtime error: apply expects (fn, list))`
-  - Pair #63: `bfloat_trig_test(asin(x) + acos(x) - %pi/2, 1.0e-15)` — expected `true`, got `if unknown then true else maxerror`
-  - Pair #77: `rectform(log(u))` — expected `((%i*carg(u))+ln(abs(u)))`, got `((%i*atan2(0, u))+ln(abs(u)))`
-  - Pair #116: `sinh(%i*x1/2)` — expected `(((sqrt(1/2)*sqrt(((-1) + cos(x1))))*abs(x1))/x1)`, got `sinh(((1/2 * %i) * x1))`
-  - Pair #132: `block([%iargs : true], atan(%i*x))` — expected `(%i*atanh(x))`, got `((1/2*%i)*ln(((1 + x) / (1 + (-x)))))`
-  - Pair #136: `map(lambda([x], asin(sin(x)) - (-min(2*%pi*floor(x/(2*%pi))-x+%pi,-2*%pi*floor(x/(2*%pi))+x-2*%pi)-max(x-2*%pi*floor(x/(2*%pi)),2*%pi*floor(x/(2*%pi))-x+%pi)-2*%pi*floor(x/(2*%pi))+x-%pi)), makelist(i/3,i,0,43))` — expected `[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]`, got `[(3*%pi),((-1+(3*%pi))+asin(sin(1/3))),((-2+(3*%pi))+asin(sin(2/3))),((-3+(3*%pi))+asin(sin(1))),((-4+(3*%pi))+asin(sin(4/3))),((-5+(3*%pi))+asin(sin(5/3))),((-6+(3*%pi))+asin(sin(2))),((-7+(3*%pi))+asin(sin(7/3))),((-8+(3*%pi))+asin(sin(8/3))),((-9+(3*%pi))+asin(sin(3))),((-10+(3*%pi))+asin(sin(10/3))),((-11+(3*%pi))+asin(sin(11/3))),((-12+(3*%pi))+asin(sin(4))),((-13+(3*%pi))+asin(sin(13/3))),((-14+(3*%pi))+asin(sin(14/3))),((-15+(3*%pi))+asin(sin(5))),((-16+(3*%pi))+asin(sin(16/3))),((-17+(3*%pi))+asin(sin(17/3))),((-18+(3*%pi))+asin(sin(6))),((-19/3+(2*%pi))+asin(sin(19/3))),((-20/3+(2*%pi))+asin(sin(20/3))),((-7+(2*%pi))+asin(sin(7))),((-22/3+(2*%pi))+asin(sin(22/3))),((-23/3+(2*%pi))+asin(sin(23/3))),((-8+(2*%pi))+asin(sin(8))),((-25/3+(2*%pi))+asin(sin(25/3))),((-26/3+(2*%pi))+asin(sin(26/3))),((-9+(2*%pi))+asin(sin(9))),((-28/3+(2*%pi))+asin(sin(28/3))),((-29/3+(2*%pi))+asin(sin(29/3))),((-10+(2*%pi))+asin(sin(10))),((-31/3+(2*%pi))+asin(sin(31/3))),((-32/3+(2*%pi))+asin(sin(32/3))),((-11+(2*%pi))+asin(sin(11))),((-34/3+(2*%pi))+asin(sin(34/3))),((-35/3+(2*%pi))+asin(sin(35/3))),((-12+(2*%pi))+asin(sin(12))),((-37/3+(2*%pi))+asin(sin(37/3))),((-38/3+(4*%pi))+asin(sin(38/3))),((-13+(4*%pi))+asin(sin(13))),((-40/3+(4*%pi))+asin(sin(40/3))),((-41/3+(4*%pi))+asin(sin(41/3))),((-14+(4*%pi))+asin(sin(14))),((-43/3+(4*%pi))+asin(sin(43/3)))]`
-  - Pair #144: `block([triginverses : all],
-   [acsc(csc(x)), acot(cot(x)), acos(cos(x)), asinh(sinh(x)), acosh(cosh(x)), atanh(tanh(x)),acoth(coth(x)), acsch(csch(x)), asech(sech(x))])` — expected `[x,x,x,x,x,x,x,x,x]`, got `[asin((1 / (1 / sin(x)))),atan((1 / (cos(x) / sin(x)))),x,asinh(sinh(x)),acosh(cosh(x)),atanh(tanh(x)),(1/2*ln(((1 + (cosh(x) / sinh(x))) / ((-1) + (cosh(x) / sinh(x)))))),ln((sqrt((1 + ((1 / (1 / sinh(x))) ^ 2))) + (1 / (1 / sinh(x))))),ln((sqrt(((-1) + ((1 / (1 / cosh(x))) ^ 2))) + (1 / (1 / cosh(x)))))]`
-  - Pair #161: `(load (pdiff),
- kill (f, y),
- expr:pderivop(f,1)((y))^2)` — expected `pderivop(f,1)(y)^2`, got `ERR(runtime error: cannot apply pderivop(f,1))`
-
-### `rtest_integrate.mac`
+### `rtest_abs.mac`
 - **Sample mismatches:**
-  - Pair #119: `integrate(z*%e^(c*z)/(b+a*z),z)` — expected `(((z*exp((c * z)))/((b*c)+((a*c)*z)))+-(b*integrate((exp((c * z))/((((b^2)*c)+(2*(((a*b)*c)*z)))+(((a^2)*c)*(z^2)))),z)))`, got `((exp((c * z))/(a*c))+-((((b/a)*exp((-((b * c) / a))))*expintegral_ei(((c*(b+(a*z)))/a)))/a))`
-  - Pair #120: `integrate(z^2*%e^(c*z)/(b+a*z),z)` — expected `((((-z+(c*(z^2)))*exp((c * z)))/((b*(c^2))+((a*(c^2))*z)))+-integrate((((-b+((b*c)*z))*exp((c * z)))/((((b^2)*(c^2))+(2*(((a*b)*(c^2))*z)))+(((a^2)*(c^2))*(z^2)))),z))`, got `integrate((((z ^ 2) * exp((c * z))) / (b + (a * z))), z)`
-  - Pair #121: `integrate(z*%e^(c*z)/(b+a*z)^2,z)` — expected `(((z*exp((c * z)))/((((b^2)*c)+(2*(((a*b)*c)*z)))+(((a^2)*c)*(z^2))))+integrate((((-b+(a*z))*exp((c * z)))/(((((b^3)*c)+(3*(((a*(b^2))*c)*z)))+(3*((((a^2)*b)*c)*(z^2))))+(((a^3)*c)*(z^3)))),z))`, got `(((b/a)*((exp((-((b * c) / a)))*expintegral_e(2,-((c*(b+(a*z)))/a)))/(a*(b+(a*z)))))+((exp((-((b * c) / a)))*expintegral_ei(((c*(b+(a*z)))/a)))/(a^2)))`
-  - Pair #122: `integrate(z^2*%e^(c*z)/(b+a*z)^2,z)` — expected `((((z^2)*exp((c * z)))/((((b^2)*c)+(2*(((a*b)*c)*z)))+(((a^2)*c)*(z^2))))+(-2*(b*integrate(((z*exp((c * z)))/(((((b^3)*c)+(3*(((a*(b^2))*c)*z)))+(3*((((a^2)*b)*c)*(z^2))))+(((a^3)*c)*(z^3)))),z))))`, got `(((exp((c * z))/((a^2)*c))+-(((-b^2)*((exp((-((b * c) / a)))*expintegral_e(2,-((c*(b+(a*z)))/a)))/(a*(b+(a*z)))))/(a^2)))+((((-2*b)*exp((-((b * c) / a))))*expintegral_ei(((c*(b+(a*z)))/a)))/(a^3)))`
-  - Pair #123: `integrate(z^3*%e^(c*z)/(b+a*z)^2,z)` — expected `((((((-2*(b*z))+-(a*(z^2)))+((a*c)*(z^3)))*exp((c * z)))/((((a*(b^2))*(c^2))+(2*((((a^2)*b)*(c^2))*z)))+(((a^3)*(c^2))*(z^2))))+integrate(((((2*(b^2))+(2*(((b^2)*c)*z)))*exp((c * z)))/(((((a*(b^3))*(c^2))+(3*((((a^2)*(b^2))*(c^2))*z)))+(3*((((a^3)*b)*(c^2))*(z^2))))+(((a^4)*(c^2))*(z^3)))),z))`, got `integrate((((z ^ 3) * exp((c * z))) / ((b + (a * z)) ^ 2)), z)`
-  - Pair #124: `integrate(z^4*%e^(c*z)/(b+a*z)^2,z)` — expected `(integrate((((((((((2*a)*(b^2))*c)-((2*(b^3))*(c^2)))*z)-((2*(b^3))*c))-((4*a)*(b^2)))*(%e^(c*z)))/((((((a^5)*(c^3))*(z^3))+((((3*(a^4))*b)*(c^3))*(z^2)))+((((3*(a^3))*(b^2))*(c^3))*z))+(((a^2)*(b^3))*(c^3)))),z)+((((((-2*(((a^2)*c)*(z^3)))+(((a^2)*(c^2))*(z^4)))+((z^2)*((2*(a^2))+(-2*((a*b)*c)))))+(z*((4*(a*b))+(2*((b^2)*c)))))*exp((c * z)))/(((((a^2)*(b^2))*(c^3))+(2*((((a^3)*b)*(c^3))*z)))+(((a^4)*(c^3))*(z^2)))))`, got `integrate((((z ^ 4) * exp((c * z))) / ((b + (a * z)) ^ 2)), z)`
-  - Pair #126: `integrate(z*%e^(c*z)/(b+a*z^2),z)` — expected `(((z*exp((c * z)))/((b*c)+((a*c)*(z^2))))+integrate((((-b+(a*(z^2)))*exp((c * z)))/((((b^2)*c)+(2*(((a*b)*c)*(z^2))))+(((a^2)*c)*(z^4)))),z))`, got `integrate(((z * exp((c * z))) / (b + (a * (z ^ 2)))), z)`
-  - Pair #128: `integrate(z*%e^(c*z)/(b+a*z^2)^2,z)` — expected `(((z*exp((c * z)))/((((b^2)*c)+(2*(((a*b)*c)*(z^2))))+(((a^2)*c)*(z^4))))+integrate((((-b+(3*(a*(z^2))))*exp((c * z)))/(((((b^3)*c)+(3*(((a*(b^2))*c)*(z^2))))+(3*((((a^2)*b)*c)*(z^4))))+(((a^3)*c)*(z^6)))),z))`, got `integrate(((z * exp((c * z))) / ((b + (a * (z ^ 2))) ^ 2)), z)`
-  - Pair #130: `integrate(z*%e^(d*z)/(c+b*z+a*z^2),z)` — expected `(((z*exp((d * z)))/(((c*d)+((b*d)*z))+((a*d)*(z^2))))+integrate((((-c+(a*(z^2)))*exp((d * z)))/((((((c^2)*d)+(2*(((b*c)*d)*z)))+(2*(((a*b)*d)*(z^3))))+(((a^2)*d)*(z^4)))+((z^2)*(((b^2)*d)+(2*((a*c)*d)))))),z))`, got `integrate(((z * exp((d * z))) / ((c + (b * z)) + (a * (z ^ 2)))), z)`
-  - Pair #132: `integrate(z*%e^(d*z)/(c+b*z+a*z^2)^2,z)` — expected `(((z*exp((d * z)))/((((((c^2)*d)+(2*(((b*c)*d)*z)))+(2*(((a*b)*d)*(z^3))))+(((a^2)*d)*(z^4)))+((z^2)*(((b^2)*d)+(2*((a*c)*d))))))+integrate(((((-c+(b*z))+(3*(a*(z^2))))*exp((d * z)))/((((((((c^3)*d)+(3*(((b*(c^2))*d)*z)))+(3*((((a^2)*b)*d)*(z^5))))+(((a^3)*d)*(z^6)))+((z^4)*((3*((a*(b^2))*d))+(3*(((a^2)*c)*d)))))+((z^3)*(((b^3)*d)+(6*(((a*b)*c)*d)))))+((z^2)*((3*(((b^2)*c)*d))+(3*((a*(c^2))*d)))))),z))`, got `integrate(((z * exp((d * z))) / (((c + (b * z)) + (a * (z ^ 2))) ^ 2)), z)`
-
-### `rtest_limit.mac`
-- **Top unsupported:** `lisp:?foo` (1)
-- **Sample mismatches:**
-  - Pair #36: `limit(atanh(a-1)-log(a)/2,a,0,'plus),logarc:true` — expected `(-1/2*ln(2))`, got `limit((atanh((-1+a))+(-1/2*ln(a))),a,0,plus)`
-  - Pair #44: `limit((x/log(x))*(x^(1/x)-1),x,inf)` — expected `1`, got `inf`
-  - Pair #104: `limit((%pi*4^N*N!^2)/(2*2^(2*N)*gamma(N+1/2)*gamma(N+3/2)), N, inf)` — expected `(1/2*%pi)`, got `limit((((((1/2*(2^(-2*N)))*(4^N))*%pi)*((N)!^2))/(gamma((1/2+N))*gamma((3/2+N)))),N,inf)`
-  - Pair #118: `tex (t[1], false)` — expected `$$t_{1}$$
-`, got `tex(t[1],false)`
-  - Pair #119: `(foo : x[1]^2, tex (foo, false))` — expected `"$$x_{1}^2$$
-"`, got `ERR(runtime error: invalid binary operands: x[1], 2)`
-  - Pair #120: `limit((%pi*N^(2*N+1)*2^(2*N))/((2*N-1)^(2*N)*(2*%e*N+%e)), N, inf)` — expected `(1/2*%pi)`, got `limit((((((2^(2*N))*%pi)*(N^(1+(2*N))))*((-1+(2*N))^(-2*N)))/(%e+(2*(%e*N)))),N,inf)`
-  - Pair #124: `limit(((expintegral_ei(x)/%e^x)*x-1)*x,x,inf)` — expected `1`, got `minf`
-  - Pair #131: `limit(1/psi[1](x), x, inf)` — expected `inf`, got `limit((1/psi[1](x)),x,inf)`
-  - Pair #139: `gruntz( (erf(x))/sqrt(1-cos(x)) , x, 0, minus)` — expected `((-2*sqrt(2))/sqrt(%pi))`, got `inf`
-  - Pair #140: `gruntz( (erf(x))/sqrt(1-cos(x)) , x, 0, plus)` — expected `((2*sqrt(2))/sqrt(%pi))`, got `inf`
-
-### `rtest_taylor.mac`
-- **Sample mismatches:**
-  - Pair #20: `ratdisrep(taylor(1 + sqrt(6) * x + %pi*x^2,x,-%phi,9))` — expected `((((1+-(%phi*sqrt(6)))+(%pi*(1+%phi)))+(%pi*((%phi+x)^2)))+((%phi+x)*(sqrt(6)+(-2*(%phi*%pi)))))`, got `((((1+(%pi*(%phi^2)))+-(%phi*sqrt(6)))+(%pi*((%phi+x)^2)))+((%phi+x)*(sqrt(6)+(-2*(%phi*%pi)))))`
-  - Pair #36: `ratdisrep(tp^2 - x * (x-1))` — expected `0`, got `(-(x*(-1+x))+(taylor(sqrt((x * ((-1) + x))),x,1,5)^2))`
-  - Pair #47: `trigsimp(taylor(sin(x + x^2) / cos(x + x^2),x, %pi/6,10) - taylor(tan(x + x^2),x, %pi/6,10))` — expected `0`, got `(call:taylor((sin((x + (x ^ 2))) / cos((x + (x ^ 2)))),x,(1/6 * %pi),10)+-call:taylor(tan((x + (x ^ 2))),x,(1/6 * %pi),10))`
-  - Pair #55: `trigsimp(taylor(sinh(x) / cosh(x),x, 1/6,10) - taylor(tanh(x),x, 1/6,10))` — expected `0`, got `(call:taylor((sinh(x) / cosh(x)),x,1/6,10)+-call:taylor(tanh(x),x,1/6,10))`
-  - Pair #56: `trigsimp(taylor(sinh(x + x^2) / cosh(x + x^2),x, %pi/6,10) - taylor(tanh(x + x^2),x, %pi/6,10))` — expected `0`, got `(call:taylor((sinh((x + (x ^ 2))) / cosh((x + (x ^ 2)))),x,(1/6 * %pi),10)+-call:taylor(tanh((x + (x ^ 2))),x,(1/6 * %pi),10))`
-  - Pair #78: `taylor(jacobi_sn(x,k)^2,x,0,19) - taylor((1 - jacobi_cn(2*x,k))/(1 + jacobi_dn(2*x,k)),x,0,19)` — expected `0`, got `(((((((((((x^2)+((x^4)*(-1/3+(-1/3*k))))+((x^6)*(((1/60+(7/30*k))+(1/60*(k^2)))+((-1/6+(-1/6*k))^2))))+((x^8)*((((-1/2520+(-3/56*k))+(-3/56*(k^2)))+(-1/2520*(k^3)))+(2*((-1/6+(-1/6*k))*((1/120+(7/60*k))+(1/120*(k^2))))))))+((x^10)*((((((1/181440+(307/45360*k))+(913/30240*(k^2)))+(307/45360*(k^3)))+(1/181440*(k^4)))+(((1/120+(7/60*k))+(1/120*(k^2)))^2))+(2*((-1/6+(-1/6*k))*(((-1/5040+(-3/112*k))+(-3/112*(k^2)))+(-1/5040*(k^3))))))))+((x^12)*(((((((-1/19958400+(-11069/19958400*k))+(-82913/9979200*(k^2)))+(-82913/9979200*(k^3)))+(-11069/19958400*(k^4)))+(-1/19958400*(k^5)))+(2*(((1/120+(7/60*k))+(1/120*(k^2)))*(((-1/5040+(-3/112*k))+(-3/112*(k^2)))+(-1/5040*(k^3))))))+(2*((-1/6+(-1/6*k))*((((1/362880+(307/90720*k))+(913/60480*(k^2)))+(307/90720*(k^3)))+(1/362880*(k^4))))))))+((x^14)*(((((((((1/3113510400+(16607/518918400*k))+(1498117/1037836800*(k^2)))+(3295067/778377600*(k^3)))+(1498117/1037836800*(k^4)))+(16607/518918400*(k^5)))+(1/3113510400*(k^6)))+((((-1/5040+(-3/112*k))+(-3/112*(k^2)))+(-1/5040*(k^3)))^2))+(2*(((1/120+(7/60*k))+(1/120*(k^2)))*((((1/362880+(307/90720*k))+(913/60480*(k^2)))+(307/90720*(k^3)))+(1/362880*(k^4))))))+(2*((-1/6+(-1/6*k))*(((((-1/39916800+(-11069/39916800*k))+(-82913/19958400*(k^2)))+(-82913/19958400*(k^3)))+(-11069/39916800*(k^4)))+(-1/39916800*(k^5))))))))+((x^16)*((((((((((-1/653837184000+(-896803/653837184000*k))+(-3524081/19813248000*(k^2)))+(-834687179/653837184000*(k^3)))+(-834687179/653837184000*(k^4)))+(-3524081/19813248000*(k^5)))+(-896803/653837184000*(k^6)))+(-1/653837184000*(k^7)))+(2*((((-1/5040+(-3/112*k))+(-3/112*(k^2)))+(-1/5040*(k^3)))*((((1/362880+(307/90720*k))+(913/60480*(k^2)))+(307/90720*(k^3)))+(1/362880*(k^4))))))+(2*(((1/120+(7/60*k))+(1/120*(k^2)))*(((((-1/39916800+(-11069/39916800*k))+(-82913/19958400*(k^2)))+(-82913/19958400*(k^3)))+(-11069/39916800*(k^4)))+(-1/39916800*(k^5))))))+(2*((-1/6+(-1/6*k))*((((((1/6227020800+(16607/1037836800*k))+(1498117/2075673600*(k^2)))+(3295067/1556755200*(k^3)))+(1498117/2075673600*(k^4)))+(16607/1037836800*(k^5)))+(1/6227020800*(k^6))))))))+((x^18)*((((((((((((1/177843714048000+(1008907/22230464256000*k))+(147498251/8892185702400*(k^2)))+(842002219/3175780608000*(k^3)))+(54822510947/88921857024000*(k^4)))+(842002219/3175780608000*(k^5)))+(147498251/8892185702400*(k^6)))+(1008907/22230464256000*(k^7)))+(1/177843714048000*(k^8)))+(((((1/362880+(307/90720*k))+(913/60480*(k^2)))+(307/90720*(k^3)))+(1/362880*(k^4)))^2))+(2*((((-1/5040+(-3/112*k))+(-3/112*(k^2)))+(-1/5040*(k^3)))*(((((-1/39916800+(-11069/39916800*k))+(-82913/19958400*(k^2)))+(-82913/19958400*(k^3)))+(-11069/39916800*(k^4)))+(-1/39916800*(k^5))))))+(2*(((1/120+(7/60*k))+(1/120*(k^2)))*((((((1/6227020800+(16607/1037836800*k))+(1498117/2075673600*(k^2)))+(3295067/1556755200*(k^3)))+(1498117/2075673600*(k^4)))+(16607/1037836800*(k^5)))+(1/6227020800*(k^6))))))+(2*((-1/6+(-1/6*k))*(((((((-1/1307674368000+(-896803/1307674368000*k))+(-3524081/39626496000*(k^2)))+(-834687179/1307674368000*(k^3)))+(-834687179/1307674368000*(k^4)))+(-3524081/39626496000*(k^5)))+(-896803/1307674368000*(k^6)))+(-1/1307674368000*(k^7))))))))+((x^20)*(((((((((((((-1/60822550204416000+(-24213779/20274183401472000*k))+(-562099093/460776895488000*(k^2)))+(-29810189221/724077978624000*(k^3)))+(-1994352823373/10137091700736000*(k^4)))+(-1994352823373/10137091700736000*(k^5)))+(-29810189221/724077978624000*(k^6)))+(-562099093/460776895488000*(k^7)))+(-24213779/20274183401472000*(k^8)))+(-1/60822550204416000*(k^9)))+(2*(((((1/362880+(307/90720*k))+(913/60480*(k^2)))+(307/90720*(k^3)))+(1/362880*(k^4)))*(((((-1/39916800+(-11069/39916800*k))+(-82913/19958400*(k^2)))+(-82913/19958400*(k^3)))+(-11069/39916800*(k^4)))+(-1/39916800*(k^5))))))+(2*((((-1/5040+(-3/112*k))+(-3/112*(k^2)))+(-1/5040*(k^3)))*((((((1/6227020800+(16607/1037836800*k))+(1498117/2075673600*(k^2)))+(3295067/1556755200*(k^3)))+(1498117/2075673600*(k^4)))+(16607/1037836800*(k^5)))+(1/6227020800*(k^6))))))+(2*(((1/120+(7/60*k))+(1/120*(k^2)))*(((((((-1/1307674368000+(-896803/1307674368000*k))+(-3524081/39626496000*(k^2)))+(-834687179/1307674368000*(k^3)))+(-834687179/1307674368000*(k^4)))+(-3524081/39626496000*(k^5)))+(-896803/1307674368000*(k^6)))+(-1/1307674368000*(k^7))))))+(2*((-1/6+(-1/6*k))*((((((((1/355687428096000+(1008907/44460928512000*k))+(147498251/17784371404800*(k^2)))+(842002219/6351561216000*(k^3)))+(54822510947/177843714048000*(k^4)))+(842002219/6351561216000*(k^5)))+(147498251/17784371404800*(k^6)))+(1008907/44460928512000*(k^7)))+(1/355687428096000*(k^8))))))))-taylor(((1+-jacobi_cn((2*x),k))/(1+jacobi_dn((2*x),k))),x,0,19))`
-  - Pair #79: `taylor(jacobi_cn(x,k)^2,x,0,19)-taylor((jacobi_cn(2*x,k) + jacobi_dn(2*x,k))/(1 + jacobi_dn(2*x,k)),x,0,19)` — expected `0`, got `((((((((((1+-(x^2))+((x^4)*(1/3+(1/3*k))))+((x^6)*(((-1/360+(-11/90*k))+(-2/45*(k^2)))+-(1/24+(1/6*k)))))+((x^8)*(((((1/20160+(17/840*k))+(19/420*(k^2)))+(1/315*(k^3)))+((1/24+(1/6*k))^2))+-((-1/720+(-11/180*k))+(-1/45*(k^2))))))+((x^10)*((((((-1/1814400+(-461/226800*k))+(-641/37800*(k^2)))+(-247/28350*(k^3)))+(-2/14175*(k^4)))+-(((1/40320+(17/1680*k))+(19/840*(k^2)))+(1/630*(k^3))))+(2*((1/24+(1/6*k))*((-1/720+(-11/180*k))+(-1/45*(k^2))))))))+((x^12)*(((((((67/239500800+(13831/11975040*k))+(181333/14968800*(k^2)))+(20171/1871100*(k^3)))+(1079/935550*(k^4)))+(2/467775*(k^5)))+(((-1/720+(-11/180*k))+(-1/45*(k^2)))^2))+(2*((1/24+(1/6*k))*(((1/40320+(17/1680*k))+(19/840*(k^2)))+(1/630*(k^3))))))))+((x^14)*((((((((-23/10897286400+(-415153/5448643200*k))+(-6385831/2724321600*(k^2)))+(-160763/28378350*(k^3)))+(-86531/42567525*(k^4)))+(-4174/42567525*(k^5)))+(-4/42567525*(k^6)))+(2*(((-1/720+(-11/180*k))+(-1/45*(k^2)))*(((1/40320+(17/1680*k))+(19/840*(k^2)))+(1/630*(k^3))))))+(2*((1/24+(1/6*k))*((((-1/3628800+(-461/453600*k))+(-641/75600*(k^2)))+(-247/56700*(k^3)))+(-1/14175*(k^4))))))))+((x^16)*((((((((((11/951035904000+(2410141/653837184000*k))+(34792049/108972864000*(k^2)))+(13613939/7429968000*(k^3)))+(9855779/5837832000*(k^4)))+(494579/1702701000*(k^5)))+(1499/232186500*(k^6)))+(1/638512875*(k^7)))+((((1/40320+(17/1680*k))+(19/840*(k^2)))+(1/630*(k^3)))^2))+(2*(((-1/720+(-11/180*k))+(-1/45*(k^2)))*((((-1/3628800+(-461/453600*k))+(-641/75600*(k^2)))+(-247/56700*(k^3)))+(-1/14175*(k^4))))))+(2*((1/24+(1/6*k))*(((((1/479001600+(8303/119750400*k))+(10883/5987520*(k^2)))+(601/187110*(k^3)))+(1013/1871100*(k^4)))+(1/467775*(k^5))))))))+((x^18)*(((((((((((-1/20786927616000+(-1702529/12504636144000*k))+(-408432397/12504636144000*(k^2)))+(-256879177/625231807200*(k^3)))+(-237392417/284196276000*(k^4)))+(-71477603/195384939750*(k^5)))+(-3216914/97692469875*(k^6)))+(-32836/97692469875*(k^7)))+(-2/97692469875*(k^8)))+(2*((((1/40320+(17/1680*k))+(19/840*(k^2)))+(1/630*(k^3)))*((((-1/3628800+(-461/453600*k))+(-641/75600*(k^2)))+(-247/56700*(k^3)))+(-1/14175*(k^4))))))+(2*(((-1/720+(-11/180*k))+(-1/45*(k^2)))*(((((1/479001600+(8303/119750400*k))+(10883/5987520*(k^2)))+(601/187110*(k^3)))+(1013/1871100*(k^4)))+(1/467775*(k^5))))))+(2*((1/24+(1/6*k))*((((((-1/87178291200+(-24911/7264857600*k))+(-239011/908107200*(k^2)))+(-104417/85135050*(k^3)))+(-84647/113513400*(k^4)))+(-1361/28378350*(k^5)))+(-2/42567525*(k^6))))))))-taylor(((jacobi_cn((2*x),k)+jacobi_dn((2*x),k))/(1+jacobi_dn((2*x),k))),x,0,19))`
-  - Pair #93: `taylor(log(gamma(x)),x,0,5)` — expected `(((((-(%gamma*x)+(1/12*((%pi^2)*(x^2))))+(1/360*((%pi^4)*(x^4))))+(-1/3*((x^3)*zeta(3))))+(-1/5*((x^5)*zeta(5))))+-ln(x))`, got `taylor(ln(gamma(x)),x,0,5)`
-  - Pair #94: `taylor(gamma_incomplete(1/2,z), z, 0, 9)` — expected `(((((((((sqrt(%pi)+(-2*sqrt(z)))+(2/3*(z^3/2)))+(-1/5*(z^5/2)))+(1/21*(z^7/2)))+(-1/108*(z^9/2)))+(1/660*(z^11/2)))+(-1/4680*(z^13/2)))+(1/37800*(z^15/2)))+(-1/342720*(z^17/2)))`, got `taylor(gamma_incomplete(1/2,z),z,0,9)`
-  - Pair #95: `taylor(gamma_incomplete_lower(1/2,z), z, 0, 9)` — expected `(((((((((2*sqrt(z))+(-2/3*(z^3/2)))+(1/5*(z^5/2)))+(-1/21*(z^7/2)))+(1/108*(z^9/2)))+(-1/660*(z^11/2)))+(1/4680*(z^13/2)))+(-1/37800*(z^15/2)))+(1/342720*(z^17/2)))`, got `taylor(gamma_incomplete_lower(1/2,z),z,0,9)`
-
-### `rtest_sign.mac`
-- **Sample mismatches:**
-  - Pair #94: `create_list(errcatch(sign(x^y)),
-            x, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz],
-            y, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz, xeven, xodd])` — expected `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pn],[pn],[pn],[pn],[pn],[pos],[pn],[pos],[neg],[pz],[pos],[pz],[pos],[pz],[pos],[pz],[pz],[pz],[pnz],[pn],[pnz],[pn],[pnz],[pos],[pnz],[pz],[nz],[pn],[pn],[pn],[pn],[pn],[pos],[pn],[pos],[pn],[zero],[],[zero],[],[zero],[],[zero],[zero],[zero],[pnz],[pn],[pnz],[pn],[pnz],[pos],[pnz],[pz],[pnz]]`, got `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pn],[pn],[pn],[pn],[pn],[pos],[pn],[pos],[neg],[pz],[pos],[pz],[pos],[pnz],[pz],[pnz],[pz],[pz],[pnz],[pnz],[pnz],[pnz],[pnz],[pos],[pnz],[pz],[nz],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz],[zero],[],[pnz],[],[pnz],[],[pnz],[pnz],[pnz],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz]]`
-  - Pair #115: `sqrt(a/(xx-1)^2)` — expected `(sqrt(a)/(1+-xx))`, got `sqrt((a / (((-1) + xx) ^ 2)))`
-  - Pair #145: `csign(x^2 + 2 * x * y + y^2 + 1)` — expected `pos`, got `pnz`
-  - Pair #217: `create_list(errcatch(csign(x^y)),
-            x, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz, ximag, xcomplex],
-            y, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz, xeven, xodd, ximag, xcomplex])` — expected `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pos],[neg],[complex],[complex],[pz],[pos],[pz],[pos],[pz],[pos],[pz],[pz],[pz],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pz],[nz],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pos],[pn],[complex],[complex],[zero],[],[zero],[],[zero],[],[zero],[zero],[zero],[zero],[zero],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pz],[pnz],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[complex],[complex],[complex],[complex]]`, got `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pos],[neg],[complex],[complex],[pz],[pnz],[pz],[pnz],[pnz],[pz],[pnz],[pz],[pz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pos],[pnz],[pz],[nz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz],[complex],[complex],[zero],[],[pnz],[],[pnz],[],[pnz],[pnz],[pnz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[imaginary],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex]]`
-  - Pair #267: `assume(a>0,abs(x)<a)` — expected `[a > 0,a > abs(x)]`, got `[a > 0,abs(x) < a]`
-  - Pair #270: `forget(abs(x)<a)` — expected `[a > abs(x)]`, got `[abs(x) < a]`
-  - Pair #273: `sign(1/a-x)` — expected `pos`, got `pnz`
-  - Pair #274: `sign(x-1/a)` — expected `neg`, got `pnz`
-  - Pair #276: `assume(abs(x)<2*a+1)` — expected `[((1+(2*a))+-abs(x)) > 0]`, got `[abs(x) < (1+(2*a))]`
-  - Pair #278: `sign(2*a+1+x)` — expected `pos`, got `pnz`
-
-### `rtest_laplace.mac`
-- **Top unsupported:** `expected_eval_quote_error` (1), `parse:Parse error: Expected ',' or ')' at '::= buildq ...` (1)
-- **Sample mismatches:**
-  - Pair #25: `(laplace (log (a*u), u, v), ev (if equal (%%, (1/abs(a))*(-1/(v/a)*(log (v/a) + %gamma))) then true else %%, logexpand = super))` — expected `true`, got `if equal(-((%gamma+ln((v / a)))/v),-((%gamma+ln((v / a)))/((v/a)*abs(a)))) then true else %%`
-  - Pair #27: `laplace ('diff (foo (u), u, 2), u, v)` — expected `((('laplace(foo(u),u,v)*(v^2))-(foo(0)*v))-'at('diff(foo(u),u,1),u = 0))`, got `((-(v*foo(0))+((v^2)*laplace(foo(u),u,v)))+-at(diff(foo(u),u,1),u = 0))`
-  - Pair #28: `laplace ('diff (foo (u), u, 3), u, v)` — expected `(((('laplace(foo(u),u,v)*(v^3))-(foo(0)*(v^2)))-('at('diff(foo(u),u),u = 0)*v))-'at('diff(foo(u),u,2),u = 0))`, got `(((-(v*at(diff(foo(u),u,1),u = 0))+-((v^2)*foo(0)))+((v^3)*laplace(foo(u),u,v)))+-at(diff(foo(u),u,2),u = 0))`
-  - Pair #29: `laplace ('diff (foo (u), u, n), u, v)` — expected `(('laplace(foo(u),u,v)*(v^n))-'sum(('at('diff(foo(u),u,k),u = 0)*(v^((n-1)-k))),k,0,(n-1)))`, got `(((v^n)*laplace(foo(u),u,v))+-sum(((v^((-1+-k)+n))*at(diff(foo(u),u,k),u = 0)),k,0,(-1+n)))`
-  - Pair #46: `laplace (u * foo (u), u, v)` — expected `-'diff('laplace(foo(u),u,v),v)`, got `-diff(laplace(foo(u),u,v),v)`
-  - Pair #48: `laplace (u^3 * foo (u), u, v)` — expected `-'diff('laplace(foo(u),u,v),v,3)`, got `-diff(laplace(foo(u),u,v),v,3)`
-  - Pair #49: `laplace (u^n * foo (u), u, v)` — expected `((-1^n)*'diff('laplace(foo(u),u,v),v,n))`, got `((-1^n)*diff(laplace(foo(u),u,v),v,n))`
-  - Pair #51: `laplace (foo (a * u), u, v)` — expected `((1/a)*'at('laplace(foo(u),u,v),v = (v/a)))`, got `(at(laplace(foo(u),u,v),v = (v/a))/a)`
-  - Pair #57: `(laplace ('integrate (erf (w) * sinh (u - w), w, 0, u), u, v), if equal (%%, laplace (erf (u), u, v) * laplace (sinh (u), u, v)) then true else %%)` — expected `true`, got `if equal((((exp((1/4 * (v ^ 2)))*laplace(sinh(u),u,v))*erfc((1/2*v)))/v),(((1+-erf((1/2*v)))*exp((1/4 * (v ^ 2))))/(v*(-1+(v^2))))) then true else %%`
-  - Pair #59: `laplace (conjugate (foo (u)), u, v)` — expected `conjugate(at(laplace(foo(u),u,v),v = conjugate(v)))`, got `laplace(foo(u),u,v)`
-
-### `rtestode.mac`
-- **Top unsupported:** `expected_eval_quote_error` (1)
-- **Sample mismatches:**
-  - Pair #15: `ode2( (2*x*y-exp(-2*y))*'diff(y,x)+y=0, y, x)` — expected `((x*exp((2 * y)))+-ln(y)) = %c`, got `false`
-  - Pair #17: `intfactor` — expected `(exp((2 * y))/y)`, got `intfactor`
-  - Pair #52: `ode2( y*'diff(y,x,2)+('diff(y,x))^2=0, y, x)` — expected `((1/2*(y^2))/%k1) = (%k2+x)`, got `false`
-  - Pair #53: `method` — expected `freeofx`, got `freeofy`
-  - Pair #64: `desolve([eqn1,eqn2],[f(x),g(x)])` — expected `[f(x) = ((((%e^x)*at('diff(g(x),x,1),x = 0))-at('diff(g(x),x,1),x = 0))+f(0)),g(x) = ((((((%e^x)*at('diff(g(x),x,1),x = 0))-at('diff(g(x),x,1),x = 0))+cos(x))+g(0))-1)]`, got `[f(x) = (((exp(x)*at(diff(g(x),x,1),x = 0))+-at(diff(g(x),x,1),x = 0))+f(0)),g(x) = ((((-1+(exp(x)*at(diff(g(x),x,1),x = 0)))+-at(diff(g(x),x,1),x = 0))+g(0))+cos(x))]`
-  - Pair #86: `block([expintrep : 'gamma_incomplete], ode2(y*'diff(y,x,2)=a, y, x))` — expected `[(((sqrt(((%k1 * a) + (a * ln(y))))*exp((-%k1)))*gamma_incomplete(1/2,(-%k1+-ln(y))))/((sqrt(2)*a)*sqrt(((-%k1) + (-ln(y)))))) = (%k2+x),-(((sqrt(((%k1 * a) + (a * ln(y))))*exp((-%k1)))*gamma_incomplete(1/2,(-%k1+-ln(y))))/((sqrt(2)*a)*sqrt(((-%k1) + (-ln(y)))))) = (%k2+x)]`, got `false`
-  - Pair #87: `ic2(%,x=0,y=b,'diff(y,x)=0)` — expected `[]`, got `ic2(false,x = 0,y = b,diff(y,x,1) = 0)`
-  - Pair #88: `ode2('diff(x,t,2)+5*'diff(x,t)^3, x, t)` — expected `[x = (%k2+-(2/(sqrt(10)*sqrt((1 / (%k1 + t)))))),x = (%k2+(2/(sqrt(10)*sqrt((1 / (%k1 + t))))))]`, got `false`
-  - Pair #89: `ic2(%,t=0,x=0,'diff(x,t)=4)` — expected `[]`, got `ic2(false,t = 0,x = 0,diff(x,t,1) = 4)`
-  - Pair #90: `sol: ode2(kappa(p) = -'diff(V, p) / V, V, p)` — expected `V = (%c*exp((-integrate(kappa(p), p))))`, got `false`
+  - Pair #30: `abs(zip * x)` — expected `0`, got `(zip*abs(x))`
+  - Pair #41: `abs(conjugate(z))` — expected `abs(z)`, got `abs(conjugate(z))`
+  - Pair #42: `abs(exp(z))` — expected `exp(realpart(z))`, got `exp(z)`
+  - Pair #48: `abs([a]), listarith : true` — expected `[(1+a)]`, got `[abs(a)]`
+  - Pair #52: `(remrule(abs, first(abs_rules)), remrule(abs, second(abs_rules)),0)` — expected `0`, got `ERR(runtime error: second: index out of bounds)`
+  - Pair #58: `'abs(1)` — expected `1`, got `abs(1)`
+  - Pair #59: `'abs(1+x^2)` — expected `(1+(x^2))`, got `abs((1+(x^2)))`
+  - Pair #60: `'abs(abs(x))` — expected `abs(x)`, got `abs(abs(x))`
+  - Pair #61: `ratsubst(x,x^2,abs(1+x^3))` — expected `(1+(x^2))`, got `abs((1 + (x ^ 3)))`
+  - Pair #65: `abs(signum(1/x))` — expected `1`, got `abs(signum((1 / x)))`
 
 ### `rtest_algsys.mac`
 - **Sample mismatches:**
@@ -202,13 +170,13 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
  x^2+2*y^2-4,
  x^2+y^2+z-8,
  (x-1)^2+(2*y-sqrt(2))^2+(z-5)^2-4],
- [x,y,z])` — expected `[[x = 0,y = sqrt(2),z = 6],[x = (1499412438519247/500000000000000+(-879551236563151/1000000000000000*%i)),y = (-796198988104073/1000000000000000+(-1656382492469821/1000000000000000*%i)),z = (472582466824353/250000000000000+(329702516104443/125000000000000*%i))],[x = (1499412438519247/500000000000000+(879551236563151/1000000000000000*%i)),y = (-7961989881040729/10000000000000000+(1656382492469821/1000000000000000*%i)),z = (472582466824353/250000000000000+(-2637620128835543/1000000000000000*%i))],[x = (-34658328048171/12500000000000+(-1511881394988993/1000000000000000*%i)),y = (-666070165199939/500000000000000+(1573386231515891/1000000000000000*%i)),z = (1649526813177051/500000000000000+(-1047985627149101/250000000000000*%i))],[x = (-34658328048171/12500000000000+(1511881394988993/1000000000000000*%i)),y = (-666070165199937/500000000000000+(-314677246303179/200000000000000*%i)),z = (206190851647131/62500000000000+(4191942508596393/1000000000000000*%i))],[x = (-245231726636963/200000000000000+(-3314118128409/3125000000000*%i)),y = (710616268658699/500000000000000+(-4574772330741239/10000000000000000*%i)),z = (581061650634849/100000000000000+(-4063634554543/3125000000000*%i))],[x = (-245231726636963/200000000000000+(3314118128409/3125000000000*%i)),y = (1421232537317397/1000000000000000+(4574772330741241/10000000000000000*%i)),z = (5810616506348491/1000000000000000+(650181528726879/500000000000000*%i))],[x = 2,y = 0,z = 4]]`, got `[]`
+ [x,y,z])` — expected `[[x = 0,y = sqrt(2),z = 6],[x = (1499412438519247/500000000000000-879551236563151/1000000000000000*%i),y = (-796198988104073/1000000000000000-1656382492469821/1000000000000000*%i),z = (472582466824353/250000000000000+(329702516104443/125000000000000*%i))],[x = (1499412438519247/500000000000000+(879551236563151/1000000000000000*%i)),y = (-7961989881040729/10000000000000000+(1656382492469821/1000000000000000*%i)),z = (472582466824353/250000000000000-2637620128835543/1000000000000000*%i)],[x = (-34658328048171/12500000000000-1511881394988993/1000000000000000*%i),y = (-666070165199939/500000000000000+(1573386231515891/1000000000000000*%i)),z = (1649526813177051/500000000000000-1047985627149101/250000000000000*%i)],[x = (-34658328048171/12500000000000+(1511881394988993/1000000000000000*%i)),y = (-666070165199937/500000000000000-314677246303179/200000000000000*%i),z = (206190851647131/62500000000000+(4191942508596393/1000000000000000*%i))],[x = (-245231726636963/200000000000000-3314118128409/3125000000000*%i),y = (710616268658699/500000000000000-4574772330741239/10000000000000000*%i),z = (581061650634849/100000000000000-4063634554543/3125000000000*%i)],[x = (-245231726636963/200000000000000+(3314118128409/3125000000000*%i)),y = (1421232537317397/1000000000000000+(4574772330741241/10000000000000000*%i)),z = (5810616506348491/1000000000000000+(650181528726879/500000000000000*%i))],[x = 2,y = 0,z = 4]]`, got `[]`
   - Pair #24: `block( [
   p1:-x*y^3+y^2+x^4-9*x/8,
   p2:y^4-x^3*y-9*y/8+x^2],
-  algsys([p1,p2],[x,y]))` — expected `[[x = 1/2,y = 1],[x = 9/8,y = 9/8],[x = 1,y = 1/2],[x = 0,y = 0]]`, got `[[x = (-3674480512133611598528655636403443320200668641366895014886894254284458846870162895074562588339070958933444132609458121423532441665475/7348961024267219785312586795071243355958276468283601832489356128419053776338810713867452163379021951747135404653200167132696005312512+(-99443545913080018765280517413134121042558900927830187386060624719729939658817519544732877046738081360523335122067657278149222767105/114827516004175309145509168672988177436848069816931278632646189506547715255293917404178940052797217996048990697706252611448375083008*%i)),y = (-9007199254740991/36028797018963968+(1950115842888491/4503599627370496*%i))],[x = (-109508052829909705116547925230853341256619701780801260692590967334326865694853676246703392813060529228601182328234122975860339/438032211319638477880512880985214910266296653049206842928490407968703137417960805527416000567616340622135126868081102796357632+(-11854594458708745419018669214849586456808872507985821514587644653319005415682553676203838113357616284863221225474430589891097/27377013207477404867532055061575931891643540815575427683030650498043946088622550345463500035476021288883445429255068924772352*%i)),y = (-2251799813685251/4503599627370496+(1950115842888491/2251799813685248*%i))],[x = (-35042576905570854503604469563603164555766308641447057667979085595509166349513575800996805871058515072920575809436455570502958647/62297914498793027965228498629008342793428857322553862105385302466660001766109981230565831191838768444036995821238201286593085440+(-118545944587088495789038782256753672548535252143747745725756218295632933000730000870568387054869184400141937407331965009086253/121675614255455132744586911384781919518415736958113011924580668880195315949433557090948889046560094617259757463355861887877120*%i)),y = (-5066549580791813/9007199254740992+(137117520203097/140737488355328*%i))],[x = (-18372402560668046742433118644452822294122189167370709848146438472255537307638589167787214376309511082671470035647889735736950661118143/36744805121336098926562933975356216779791382341418009162446780642095268881694053569337260816895109758735677023266000835663480026562560+(1988870918261599582368404011923433272794380116652726562536867951551174408633060415790526490561353667567009829629044537945564922359761/2296550320083506182910183373459763548736961396338625572652923790130954305105878348083578801055944359920979813954125052228967501660160*%i)),y = (-9007199254740989/36028797018963968+(-7800463371553961/18014398509481984*%i))],[x = (-2190161056598100311029161106602915880422355908896494274379686109283951097167301265576913582014044221433808131455625407767109431/3893619656174564247826781164313021424589303582659616381586581404166250110381873826910364449489923027752312238827387580412067840+(6239260241425752071166159118686340829301234625247933470766476096649824338456880311435091731007587801358279216057860718238149/6403979697655533302346679546567469448337670366216474311820035204220806102601766162681520476134741821961039866492413783572480*%i)),y = (-5066549580791823/9007199254740992+(-8775521292998199/9007199254740992*%i))],[x = (-140170307622284118768763581293936039360297782123716887412749528181402667406807441158171846444806430943152631817212560160287858783/560681230489137251687056487661075085140859715902984758948467722199940015894989831075092480726548915996332962391143811579337768960+(1685986767460800249607721385351953663452374204971016693108767741953938086582040297080870215101111076365764202886718163263433229/3893619656174564247826781164313021424589303582659616381586581404166250110381873826910364449489923027752312238827387580412067840*%i)),y = (-2251799813685249/4503599627370496+(-7800463371553967/9007199254740992*%i))],[x = 0,y = 0],[x = 1,y = 1/2],[x = 1/2,y = 1],[x = 9/8,y = 9/8]]`
-  - Pair #27: `algsys([(x-x0)^2+(y-y0)^2=r^2,(x-x1)^2+(y-y1)^2=r^2],[x,y])` — expected `[]`, got `[[x = (((1/2*x0)+(1/2*x1))+-sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))),y = (((((1/2*(y0^2))+(-1/2*(y1^2)))+(x0*sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))))+-(x1*sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))))/(y0+-y1))],[x = (((1/2*x0)+(1/2*x1))+sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))),y = (((((1/2*(y0^2))+(-1/2*(y1^2)))+-(x0*sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))))+(x1*sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))))/(y0+-y1))]]`
-  - Pair #30: `algsys([x^2+y^2-d^2, (x-h)^2+(y-k)^2-s^2], [x,y])` — expected `[]`, got `[[x = ((((((1/2*(h^3))+(1/2*((d^2)*h)))+(1/2*(h*(k^2))))+(-1/2*(h*(s^2))))/((h^2)+(k^2)))+-sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))),y = (((((((1/2*(k^4))+(1/2*((d^2)*(k^2))))+(1/2*((h^2)*(k^2))))+(-1/2*((k^2)*(s^2))))+((h^3)*sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))))+((h*(k^2))*sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))))/((k^3)+((h^2)*k)))],[x = ((((((1/2*(h^3))+(1/2*((d^2)*h)))+(1/2*(h*(k^2))))+(-1/2*(h*(s^2))))/((h^2)+(k^2)))+sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))),y = (((((((1/2*(k^4))+(1/2*((d^2)*(k^2))))+(1/2*((h^2)*(k^2))))+(-1/2*((k^2)*(s^2))))+-((h^3)*sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))))+-((h*(k^2))*sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))))/((k^3)+((h^2)*k)))]]`
+  algsys([p1,p2],[x,y]))` — expected `[[x = 1/2,y = 1],[x = 9/8,y = 9/8],[x = 1,y = 1/2],[x = 0,y = 0]]`, got `[[x = (-3674480512133611598528655636403443320200668641366895014886894254284458846870162895074562588339070958933444132609458121423532441665475/7348961024267219785312586795071243355958276468283601832489356128419053776338810713867452163379021951747135404653200167132696005312512-99443545913080018765280517413134121042558900927830187386060624719729939658817519544732877046738081360523335122067657278149222767105/114827516004175309145509168672988177436848069816931278632646189506547715255293917404178940052797217996048990697706252611448375083008*%i),y = (-9007199254740991/36028797018963968+(1950115842888491/4503599627370496*%i))],[x = (-109508052829909705116547925230853341256619701780801260692590967334326865694853676246703392813060529228601182328234122975860339/438032211319638477880512880985214910266296653049206842928490407968703137417960805527416000567616340622135126868081102796357632-11854594458708745419018669214849586456808872507985821514587644653319005415682553676203838113357616284863221225474430589891097/27377013207477404867532055061575931891643540815575427683030650498043946088622550345463500035476021288883445429255068924772352*%i),y = (-2251799813685251/4503599627370496+(1950115842888491/2251799813685248*%i))],[x = (-35042576905570854503604469563603164555766308641447057667979085595509166349513575800996805871058515072920575809436455570502958647/62297914498793027965228498629008342793428857322553862105385302466660001766109981230565831191838768444036995821238201286593085440-118545944587088495789038782256753672548535252143747745725756218295632933000730000870568387054869184400141937407331965009086253/121675614255455132744586911384781919518415736958113011924580668880195315949433557090948889046560094617259757463355861887877120*%i),y = (-5066549580791813/9007199254740992+(137117520203097/140737488355328*%i))],[x = (-18372402560668046742433118644452822294122189167370709848146438472255537307638589167787214376309511082671470035647889735736950661118143/36744805121336098926562933975356216779791382341418009162446780642095268881694053569337260816895109758735677023266000835663480026562560+(1988870918261599582368404011923433272794380116652726562536867951551174408633060415790526490561353667567009829629044537945564922359761/2296550320083506182910183373459763548736961396338625572652923790130954305105878348083578801055944359920979813954125052228967501660160*%i)),y = (-9007199254740989/36028797018963968-7800463371553961/18014398509481984*%i)],[x = (-2190161056598100311029161106602915880422355908896494274379686109283951097167301265576913582014044221433808131455625407767109431/3893619656174564247826781164313021424589303582659616381586581404166250110381873826910364449489923027752312238827387580412067840+(6239260241425752071166159118686340829301234625247933470766476096649824338456880311435091731007587801358279216057860718238149/6403979697655533302346679546567469448337670366216474311820035204220806102601766162681520476134741821961039866492413783572480*%i)),y = (-5066549580791823/9007199254740992-8775521292998199/9007199254740992*%i)],[x = (-140170307622284118768763581293936039360297782123716887412749528181402667406807441158171846444806430943152631817212560160287858783/560681230489137251687056487661075085140859715902984758948467722199940015894989831075092480726548915996332962391143811579337768960+(1685986767460800249607721385351953663452374204971016693108767741953938086582040297080870215101111076365764202886718163263433229/3893619656174564247826781164313021424589303582659616381586581404166250110381873826910364449489923027752312238827387580412067840*%i)),y = (-2251799813685249/4503599627370496-7800463371553967/9007199254740992*%i)],[x = 0,y = 0],[x = 1,y = 1/2],[x = 1/2,y = 1],[x = 9/8,y = 9/8]]`
+  - Pair #27: `algsys([(x-x0)^2+(y-y0)^2=r^2,(x-x1)^2+(y-y1)^2=r^2],[x,y])` — expected `[]`, got `[[x = (((1/2*x0)+(1/2*x1))-sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))),y = (((((1/2*(y0^2))-1/2*(y1^2))+(x0*sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))))-(x1*sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))))/(y0-y1))],[x = (((1/2*x0)+(1/2*x1))+sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))),y = (((((1/2*(y0^2))-1/2*(y1^2))-(x0*sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))))+(x1*sqrt(((((((((((((((((((-1/4 * (y0 ^ 4)) + (-1/4 * (y1 ^ 4))) + ((r ^ 2) * (y0 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y0 ^ 2)))) + (1/2 * ((x0 * x1) * (y0 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y0 ^ 2)))) + ((-2) * (((r ^ 2) * y0) * y1))) + (1/2 * (((x0 ^ 2) * y0) * y1))) + (-(((x0 * x1) * y0) * y1))) + (1/2 * (((x1 ^ 2) * y0) * y1))) + ((y0 ^ 3) * y1)) + ((r ^ 2) * (y1 ^ 2))) + (-1/4 * ((x0 ^ 2) * (y1 ^ 2)))) + (1/2 * ((x0 * x1) * (y1 ^ 2)))) + (-1/4 * ((x1 ^ 2) * (y1 ^ 2)))) + (-3/2 * ((y0 ^ 2) * (y1 ^ 2)))) + (y0 * (y1 ^ 3))) / ((((((x0 ^ 2) + (x1 ^ 2)) + (y0 ^ 2)) + (y1 ^ 2)) + ((-2) * (x0 * x1))) + ((-2) * (y0 * y1)))))))/(y0-y1))]]`
+  - Pair #30: `algsys([x^2+y^2-d^2, (x-h)^2+(y-k)^2-s^2], [x,y])` — expected `[]`, got `[[x = ((((((1/2*(h^3))+(1/2*((d^2)*h)))+(1/2*(h*(k^2))))-1/2*(h*(s^2)))/((h^2)+(k^2)))-sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))),y = (((((((1/2*(k^4))+(1/2*((d^2)*(k^2))))+(1/2*((h^2)*(k^2))))-1/2*((k^2)*(s^2)))+((h^3)*sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))))+((h*(k^2))*sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))))/((k^3)+((h^2)*k)))],[x = ((((((1/2*(h^3))+(1/2*((d^2)*h)))+(1/2*(h*(k^2))))-1/2*(h*(s^2)))/((h^2)+(k^2)))+sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))),y = (((((((1/2*(k^4))+(1/2*((d^2)*(k^2))))+(1/2*((h^2)*(k^2))))-1/2*((k^2)*(s^2)))-((h^3)*sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))))-((h*(k^2))*sqrt((((((((((((-1/4 * (k ^ 6)) + (-1/4 * ((d ^ 4) * (k ^ 2)))) + (1/2 * (((d ^ 2) * (h ^ 2)) * (k ^ 2)))) + (-1/4 * ((h ^ 4) * (k ^ 2)))) + (1/2 * ((d ^ 2) * (k ^ 4)))) + (-1/2 * ((h ^ 2) * (k ^ 4)))) + (1/2 * (((d ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * (((h ^ 2) * (k ^ 2)) * (s ^ 2)))) + (1/2 * ((k ^ 4) * (s ^ 2)))) + (-1/4 * ((k ^ 2) * (s ^ 4)))) / (((h ^ 4) + (k ^ 4)) + (2 * ((h ^ 2) * (k ^ 2))))))))/((k^3)+((h^2)*k)))]]`
   - Pair #33: `algsys(
  [y = -1,
   z = 1,
@@ -246,29 +214,30 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   z^2+(8*a*b^2+8*a^2*b)*z+4*a^2*b^2*y+b*(8*a^3*b^4-16*a^4*b^3+8*a^5*b^2)
      +b^2*((-4*a^2*b^4)+8*a^3*b^3-4*a^4*b^2)+(4*a^2-4*a^4)*b^4
      +(8*a^5-8*a^3)*b^3+(4*a^4-4*a^6)*b^2],
- [w,x,y,z])` — expected `[[w = 4,x = ((((-6*a)+(2*(a^2)))+(2*(b^2)))+(b*(-6+(-4*a)))),y = (((((2*(a^2))+(-2*(a^3)))+(-2*(b^3)))+((b^2)*(2+(2*a))))+(b*((8*a)+(2*(a^2))))),z = (((2*(a*(b^3)))+((b^2)*((-2*a)+(-4*(a^2)))))+(b*((-2*(a^2))+(2*(a^3)))))],[w = 4,x = ((((-6*a)+(-2*(a^2)))+(-2*(b^2)))+(b*(-6+(4*a)))),y = (((((2*(a^2))+(2*(a^3)))+(2*(b^3)))+((b^2)*(2+(-2*a))))+(b*((8*a)+(-2*(a^2))))),z = (((-2*(a*(b^3)))+((b^2)*((-2*a)+(4*(a^2)))))+(b*((-2*(a^2))+(-2*(a^3)))))]]`, got `[]`
+ [w,x,y,z])` — expected `[[w = 4,x = ((((-6*a)+(2*(a^2)))+(2*(b^2)))+(b*(-6-4*a))),y = (((((2*(a^2))-2*(a^3))-2*(b^3))+((b^2)*(2+(2*a))))+(b*((8*a)+(2*(a^2))))),z = (((2*(a*(b^3)))+((b^2)*((-2*a)-4*(a^2))))+(b*((-2*(a^2))+(2*(a^3)))))],[w = 4,x = ((((-6*a)-2*(a^2))-2*(b^2))+(b*(-6+(4*a)))),y = (((((2*(a^2))+(2*(a^3)))+(2*(b^3)))+((b^2)*(2-2*a)))+(b*((8*a)-2*(a^2)))),z = (((-2*(a*(b^3)))+((b^2)*((-2*a)+(4*(a^2)))))+(b*((-2*(a^2))-2*(a^3))))]]`, got `[]`
   - Pair #52: `float([%[5],%[6]])` — expected `[[x = 304242012935197/200000000000000,y = -1623688281771977/1000000000000000],[x = -2320134376351/4000000000000,y = 1623688281771977/1000000000000000]]`, got `[[x = -2320134376351/4000000000000,y = 16236882817719773/10000000000000000],[x = 15212100646759847/10000000000000000,y = -16236882817719773/10000000000000000]]`
   - Pair #55: `block([%rnum:0],
-  algsys(eqs:[b*c+a^2-1=0,b*d+a*b=0,c*d+a*c=0,d^2+b*c-1=0],[a,b,c,d]))` — expected `[[a = -sqrt((1 + (-(%r1 * %r2)))),b = %r1,c = %r2,d = sqrt((1 + (-(%r1 * %r2))))],[a = sqrt((1 + (-(%r3 * %r4)))),b = %r3,c = %r4,d = -sqrt((1 + (-(%r3 * %r4))))],[a = 1,b = %r5,c = 0,d = -1],[a = -1,b = %r6,c = 0,d = 1],[a = -1,b = 0,c = 0,d = -1],[a = 1,b = 0,c = 0,d = 1]]`, got `[[a = 1,b = 0,c = 0,d = 1],[a = -1,b = 0,c = 0,d = -1],[a = 1,b = 0,c = %r1,d = -1],[a = -1,b = 0,c = %r2,d = 1],[a = 1,b = %r3,c = 0,d = -1],[a = -1,b = %r4,c = 0,d = 1],[a = %r5,b = %r6,c = ((1+-(%r5^2))/%r6),d = -%r5],[a = 1,b = 0,c = %r7,d = -1],[a = -1,b = 0,c = %r8,d = 1]]`
+  algsys(eqs:[b*c+a^2-1=0,b*d+a*b=0,c*d+a*c=0,d^2+b*c-1=0],[a,b,c,d]))` — expected `[[a = -sqrt((1 + (-(%r1 * %r2)))),b = %r1,c = %r2,d = sqrt((1 + (-(%r1 * %r2))))],[a = sqrt((1 + (-(%r3 * %r4)))),b = %r3,c = %r4,d = -sqrt((1 + (-(%r3 * %r4))))],[a = 1,b = %r5,c = 0,d = -1],[a = -1,b = %r6,c = 0,d = 1],[a = -1,b = 0,c = 0,d = -1],[a = 1,b = 0,c = 0,d = 1]]`, got `[[a = 1,b = 0,c = 0,d = 1],[a = -1,b = 0,c = 0,d = -1],[a = 1,b = 0,c = %r1,d = -1],[a = -1,b = 0,c = %r2,d = 1],[a = 1,b = %r3,c = 0,d = -1],[a = -1,b = %r4,c = 0,d = 1],[a = %r5,b = %r6,c = ((1-(%r5^2))/%r6),d = -%r5],[a = 1,b = 0,c = %r7,d = -1],[a = -1,b = 0,c = %r8,d = 1]]`
   - Pair #56: `block([%rnum:0],
  algsys(eqs:[b*c+a^2,b*d+a*b,c*d+a*c,d^2+b*c],[a,b,c,d]))` — expected `[[a = -sqrt((-(%r1 * %r2))),b = %r1,c = %r2,d = sqrt((-(%r1 * %r2)))],[a = sqrt((-(%r3 * %r4))),b = %r3,c = %r4,d = -sqrt((-(%r3 * %r4)))],[a = 0,b = %r5,c = 0,d = 0]]`, got `[[a = 0,b = 0,c = %r1,d = 0],[a = 0,b = 0,c = %r2,d = 0],[a = 0,b = %r3,c = 0,d = 0],[a = 0,b = %r4,c = 0,d = 0],[a = %r5,b = %r6,c = -((%r5^2)/%r6),d = -%r5],[a = 0,b = 0,c = %r7,d = 0]]`
 
-### `rtest_abs.mac`
+### `rtest_allnummod.mac`
+- **Top unsupported:** `parse:Parse error: Expected ',' or ')' at '\*bigfloato...` (2)
 - **Sample mismatches:**
-  - Pair #30: `abs(zip * x)` — expected `0`, got `(zip*abs(x))`
-  - Pair #41: `abs(conjugate(z))` — expected `abs(z)`, got `abs(conjugate(z))`
-  - Pair #42: `abs(exp(z))` — expected `exp(realpart(z))`, got `exp(z)`
-  - Pair #48: `abs([a]), listarith : true` — expected `[(1+a)]`, got `[abs(a)]`
-  - Pair #52: `(remrule(abs, first(abs_rules)), remrule(abs, second(abs_rules)),0)` — expected `0`, got `ERR(runtime error: second: index out of bounds)`
-  - Pair #58: `'abs(1)` — expected `1`, got `abs(1)`
-  - Pair #59: `'abs(1+x^2)` — expected `(1+(x^2))`, got `abs((1+(x^2)))`
-  - Pair #60: `'abs(abs(x))` — expected `abs(x)`, got `abs(abs(x))`
-  - Pair #61: `ratsubst(x,x^2,abs(1+x^3))` — expected `(1+(x^2))`, got `abs((1 + (x ^ 3)))`
-  - Pair #65: `abs(signum(1/x))` — expected `1`, got `abs(signum((1 / x)))`
+  - Pair #50: `ceiling(max(n,m))` — expected `max(n,m)`, got `ceiling(max(n,m))`
+  - Pair #51: `ceiling(min(n,m))` — expected `min(n,m)`, got `ceiling(min(n,m))`
+  - Pair #54: `ceiling(-x)` — expected `-floor(x)`, got `ceiling(-x)`
+  - Pair #55: `ceiling(-exp(x))` — expected `-floor(exp(x))`, got `ceiling(-exp(x))`
+  - Pair #57: `ceiling(x + 10!) + floor(-x - 10!)` — expected `0`, got `((3628800+ceiling(x))+(-3628800+floor(-x)))`
+  - Pair #58: `ceiling(a/b + 1909) + floor(-a/b - 1909)` — expected `0`, got `((1909+ceiling((a/b)))+(-1909+floor(-(a/b))))`
+  - Pair #60: `floor(x)` — expected `5`, got `floor(x)`
+  - Pair #61: `ceiling(x)` — expected `6`, got `ceiling(x)`
+  - Pair #62: `floor(x+8)` — expected `13`, got `(8+floor(x))`
+  - Pair #63: `ceiling(x+8)` — expected `14`, got `(8+ceiling(x))`
 
 ### `rtest_atan2.mac`
 - **Sample mismatches:**
-  - Pair #30: `atan2(sin(x), cos(x))` — expected `(x+(-2*(%pi*ceiling(((1/2*(-%pi+x))/%pi)))))`, got `atan2(sin(x), cos(x))`
+  - Pair #30: `atan2(sin(x), cos(x))` — expected `(x-2*(%pi*ceiling(((1/2*(-%pi+x))/%pi))))`, got `atan2(sin(x), cos(x))`
   - Pair #39: `integrate(atan2(sin(x),cos(x)),x,0,9*%pi)` — expected `(1/2*(%pi^2))`, got `integrate(atan2(sin(x), cos(x)),x,0,(9*%pi))`
   - Pair #59: `block([ans], 
   assume(equal(x,0)),
@@ -281,119 +250,35 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #65: `integrate(sin(t)*atan2(2*sin(t),1-2*cos(t)),t,0,%pi)` — expected `(1/4*%pi)`, got `integrate((atan2((2 * sin(t)), (1 + ((-2) * cos(t))))*sin(t)),t,0,%pi)`
   - Pair #66: `integrate(atan2(sin(x), cos(x)), x, 0, 9*%pi)` — expected `(1/2*(%pi^2))`, got `integrate(atan2(sin(x), cos(x)),x,0,(9*%pi))`
 
-### `rtest_log.mac`
-- **Top unsupported:** `expected_parse_error` (32), `fn:log` (28), `fn:subst` (6), `parse_error` (6), `fn:close_to` (4), `fn:makelist` (4), `fn:determinant` (3), `cas_none:limit` (1), `defint_unevaluated` (1), `fn:load` (1)
+### `rtest_dot.mac`
 - **Sample mismatches:**
-  - Pair #6: `log([exp(1), exp(2), exp(-2), exp(n), exp(n+2)])` — expected `[1, 2, -2, n, n+2]`, got `ln(matrix([exp(1), exp(2), exp((-2)), exp(n), exp((n + 2)...`
-  - Pair #8: `log([1, 1.0, 1.0b0])` — expected `[0, 0.0, 0.0b0]`, got `ln(matrix([1, 1, 1]))`
-  - Pair #27: `taylor(log(1+x),x,inf,3)` — expected `+log(x)+1/x-1/(2*x^2)+1/(3*x^3)`, got `ln((1 + x))`
-  - Pair #44: `domain` — expected `real`, got `domain`
-  - Pair #45: `logexpand` — expected `true`, got `logexpand`
-  - Pair #95: `integrate(z^(v-1)*log(z),z)` — expected `z^v*log(z)/v-z^v/v^2`, got `integrate(((z ^ (v - 1)) * ln(z)), z)`
-  - Pair #105: `radcan(diff(integrate(1/z*log((a+b*z)/(c+d*z))^2,z), z) -...` — expected `0`, got `(((z * diff(integrate(((ln(((a + (b * z)) / (c + (d * z))...`
+  - Pair #6: `bfloat_approx_equal(1.1 . 1.1b0, 1.21b0)` — expected `true`, got `bfloat_approx_equal(1.21b0,1.21b0)`
+  - Pair #13: `x . dotident` — expected `x`, got `(x.dotident)`
+  - Pair #14: `dotident . x` — expected `x`, got `(dotident.x)`
+  - Pair #15: `x^^0` — expected `dotident`, got `1`
+  - Pair #26: `a . (b - c), dotdistrib : true` — expected `((a.b)-(a.c))`, got `((a.b)+(a.-c))`
+  - Pair #27: `a . (b +  c / 5), dotdistrib : true` — expected `((a.b)+((a.c)/5))`, got `((a.b)+(1/5*(a.c)))`
+  - Pair #37: `expand((vt . a^^(-1) . u+1)^^(-2))` — expected `((((.(vt,(a^^-1),u)^^2)+(2*.(vt,(a^^-1),u)))+1)^^-1)`, got `^^((1+.(vt,^^(a,-1),u)),-2)`
+  - Pair #38: `(a + 1)^^(-1) . (a + 1)^^(-1), expon:2` — expected `((((a^^2)+(2*a))+1)^^-1)`, got `((1+a)^^-2)`
+  - Pair #39: `(a + b)^^2, expand` — expected `((((a^^2)+(a.b))+(b.a))+(b^^2))`, got `^^((a+b),2)`
+  - Pair #40: `(a + b)^^-2, expand` — expected `(((((a^^2)+(a.b))+(b.a))+(b^^2))^^-1)`, got `^^((a+b),-2)`
 
-### `rtest_power.mac`
-- **Top unsupported:** `cas_none:limit` (9), `fn:hgfred` (3), `fn:supcontext` (1), `unsupported:declare` (1)
+### `rtest_elliptic.mac`
+- **Top unsupported:** `parse:Parse error: Expected loop variable after 'for' ...` (1), `parse:Parse error: Unexpected token at '.5) - 0.932315...` (1), `parse:Parse error: Unexpected token at '.5) - 84.70311...` (1), `parse:Parse error: Unexpected token at '.5*%i, .5+.5*%...` (1), `parse:Parse error: Unexpected token at '.5*%i],
+    cl...` (1), `parse:Parse error: Unexpected token at '.5],
+    close...` (1), `parse:Parse error: Unexpected token at '.5b0) - 0.9323...` (1), `parse:Parse error: Unexpected token at '.5b0) - 84.703...` (1), `parse:Parse error: Unexpected token at '.5b0*%i, .5b0+...` (1), `parse:Parse error: Unexpected token at '.5b0*%i],
+    ...` (1)
 - **Sample mismatches:**
-  - Pair #4: `errcatch(0^[0, 0.0, 0.0b0])` — expected `[]`, got `[(0 ^ matrix([0, 0, 0]))]`
-  - Pair #5: `z^[0, 0.0, 0.0b0]` — expected `[1, 1.0, 1.0b0]`, got `(z ^ matrix([0, 0, 0]))`
-  - Pair #7: `z^[1, 1.0, 1.0b0]` — expected `[z, z^1.0, z^1.0b0]`, got `(z ^ matrix([1, 1, 1]))`
-  - Pair #9: `[0, 0.0, 0.0b0]^a` — expected `[0, 0.0, 0.0b0]`, got `(matrix([0, 0, 0]) ^ a)`
-  - Pair #10: `0^[(a+%i),(2+%i)]` — expected `[0,0]`, got `(0 ^ matrix([(a + %i), (2 + %i)]))`
-  - Pair #11: `errcatch([0, 0.0, 0.0b0]^(-a))` — expected `[]`, got `[(matrix([0, 0, 0]) ^ (-a))]`
-  - Pair #14: `errcatch([0, 0.0, 0.0b0]^j)` — expected `[]`, got `[(matrix([0, 0, 0]) ^ j)]`
-  - Pair #15: `errcatch([0, 0.0, 0.0b0]^(%i*(x+y)))` — expected `[]`, got `[(matrix([0, 0, 0]) ^ (%i * (x + y)))]`
-  - Pair #16: `[1, 1.0, 1.0b0]^z` — expected `[1, 1.0, 1.0b0]`, got `(matrix([1, 1, 1]) ^ z)`
-  - Pair #17: `(-1)^[z, j, x, n, odd, even, 2*odd, even+1]` — expected `[(-1)^z, (-1)^j, (-1)^x, (-1)^n, -1, 1, 1, -1]`, got `((-1) ^ matrix([z, j, x, n, odd, even, (2 * odd), (even +...`
-
-### `rtest_sqrt.mac`
-- **Sample mismatches:**
-  - Pair #4: `sqrt([-1, -1.0, -1.0b0])` — expected `[%i,%i,(1b0*%i)]`, got `[%i,%i,sqrt((-1b0))]`
-  - Pair #9: `limit([sqrt(inf), sqrt(-inf), sqrt(minf), sqrt(-minf), sqrt(infinity)])` — expected `[inf,infinity,infinity,inf,infinity]`, got `[inf,infinity,infinity,limit(sqrt((-minf))),infinity]`
-  - Pair #24: `closeto(
-  sqrt(0.5b0),
-  0.707106781186547524400844362104849039284835937688474036588339868995366239b0,
-  1.0b-72)` — expected `true`, got `2.440084436210485b-17`
-  - Pair #26: `closeto(
-  sqrt(0.5b0*%i),
-  0.500000000000000000000000000000000000000000000000000000000000000000000000b0 +
-  0.500000000000000000000000000000000000000000000000000000000000000000000000b0*%i,
-  1.0b-72)` — expected `true`, got `abs((((-5b-1) + (-(5b-1 * %i))) + (sqrt(%i) * sqrt(5b-1))))`
-  - Pair #43: `taylor(sqrt(x), x, inf, 2)` — expected `sqrt(x)`, got `taylor(sqrt(x),x,inf,2)`
-  - Pair #47: `ode2(4*'diff(y,x,2)*x^2+y, y, x)` — expected `y = (sqrt(x)*(%k1+(1/2*(%k2*ln(x)))))`, got `y = ((%k1*sqrt(x))+((%k2*sqrt(x))*ln(x)))`
-  - Pair #49: `ode2('diff(y,x)-'diff(g(x),x)/(2*g(x))*y, y,x)` — expected `y = (%c*sqrt(g(x)))`, got `false`
-  - Pair #50: `ode2('diff(y,x)-('diff(g(x),x)/(2*g(x))+'diff(h(x),x)/h(x))*y, y, x), expand` — expected `y = ((%c*sqrt(g(x)))*h(x))`, got `false`
-  - Pair #68: `sqrt([%i/x, %i/xp, %i/xn, %i/(xn-2), %i/(xp+2)])` — expected `[sqrt((%i / x)),((-1^1/4)/sqrt(xp)),(sqrt((-%i))/sqrt((-xn))),(sqrt((-%i))/sqrt((2 + (-xn)))),((-1^1/4)/sqrt((2 + xp)))]`, got `[sqrt((%i / x)),sqrt((%i / xp)),sqrt((%i / xn)),sqrt((%i / ((-2) + xn))),sqrt((%i / (2 + xp)))]`
-  - Pair #87: `sqrt(exp(2*%pi*%i))` — expected `1`, got `exp((%i * %pi))`
-
-### `rtest_signum.mac`
-- **Top unsupported:** `expected_parse_error` (39), `fn:signum` (27), `parse_error:Syntax { message: "Parsing Failure: ContextError { context: [], cause: None }", remaining: "" }` (22), `fn:map` (4), `fn:rectform` (2), `fn:factor` (1), `fn:facts` (1), `fn:imagpart` (1), `parse_error` (1)
-- **Sample mismatches:**
-  - Pair #64: `integrate(unit_step(x),x)` — expected `(x + abs(x))/2`, got `integrate(unit_step(x), x)`
-  - Pair #65: `integrate(unit_step(x),x)` — expected `(x + abs(x))/2`, got `integrate(unit_step(x), x)`
-  - Pair #66: `integrate(-unit_step(-x),x)` — expected `(abs(x)-x)/2`, got `(-integrate(unit_step((-x)), x))`
-  - Pair #109: `contexts` — expected `[initial, global]`, got `contexts`
-
-### `rtest_maxmin.mac`
-- **Top unsupported:** `expected_parse_error` (47), `fn:max` (24), `fn:min` (8), `fn:newcontext` (7), `fn:compare` (3), `fn:ratsubst` (2), `parse_error` (2), `fn:length` (1), `fn:load` (1), `parse_error:Syntax { message: "Parsing Failure: ContextError { context: [], cause: None }", remaining: " - max(6,x)" }` (1)
-- **Sample mismatches:**
-  - Pair #59: `errcatch(maxmin_effort : 2/3)` — expected `[]`, got `[2/3]`
-  - Pair #60: `is(maxmin_effort = xxx)` — expected `true`, got `unknown`
-  - Pair #62: `is(maxmin_effort = xxx)` — expected `true`, got `unknown`
-  - Pair #113: `values` — expected `[]`, got `values`
-  - Pair #114: `contexts` — expected `[initial,global]`, got `contexts`
-
-### `rtest_allnummod.mac`
-- **Top unsupported:** `expected_parse_error` (78), `fn:floor` (77), `fn:featurep` (73), `fn:ceiling` (56), `fn:max` (47), `fn:min` (40), `fn:rationalize` (30), `parse_error:Syntax { message: "Parsing Failure: ContextError { context: [], cause: None }", remaining: "" }` (22), `fn:charfun` (15), `fn:mod` (12)
-- **Sample mismatches:**
-  - Pair #120: `subst(x=1,p)` — expected `0`, got `p`
-  - Pair #121: `subst(x=5,p)` — expected `1`, got `p`
-  - Pair #124: `subst(x=1/%pi,p)` — expected `1`, got `p`
-  - Pair #125: `subst(x = -1,p)` — expected `0`, got `p`
-  - Pair #126: `subst(x = 1, p)` — expected `0`, got `p`
-  - Pair #127: `subst(x = 0,p)` — expected `1`, got `p`
-  - Pair #520: `block([ratprint : false], ratsimp (bb - dd))` — expected `0`, got `(bb + ((-1) * dd))`
-  - Pair #570: `values` — expected `[]`, got `values`
-  - Pair #571: `contexts` — expected `[initial, global]`, got `contexts`
-
-### `rtest_rules.mac`
-- **Top unsupported:** `parse:Parse error: Expected ',' or ')' at '::= buildq ...` (2)
-- **Sample mismatches:**
-  - Pair #11: `[ra (foobar), ri (17290), rs ("foobar"), rf (17.29), rb (false)]` — expected `[[foobar],1729,foobar1729,17,0]`, got `[[foobar],1729,foobar1729,false,0]`
-  - Pair #12: `[ra (foo + bar), ri (17290.0), rs (foobar), rf (1729), rb (foo (bar))]` — expected `[false,false,false,false,false]`, got `[false,1729,false,false,false]`
-  - Pair #13: `[pa (foobar), pi (17290), ps ("foobar"), pf (1729.0), pb (false)]` — expected `[[aa = foobar],[ii = 17290],[ss = foobar],[ff = 1729],[bb = false]]`, got `[[aa = foobar],[ii = 17290],[ss = "foobar"],false,[bb = false]]`
-  - Pair #14: `[pa (foo + bar), pi (17290.0), ps (foobar), pf (1729), pb (foo (bar))]` — expected `[false,false,false,false,false]`, got `[false,[ii = 17290],false,false,false]`
-  - Pair #18: `[p1 (foo (bar)), p2 (log (u + v) < log (u - v))]` — expected `[[b = bar,a = foo],[y = (u+-v),x = (u+v),f = log]]`, got `[[a = foo,b = bar],[f = log,x = (u+v),y = (u+-v)]]`
-  - Pair #32: `[fb1 (100), fb2 (100), fb3 (100), fb4 (100), fb5 (100), fb6 (100), fb7 (100)]` — expected `[gb(100),gb(100),gb(100),gb(100),gb(100),gb(100),gb(100)]`, got `[gb(100),gb(100),fb3(100),fb4(100),gb(100),fb6(100),fb7(100)]`
-  - Pair #37: `[fc1 (x + y), fc2 (x + y), fc3 (x + y), fc4 (x + y), fc5 (x + y), fc6 (x + y)]` — expected `[gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y))]`, got `[gc((x+y)),fc2((x+y)),fc3((x+y)),fc4((x+y)),fc5((x+y)),fc6((x+y))]`
-  - Pair #40: `L` — expected `[fc1((%i+y)),fc2((%i+y)),fc3((%i+y)),fc4((%i+y)),fc5((%i+y)),fc6((%i+y))]`, got `[gc((%i+y)),fc2((%i+y)),fc3((%i+y)),fc4((%i+y)),fc5((%i+y)),fc6((%i+y))]`
-  - Pair #44: `[f2b1 (100), f2b2 (100), f2b3 (100), f2b4 (100), f2b5 (100), f2b6 (100), f2b7 (100)]` — expected `[gb(100),gb(100),gb(100),gb(100),gb(100),gb(100),gb(100)]`, got `[gb(100),gb(100),f2b3(100),f2b4(100),gb(100),f2b6(100),f2b7(100)]`
-  - Pair #49: `[f2c1 (x + y), f2c2 (x + y), f2c3 (x + y), f2c4 (x + y), f2c5 (x + y), f2c6 (x + y)]` — expected `[gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y))]`, got `[gc((x+y)),f2c2((x+y)),f2c3((x+y)),f2c4((x+y)),f2c5((x+y)),f2c6((x+y))]`
-
-### `rtest_great.mac`
-- **Sample mismatches:**
-  - Pair #10: `orderlessp(l[1],l[2])` — expected `true`, got `false`
-  - Pair #12: `orderlessp(l[1],l[3])` — expected `true`, got `false`
-  - Pair #27: `block([a,b,c,d,M,L,ans],
- [a, b, c, d] : [3, M, M^3, 3^M],
- L : powerset ({a, b, c, d}, 2),
- declare (M, constant),
- ans : maplist (lambda ([p], ?great (first(p), second(p))), L),
- remove(M,constant),
- ans)` — expected `[false,false,false,false,false,false]`, got `[false,false,false,false,false,true]`
-
-### `rtest_round.mac`
-- **Sample mismatches:**
-  - Pair #28: `round(n!)` — expected `(n)!`, got `round((n)!)`
-  - Pair #32: `round(o+1/2)` — expected `(1+o)`, got `o`
-  - Pair #33: `round(o-1/2)` — expected `(-1+o)`, got `o`
-  - Pair #39: `round(x) + round(-x)` — expected `0`, got `(round(x)+round(-x))`
-  - Pair #40: `round(a-b) + round(b-a)` — expected `0`, got `(round((-a+b))+round((a+-b)))`
-  - Pair #69: `truncate(n!)` — expected `(n)!`, got `truncate((n)!)`
-  - Pair #72: `truncate(x) + truncate(-x)` — expected `0`, got `(truncate(x)+truncate(-x))`
-  - Pair #73: `truncate(a-b) + truncate(b-a)` — expected `0`, got `(truncate((-a+b))+truncate((a+-b)))`
-  - Pair #81: `truncate(-x)` — expected `-%pi`, got `truncate(-x)`
-  - Pair #83: `round(-x)` — expected `-sqrt(3)`, got `round(-x)`
+  - Pair #39: `te(jacobi_cd,4)` — expected `0`, got `taylor((-((((sqrt(m)*((jacobi_cn(x,m)*(jacobi_dn(x,m)^2))+((m*jacobi_cn(x,m))*(jacobi_sn(x,m)^2))))/(jacobi_dn(x,m)^2))+(((m*jacobi_cn(x,m))*jacobi_sn(x,m))/(jacobi_dn(x,m)^2)))/(sqrt(m)*((sqrt(m)*jacobi_sd(x,m))+jacobi_nd(x,m))))+jacobi_cd(x,m)),x,0,4)`
+  - Pair #41: `te(jacobi_sd,4)` — expected `0`, got `taylor((((((-((((m*(((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))-((jacobi_dn(x,m)^2)*jacobi_sn(x,m))))*asin((sqrt(m) * jacobi_cd(x, m))))*jacobi_cd(x,m))/(sqrt((1 + (-(m * (jacobi_cd(x, m) ^ 2)))))*(jacobi_dn(x,m)^2)))+((sqrt(m)*(((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))-((jacobi_dn(x,m)^2)*jacobi_sn(x,m))))/(jacobi_dn(x,m)^2)))*jacobi_dn(x,m))-((((m*sqrt((1 + (-(m * (jacobi_cd(x, m) ^ 2))))))*asin((sqrt(m) * jacobi_cd(x, m))))*jacobi_cn(x,m))*jacobi_sn(x,m)))/(sqrt(m)*(1-m)))+jacobi_sd(x,m)),x,0,4)`
+  - Pair #43: `te(jacobi_nd,4)` — expected `0`, got `taylor((-((-(((((1-m)*((jacobi_cn(x,m)*(jacobi_dn(x,m)^2))+((m*jacobi_cn(x,m))*(jacobi_sn(x,m)^2))))*sqrt((1 + (-(jacobi_cd(x, m) ^ 2)))))*acos(jacobi_cd(x, m)))/(jacobi_dn(x,m)^2))+(((1-m)*(-((((((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))-((jacobi_dn(x,m)^2)*jacobi_sn(x,m)))*acos(jacobi_cd(x, m)))*jacobi_cd(x,m))/(sqrt((1 + (-(jacobi_cd(x, m) ^ 2))))*(jacobi_dn(x,m)^2)))-((((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))-((jacobi_dn(x,m)^2)*jacobi_sn(x,m)))/(jacobi_dn(x,m)^2))))*jacobi_sd(x,m)))/(((1-m)*jacobi_sd(x,m))^2))+jacobi_nd(x,m)),x,0,4)`
+  - Pair #44: `te(jacobi_dc,4)` — expected `0`, got `taylor((-((((((jacobi_cn(x,m)^2)*jacobi_dn(x,m))+(jacobi_dn(x,m)*(jacobi_sn(x,m)^2)))/(jacobi_cn(x,m)^2))+((jacobi_dn(x,m)*jacobi_sn(x,m))/(jacobi_cn(x,m)^2)))/(jacobi_nc(x,m)+jacobi_sc(x,m)))+jacobi_dc(x,m)),x,0,4)`
+  - Pair #45: `te(jacobi_nc,4)` — expected `0`, got `taylor((-((((-((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))+((jacobi_dn(x,m)^2)*jacobi_sn(x,m)))/(jacobi_cn(x,m)^2))+((sqrt((1 + (-m)))*(((jacobi_cn(x,m)^2)*jacobi_dn(x,m))+(jacobi_dn(x,m)*(jacobi_sn(x,m)^2))))/(jacobi_cn(x,m)^2)))/(sqrt((1 + (-m)))*((sqrt((1 + (-m)))*jacobi_sc(x,m))+jacobi_dc(x,m))))+jacobi_nc(x,m)),x,0,4)`
+  - Pair #46: `te(jacobi_sc,4)` — expected `0`, got `taylor((-((((-((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))+((jacobi_dn(x,m)^2)*jacobi_sn(x,m)))/(jacobi_cn(x,m)^2))+(((sqrt((1 + (-m)))*jacobi_dn(x,m))*jacobi_sn(x,m))/(jacobi_cn(x,m)^2)))/(sqrt((1 + (-m)))*((sqrt((1 + (-m)))*jacobi_nc(x,m))+jacobi_dc(x,m))))+jacobi_sc(x,m)),x,0,4)`
+  - Pair #47: `ni(jacobi_ns,1,2,1/2)` — expected `true`, got `[(-ln(((-jacobi_cs(1, 1/2)) + jacobi_ds(1, 1/2)))+ln(((-jacobi_cs(2, 1/2)) + jacobi_ds(2, 1/2)))),4783753878070059/4503599627370496]`
+  - Pair #48: `ni(jacobi_ds,1,2,1/2)` — expected `true`, got `[(-ln(((1 + (-jacobi_cn(1, 1/2))) / jacobi_sn(1, 1/2)))+ln(((1 + (-jacobi_cn(2, 1/2))) / jacobi_sn(2, 1/2)))),7119617036014987/9007199254740992]`
+  - Pair #49: `ni(jacobi_cs,1,2,1/2)` — expected `true`, got `[(-ln(((-jacobi_ds(1, 1/2)) + jacobi_ns(1, 1/2)))+ln(((-jacobi_ds(2, 1/2)) + jacobi_ns(2, 1/2)))),5001181627766315/18014398509481984]`
+  - Pair #57: `test_table('carlson_rc, mrc, 2.5b-14)` — expected `[]`, got `[max(max(max(max(max(max(max(max(max(max(max(max(max(max(-1,0b0),0b0),abs((((1.110720734539592b0 + (-1.110720734539592b0 * %i)) + (-(3.141592653589793b0 / 2.82842712474619b0))) + ((3.141592653589793b0 * %i) / 2.82842712474619b0)))),abs((((-1.2260849569072b0) + (3.4471136988768b-1 * %i)) + carlson_rc((-%i), %i)))),0b0),abs((((2.723082249992764b-1 + (-7.7778596920447b-1)) + (-1.022006375603658b0 * %i)) + (-(1.9832484993429b-1 * %i))))),0b0),0b0),1b-16),abs(((((-4.406867935097716b-1) + (-7.853981633974483b-1)) + (3.447113698876767b-1 * %i)) + carlson_rc((-%i), %i)))),0b0),abs((((((-1.840225411672893b-1) + 2.723082249992764b-1) + (-5.93763428037185b-1)) + (-1.022006375603658b0 * %i)) + (-(1.983248499342876b-1 * %i))))),0b0),abs(((-4.406867935097715b-1 * %i) + (-((-8.813735870195431b-1 * 5b-1) * %i))))),[[%i,-1b0],(2.723082249992764b-1+(-1.022006375603658b0*%i)),(7.7778596920447b-1+(1.9832484993429b-1*%i)),abs((((2.723082249992764b-1 + (-7.7778596920447b-1)) + (-1.022006375603658b0 * %i)) + (-(1.9832484993429b-1 * %i))))],[[%i,-1b0],(2.723082249992764b-1+(-1.022006375603658b0*%i)),((1.840225411672893b-1+5.93763428037185b-1)+(1.983248499342876b-1*%i)),abs((((((-1.840225411672893b-1) + 2.723082249992764b-1) + (-5.93763428037185b-1)) + (-1.022006375603658b0 * %i)) + (-(1.983248499342876b-1 * %i))))]]`
 
 ### `rtest_equal.mac`
 - **Sample mismatches:**
@@ -401,128 +286,54 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   - Pair #54: `is(equal(a < b, a <= b))` — expected `false`, got `unknown`
   - Pair #72: `is(equal(set(x,z),set(x)))` — expected `true`, got `unknown`
   - Pair #73: `is(equal(set(x,sqrt(2)), set(z,sqrt(2))))` — expected `true`, got `unknown`
+  - Pair #81: `is(equal(max(x,y,z,8), max(x,8)))` — expected `true`, got `unknown`
   - Pair #97: `is(equal(a < b, b <= b))` — expected `false`, got `unknown`
   - Pair #108: `is(equal(oak,set(burr,red,white)))` — expected `true`, got `unknown`
   - Pair #116: `is(equal(set(1,a,d^2), set(1+a-d,d,a,b,c-a+d,a^2)))` — expected `true`, got `unknown`
   - Pair #119: `is(equal(lambda([], x), lambda([], y)))` — expected `unknown`, got `false`
   - Pair #120: `is(equal(lambda([x], x), lambda([z],z)))` — expected `true`, got `false`
-  - Pair #121: `is(equal(lambda([x], x), lambda([z],z^2)))` — expected `unknown`, got `false`
 
-### `rtestconjugate.mac`
+### `rtest_expintegral.mac`
+- **Top unsupported:** `parse:Parse error: Unexpected token at '.0102132794020...` (1), `parse:Parse error: Unexpected token at '.0199879388539...` (1)
 - **Sample mismatches:**
-  - Pair #67: `conjugate(log(z))` — expected `ln(conjugate(z))`, got `conjugate(ln(z))`
-  - Pair #68: `conjugate(sqrt(z))` — expected `sqrt(conjugate(z))`, got `conjugate(sqrt(z))`
-  - Pair #69: `conjugate(log(5 + z))` — expected `ln((5 + conjugate(z)))`, got `conjugate(ln((5 + z)))`
-  - Pair #72: `conjugate(log(w))` — expected `ln(conjugate(w))`, got `conjugate(ln(w))`
-  - Pair #73: `conjugate(sqrt(w))` — expected `sqrt(conjugate(w))`, got `conjugate(sqrt(w))`
-  - Pair #74: `conjugate(log(7 + w))` — expected `ln((7 + conjugate(w)))`, got `conjugate(ln((7 + w)))`
-  - Pair #87: `conjugate(sum(log(k + %i), k, m, n))` — expected `sum(ln(((-%i) + k)),k,m,n)`, got `sum(ln((%i + k)),k,m,n)`
-  - Pair #88: `conjugate(prod(log(k + %i), k, m, n))` — expected `prod(ln(((-%i) + k)),k,m,n)`, got `prod(ln((%i + k)),k,m,n)`
-  - Pair #100: `conjugate(set())` — expected `{}`, got `conjugate({})`
-  - Pair #101: `conjugate(set(1,2))` — expected `{1,2}`, got `conjugate({1,2})`
-
-### `rtest_scalarp.mac`
-- **Sample mismatches:**
-  - Pair #11: `buggy` — expected `[]`, got `[x < y,x = y]`
-  - Pair #15: `is(verbify(op(determinant(x))) = 'determinant)` — expected `true`, got `false`
-  - Pair #18: `block([matrix_element_add:'f, matrix_element_mult:'g],
-  determinant( matrix([a,b],[c,d]) ) )` — expected `f(f(0,g(1,a,d)),g(-1,b,c))`, got `(-(b*c)+(a*d))`
-
-### `rtestifactor.mac`
-- **Sample mismatches:**
-  - Pair #14: `ev( ifactors(226800), factors_only:true )` — expected `[2,3,5,7]`, got `[[2,4],[3,4],[5,2],[7,1]]`
-
-### `rtest_numth.mac`
-- **Top unsupported:** `expected_parse_error` (9), `lisp:?logxor` (1), `parse:Parse error: Expected ',' or ']' at 'e], [0bf,0b...` (1)
-- **Sample mismatches:**
-  - Pair #39: `( gf_set_data(3, x^91+x^35+x+1), gf_infolist() )` — expected `[3,(((1+x)+(x^35))+(x^91)),x,26183890704263137277674192438430182020124347,26183890704263137277674192438430182020124346]`, got `[3,((((x^91)+(x^35))+x)+1),unknown,26183890704263137277674192438430182020124347,26183890704263137277674192438430182020124346]`
-  - Pair #42: `( gf_set_data(5, x^84+x^41+x^2+1), gf_infolist() )` — expected `[5,(((1+(x^2))+(x^41))+(x^84)),(1+(x^2)),51698788284564229679463043254372678347863256931304931640625,51698788284564229679463043254372678347863256931304931640624]`, got `[5,((((x^84)+(x^41))+(x^2))+1),unknown,51698788284564229679463043254372678347863256931304931640625,51698788284564229679463043254372678347863256931304931640624]`
-  - Pair #43: `( gf_set_data(2, x^102+x^29+1), gf_infolist() )` — expected `[2,((1+(x^29))+(x^102)),(1+x),5070602400912917605986812821504,5070602400912917605986812821503]`, got `[2,(((x^102)+(x^29))+1),unknown,5070602400912917605986812821504,5070602400912917605986812821503]`
-  - Pair #45: `( gf_set_data(8796519617, x^8+3*x^6+x+1), gf_infolist() )` — expected `[8796519617,(((1+x)+(3*(x^6)))+(x^8)),(9+x),35849822058178726610670969179311817327626124038937602048832281182665519944803841,35849822058178726610670969179311817327626124038937602048832281182665519944803840]`, got `[8796519617,((((x^8)+(3*(x^6)))+x)+1),unknown,35849822058178726610670969179311817327626124038937602048832281182665519944803841,35849822058178726610670969179311817327626124038937602048832281182665519944803840]`
-  - Pair #46: `( gf_set_data(3, x^120+x^4-1), gf_infolist() )` — expected `[3,((2+(x^4))+(x^120)),((2+(x^2))+(x^3)),1797010299914431210413179829509605039731475627537851106401,1797010299914431210413179829509605039731475627537851106400]`, got `[3,(((x^120)+(x^4))+2),unknown,1797010299914431210413179829509605039731475627537851106401,1797010299914431210413179829509605039731475627537851106400]`
-  - Pair #108: `( prod : (z - 0), 
-  for i:1 thru 15 do prod : prod*(z - gf_exp(x,i)), 
-  block([modulus:2], polymod(remainder(prod, x^4+x+1))) )` — expected `(z+(z^16))`, got `polymod(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((z^8)+(-8*(z^9)))+(28*(z^10)))+(-56*(z^11)))+(70*(z^12)))+(-56*(z^13)))+(-60*(z^14)))+(-8*(z^15)))+(z^16))+-((x^11)*z))+(-7*((x^12)*z)))+(38*((x^13)*z)))+(218*((x^14)*z)))+(322*((x^15)*z)))+(174*((x^16)*z)))+((x^8)*(z^2)))+(9*((x^9)*(z^2))))+(44*((x^10)*(z^2))))+(160*((x^11)*(z^2))))+(-1161*((x^12)*(z^2))))+(-2780*((x^13)*(z^2))))+(-2104*((x^14)*(z^2))))+(-106*((x^15)*(z^2))))+(-2*((x^6)*(z^3))))+(-18*((x^7)*(z^3))))+(-96*((x^8)*(z^3))))+(-372*((x^9)*(z^3))))+(-1144*((x^10)*(z^3))))+(5840*((x^11)*(z^3))))+(10944*((x^12)*(z^3))))+(3730*((x^13)*(z^3))))+(-4548*((x^14)*(z^3))))+((x^4)*(z^4)))+(14*((x^5)*(z^4))))+(95*((x^6)*(z^4))))+(429*((x^7)*(z^4))))+(1494*((x^8)*(z^4))))+(4249*((x^9)*(z^4))))+(-12442*((x^10)*(z^4))))+(-19149*((x^11)*(z^4))))+(4362*((x^12)*(z^4))))+(20332*((x^13)*(z^4))))+(-4*((x^3)*(z^5))))+(-42*((x^4)*(z^5))))+(-256*((x^5)*(z^5))))+(-1090*((x^6)*(z^5))))+(-3604*((x^7)*(z^5))))+(-9834*((x^8)*(z^5))))+(10156*((x^9)*(z^5))))+(9276*((x^10)*(z^5))))+(-30052*((x^11)*(z^5))))+(-42648*((x^12)*(z^5))))+(6*((x^2)*(z^6))))+(70*((x^3)*(z^6))))+(420*((x^4)*(z^6))))+(1778*((x^5)*(z^6))))+(5798*((x^6)*(z^6))))+(15512*((x^7)*(z^6))))+(9690*((x^8)*(z^6))))+(26116*((x^9)*(z^6))))+(59562*((x^10)*(z^6))))+(50730*((x^11)*(z^6))))+(-4*(x*(z^7))))+(-68*((x^2)*(z^7))))+(-452*((x^3)*(z^7))))+(-1976*((x^4)*(z^7))))+(-6560*((x^5)*(z^7))))+(-17540*((x^6)*(z^7))))+(-35820*((x^7)*(z^7))))+(-61500*((x^8)*(z^7))))+(-64012*((x^9)*(z^7))))+(-31120*((x^10)*(z^7))))+(36*(x*(z^8))))+(322*((x^2)*(z^8))))+(1542*((x^3)*(z^8))))+(5353*((x^4)*(z^8))))+(14628*((x^5)*(z^8))))+(45031*((x^6)*(z^8))))+(63653*((x^7)*(z^8))))+(36763*((x^8)*(z^8))))+(-116*((x^9)*(z^8))))+(-140*(x*(z^9))))+(-848*((x^2)*(z^9))))+(-3180*((x^3)*(z^9))))+(-9098*((x^4)*(z^9))))+(-31750*((x^5)*(z^9))))+(-35358*((x^6)*(z^9))))+(-4332*((x^7)*(z^9))))+(16364*((x^8)*(z^9))))+(308*(x*(z^10))))+(1378*((x^2)*(z^10))))+(4202*((x^3)*(z^10))))+(12536*((x^4)*(z^10))))+(7578*((x^5)*(z^10))))+(-9550*((x^6)*(z^10))))+(-13094*((x^7)*(z^10))))+(-420*(x*(z^11))))+(-1436*((x^2)*(z^11))))+(-1632*((x^3)*(z^11))))+(2924*((x^4)*(z^11))))+(7412*((x^5)*(z^11))))+(4696*((x^6)*(z^11))))+(364*(x*(z^12))))+(-798*((x^2)*(z^12))))+(-2618*((x^3)*(z^12))))+(-2430*((x^4)*(z^12))))+(-524*((x^5)*(z^12))))+(364*(x*(z^13))))+(784*((x^2)*(z^13))))+(336*((x^3)*(z^13))))+(-224*((x^4)*(z^13))))+(-88*(x*(z^14))))+(92*((x^3)*(z^14))))+(-8*(x*(z^15))))+(-8*((x^2)*(z^15))))+(-8*((x^3)*(z^15)))))`
-  - Pair #156: `mod(determinant_by_lu(m, 'generalring), p)` — expected `3`, got `mod(determinant_by_lu(matrix([6,7,11,10],[13,4,13,4],[4,1,13,16],[2,2,2,2]),generalring),17)`
-  - Pair #161: `ef_irreducible_p(x^4+1)` — expected `false`, got `ef_irreducible_p((1+(x^4)))`
-  - Pair #167: `ef_mult(p3, c)` — expected `((4+(102*x))+(129*(x^2)))`, got `ef_mult((((2+x)+(x^2))+(3*(x^3))),ef_l2p([2,4,13,6]))`
-  - Pair #171: `ef_mult(p3, i3)` — expected `1`, got `ef_mult((((2+x)+(x^2))+(3*(x^3))),ef_inv((((2+x)+(x^2))+(3*(x^3)))))`
-
-### `rtestint.mac`
-- **Top unsupported:** `expected_parse_error` (1), `parse:Parse error: Expected ',' or ')' at '::= buildq ...` (1), `parse:Parse error: Expected ',' or ')' at '\-float\-64...` (1)
-- **Sample mismatches:**
-  - Pair #7: `integrate(1/x/sqrt(-x^2+x-1),x)` — expected `-(%i*asinh((-(2/(sqrt(3)*abs(x)))+(x/(sqrt(3)*abs(x))))))`, got `(%i*asinh(((-1+(2/x))/sqrt(3))))`
-  - Pair #42: `ratsimp(diff(integrate(x^4 / (a*x^2 + x + c)^(5/2), x), x) - x^4 / (a*x^2 + x + c)^(5/2))` — expected `0`, got `((((((((((((((((((((((((((((((((((((-1*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^4))*c)*(x^8)))+(-1*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^3))*(c^2))*(x^6))))+(-1*((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^3))*(c^2))*(x^6))))+(-2*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^3))*c)*(x^7))))+(1/4*((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^3))*(x^8))))+(5/3*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*(a^3))*c)*(x^6))))+(-1*((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(c^3))*(x^4))))+(-1*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^2))*(c^2))*(x^5))))+(-1*((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(c^2))*(x^5))))+(2*((((((c+x)+(a*(x^2)))^5/2)*((((c+x)+(a*(x^2)))^3/2)^2))*(a^3))*(x^6))))+(-1*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^2))*c)*(x^6))))+(1/2*((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*c)*(x^6))))+(1/2*((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^2))*(x^7))))+(2/3*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(x^4))))+(5/3*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*(a^2))*(c^2))*(x^4))))+(7/3*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*(a^2))*c)*(x^5))))+(-5/12*(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*(a^2))*(x^6))))+(8/3*(((((((c+x)+(a*(x^2)))^5/2)*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*c)*(x^4))))+(-1/4*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*a)*(c^2))*(x^4))))+(1/2*((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*(c^2))*(x^4))))+(10/3*((((((c+x)+(a*(x^2)))^5/2)*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(x^5))))+(1/2*((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*c)*(x^5))))+(5/16*((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*a)*(x^6))))+(-1/16*(((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*(x^6))))+(2/3*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*a)*(c^2))*(x^3))))+(1/4*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*a)*c)*(x^4))))+(-7/12*(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*a)*(x^5))))+(4/3*(((((((c+x)+(a*(x^2)))^5/2)*((((c+x)+(a*(x^2)))^3/2)^2))*a)*c)*(x^3))))+(7/6*((((((c+x)+(a*(x^2)))^5/2)*((((c+x)+(a*(x^2)))^3/2)^2))*a)*(x^4))))+(1/16*((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*c)*(x^4))))+(-1/16*(((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*c)*(x^4))))+(1/16*(((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(x^5))))+(-1/16*((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*(x^5))))+(-1/6*(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*c)*(x^3))))+(-1/6*((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*(x^4))))/((((((((((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^3))*(c^2))*(x^2))+(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(c^3)))+((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(c^2))*x))+(-1/2*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*c)*(x^2))))+(-1/2*(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*(c^2))))+(-1/2*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*c)*x)))+(1/16*(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*(x^2))))+(1/16*((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*c)))+(1/16*((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*x))))`
-  - Pair #55: `integrate(x^6/(x^2+x+1)^(15/2),x,0,inf)` — expected `2048/6567561`, got `ERR(runtime error: defint: integral is divergent.)`
-  - Pair #61: `integrate(sin(x)/(%e^(%i*x)*(x^2+1)),x,minf,inf)` — expected `((((-1/2*%i)*%pi)*(-1+exp(2)))*exp((-2)))`, got `integrate(((exp((-(%i * x)))*sin(x))/(1+(x^2))),x,minf,inf)`
-  - Pair #62: `integrate(sin(x)/(%e^(2*%i*x)*(x^2+1)),x,minf,inf)` — expected `((((-1/2*%i)*%pi)*(-1+exp(2)))*exp((-3)))`, got `integrate(((exp((((-2) * %i) * x))*sin(x))/(1+(x^2))),x,minf,inf)`
-  - Pair #73: `integrate(x^kj*log(x)/(x+3),x,0,inf)` — expected `((((3^kj)*(-psi[0](-kj)+psi[0]((1+kj))))*beta((1+kj),-kj))+(((3^kj)*beta((1+kj),-kj))*ln(3)))`, got `(((((3^kj)*beta((1+kj),-kj))*ln(3))+-(((3^kj)*beta((1+kj),-kj))*psi(0,-kj)))+(((3^kj)*beta((1+kj),-kj))*psi(0,(1+kj))))`
-  - Pair #74: `integrate(x*exp((kj+1)*x)/(exp(x)+3),x,minf,inf)` — expected `((((3^kj)*(-psi[0](-kj)+psi[0]((1+kj))))*beta((1+kj),-kj))+(((3^kj)*beta((1+kj),-kj))*ln(3)))`, got `(((((3^kj)*beta((1+kj),-kj))*ln(3))+-(((3^kj)*beta((1+kj),-kj))*psi(0,-kj)))+(((3^kj)*beta((1+kj),-kj))*psi(0,(1+kj))))`
-  - Pair #85: `integrate(exp(-s*t)*t^(1/3)*log(t),t,0,inf)` — expected `((((1/3*(((3+-%gamma)+-((1/2*%pi)/sqrt(3)))+(-3/2*ln(3))))*gamma(1/3))/(s^4/3))+-(((1/3*gamma(1/3))*ln(s))/(s^4/3)))`, got `((-(gamma(4/3)*ln(s))+(gamma(4/3)*psi(0,4/3)))/(s^4/3))`
-  - Pair #86: `ratsimp(integrate(1/(x^2-3),x,0,1) - sqrt(3)*log(2-sqrt(3))/6)` — expected `0`, got `((-1/6*(sqrt(3)*ln((2 + (-sqrt(3))))))+integrate((1/(-3+(x^2))),x,0,1))`
-  - Pair #88: `integrate(exp(2*%i*x)/(exp(%i*x)+3),x,0,2*%pi)` — expected `0`, got `((((4*%i)+-(%i*(3+exp(((2 * %i) * %pi)))))+(-3*(%i*ln(4))))+(3*(%i*ln((3 + exp(((2 * %i) * %pi)))))))`
-
-### `rtest_integrate_special.mac`
-- **Sample mismatches:**
-  - Pair #50: `integrate(bessel_j(2,x),x)` — expected `(((x^3)/24)*hypergeometric([(3/2)],[(5/2),3],(-(x^2)/4)))`, got `integrate(bessel_j(2, x), x)`
-  - Pair #52: `integrate(psi[0](x),x)` — expected `log_gamma(x)`, got `integrate(psi[0](x), x)`
-  - Pair #53: `integrate(psi[1](x),x)` — expected `psi[0](x)`, got `integrate(psi[1](x), x)`
-
-### `rtest_limit_gruntz.mac`
-- **Sample mismatches:**
-  - Pair #5: `limit(exp(exp(x - exp(-x))/(1 - 1/x)) - exp(exp(x)), x, inf)` — expected `inf`, got `limit((exp((exp((x + (-exp((-x))))) / (1 + (-(1 / x)))))+-exp(exp(x))),x,inf)`
-  - Pair #11: `limit((x*log(x)*(log(x*exp(x) - x^2))^2)/(log(log(x^2 + 2*exp(exp(3*x^3*log(x)))))), x, inf)` — expected `1/3`, got `limit((((x*ln(x))*(ln(((-(x ^ 2)) + (x * exp(x))))^2))/ln(ln(((x ^ 2) + (2 * exp(exp(((3 * (x ^ 3)) * ln(x))))))))),x,inf)`
-  - Pair #20: `limit(exp((log(log(x + exp(log(x)*log(log(x))))))/(log(log(log(exp(x) + x + log(x)))))), x, inf)` — expected `%e`, got `limit(exp((ln(ln((x + exp((ln(x) * ln(ln(x))))))) / ln(ln(ln(((x + exp(x)) + ln(x))))))),x,inf)`
-  - Pair #22: `limit(exp(exp(exp(x)/(1 - 1/x))) - exp(exp(exp(x)/(1 - 1/x - log(x)^(-log(x))))), x, inf)` — expected `minf`, got `inf`
-  - Pair #23: `limit((exp(exp(-x/(1 + exp(-x))))*exp(-x/(1 + exp(-x/(1 + exp(-x)))))*exp(exp(-x + exp(-x/(1 + exp(-x))))))
-    /(exp(-x/(1 + exp(-x))))^2 - exp(x) + x, x, inf)` — expected `2`, got `limit(((x+(((exp(((2 * x) / (1 + exp((-x)))))*exp((-(x / (1 + exp((-(x / (1 + exp((-x)))))))))))*exp(exp(((-x) + exp((-(x / (1 + exp((-x))))))))))*exp(exp((-(x / (1 + exp((-x)))))))))+-exp(x)),x,inf)`
-  - Pair #27: `limit(exp(x)*(gamma(x + exp(-x)) - gamma(x)), x, inf)` — expected `inf`, got `limit(((-gamma(x)+gamma((x+exp((-x)))))*exp(x)),x,inf)`
-  - Pair #28: `limit(exp(exp(psi[0](psi[0](x))))/x, x, inf)` — expected `exp(-1/2)`, got `0`
-  - Pair #29: `limit(exp(exp(psi[0](log(x))))/x, x, inf)` — expected `exp(-1/2)`, got `0`
-  - Pair #32: `limit(((gamma(x + 1/gamma(x)) - gamma(x))/log(x) - cos(1/x))* x*log(x), x, inf)` — expected `-1/2`, got `limit(((x*(((-gamma(x)+gamma((x+(1/gamma(x)))))/ln(x))+-cos((1 / x))))*ln(x)),x,inf)`
-  - Pair #33: `limit(x * (gamma(x - 1/gamma(x)) - gamma(x) + log(x)), x, inf)` — expected `1/2`, got `limit((x*((-gamma(x)+gamma((x+-(1/gamma(x)))))+ln(x))),x,inf)`
-
-### `rtest_limit_wester.mac`
-- **Sample mismatches:**
-  - Pair #6: `limit(x*log(x)*log(x*exp(x) - x^2)^2/log(log(x^2 + 2*exp(exp(3*x^3*log(x))))),x, inf)` — expected `1/3`, got `limit((((x*ln(x))*(ln(((-(x ^ 2)) + (x * exp(x))))^2))/ln(ln(((x ^ 2) + (2 * exp(exp(((3 * (x ^ 3)) * ln(x))))))))),x,inf)`
-  - Pair #13: `block([ans],
-  assume(x > 0),
-  ans : limit(n^x/(x * product((1 + x/k), k, 1, n)), n, inf),
-  forget(x > 0),
-  ans)` — expected `%gamma`, got `limit(((n^x)/(x*product((1+(x/k)),k,1,n))),n,inf)`
-  - Pair #14: `block([ans],
-  assume(x > 0),
-  ans : limit(x * integrate(exp(-t^2), t, 0, x)/(1 - exp(-x^2)), x, 0),
-  forget(x > 0),
-  ans)` — expected `1`, got `minf`
-
-### `rtest_powerseries.mac`
-- **Sample mismatches:**
-  - Pair #22: `niceindices(powerseries((nz + 1)^n, nz, 0))` — expected `(sum(((nz^i)/beta((1+i),((1+-i)+n))),i,0,inf)/(1+n))`, got `(1+(sum(((nz^i)/beta(((1+-i)+n),(1+i))),i,1,inf)/(1+n)))`
-  - Pair #23: `niceindices(powerseries((nz + 1)^posint, nz, 0))` — expected `(sum(((nz^i)/beta((1+i),((1+-i)+posint))),i,0,posint)/(1+posint))`, got `(1+(sum(((nz^i)/beta(((1+-i)+posint),(1+i))),i,1,inf)/(1+posint)))`
-  - Pair #24: `niceindices(powerseries((nz + 1)^k, nz, 0))` — expected `(sum(((nz^i)/beta((1+i),((1+-i)+k))),i,0,inf)/(1+k))`, got `(1+(sum(((nz^i)/beta(((1+-i)+k),(1+i))),i,1,inf)/(1+k)))`
-  - Pair #25: `niceindices(powerseries((x + 1)^k, x, 0))` — expected `(1+(sum(((x^i)/beta((1+i),((1+-i)+k))),i,1,inf)/(1+k)))`, got `(1+(sum(((x^i)/beta(((1+-i)+k),(1+i))),i,1,inf)/(1+k)))`
-  - Pair #26: `niceindices(powerseries((x + u)^posint, x, 0))` — expected `((x^posint)+(sum((((u^(-i+posint))*(x^i))/beta((1+i),((1+-i)+posint))),i,0,(-1+posint))/(1+posint)))`, got `powerseries(((u+x)^posint),x,0)`
-  - Pair #34: `niceindices(powerseries(1/((1-2*x)*(1-3*x)), x, 0))` — expected `sum((((3^(i+1))-(2^(i+1)))*(x^i)),i,0,inf)`, got `sum(((-2*((x^i)*(2^i)))+(3*((x^i)*(3^i)))),i,0,inf)`
-  - Pair #36: `factor(niceindices(powerseries((x+1)*(x+2)/((x+3)*(x+4)), x, 0)))` — expected `(1/2*(2+sum((((((-1^i)*(3^(-1+-i)))*(4^-i))*(x^i))*(-(3^(2+i))+(4^(1+i)))),i,0,inf)))`, got `((1+(2/3*sum(((-1/3^i)*(x^i)),i,0,inf)))+(-3/2*sum(((-1/4^i)*(x^i)),i,0,inf)))`
-  - Pair #37: `niceindices(powerseries((x+2)*(x+3)/(x^2*(x+1)^k), x, 0)*x^2 -
-            powerseries((x+2)*(x+3)/(x+1)^k, x, 0))` — expected `0`, got `(((((1+x)^-k)*(2+x))*(3+x))+-powerseries(((((1+x)^-k)*(2+x))*(3+x)),x,0))`
-  - Pair #44: `powerseries((1)/((1-2*x)*(1-3*x)), x, 0)` — expected `sum((((3^(i1+1))+(-2*(2^i1)))*(x^i1)),i1,0,inf)`, got `sum(((-2*((x^i1)*(2^i1)))+(3*((x^i1)*(3^i1)))),i1,0,inf)`
-  - Pair #45: `powerseries((1)/(1-x-x^2), x, 0)` — expected `-sum(((x^i2)*((((-2*(2^i2))*((-1+sqrt(5))^(-1+-i2)))/sqrt(5))+-(((2*(-2^i2))*((1+sqrt(5))^(-1+-i2)))/sqrt(5)))),i2,0,inf)`, got `powerseries((1/((1+-x)+-(x^2))),x,0)`
-
-### `rtestsum.mac`
-- **Top unsupported:** `lisp:?dcomp` (1)
-- **Sample mismatches:**
-  - Pair #30: `sum (f(k) + 1, k, 1, n), simpsum` — expected `(n+sum(f(k),k,1,n))`, got `sum((1+f(k)),k,1,n)`
-  - Pair #31: `sum (sin(g(j)) - %pi^j + cos(h(k)) - %e^l, j, 1, m), simpsum` — expected `(((-((-%pi+(%pi^(1+m)))/(-1+%pi))+-(m*exp(l)))+(m*cos(h(k))))+sum(sin(g(j)),j,1,m))`, got `sum((((-(%pi^j)+-exp(l))+cos(h(k)))+sin(g(j))),j,1,m)`
-  - Pair #32: `sum (sum (f(j) + g(k), j, 1, m), k, 1, n), simpsum` — expected `((n*sum(f(j),j,1,m))+(m*sum(g(k),k,1,n)))`, got `sum(sum((f(j)+g(k)),j,1,m),k,1,n)`
-  - Pair #33: `sum (sum (f(j) + g(k) - %pi^l + 2, j, 1, m), k, 1, n), simpsum` — expected `((((2*(m*n))+-(((%pi^l)*m)*n))+(n*sum(f(j),j,1,m)))+(m*sum(g(k),k,1,n)))`, got `sum(sum((((2+-(%pi^l))+f(j))+g(k)),j,1,m),k,1,n)`
-  - Pair #36: `(factsum3 (mt, ej) := sum ((-1)^(k + 1)/(k*mt^k)*sum((1 - l)^k - l^k, l, 1, ej),k,1,inf), t% : taylor (factsum3 (mt, ej), [mt, 0, 3, asymp]))` — expected `(((sum((1+(-2*l)),l,1,ej)/mt)+-((1/2*sum((1+(-2*l)),l,1,ej))/(mt^2)))+((1/3*sum((((1+(-3*l))+(3*(l^2)))+(-2*(l^3))),l,1,ej))/(mt^3)))`, got `sum(((((-1^(1+k))*(mt^-k))*sum((-(l^k)+((1+-l)^k)),l,1,ej))/k),k,1,inf)`
-  - Pair #37: `%, simpsum, ratsimp` — expected `-((1/6*((((ej^2)+(ej^4))+(-3*((ej^2)*mt)))+(6*((ej^2)*(mt^2)))))/(mt^3))`, got `sum(((((-1^(1+k))*(mt^-k))*sum((-(l^k)+((1+-l)^k)),l,1,ej))/k),k,1,inf)`
-  - Pair #38: `taylor (factsum3 (mt, ej), [mt, 0, 3, asymp]), simpsum` — expected `((-1/6*((((ej^2)+(ej^4))+(-3*((ej^2)*mt)))+(6*((ej^2)*(mt^2)))))/(mt^3))`, got `sum(((((-1^(1+k))*(mt^-k))*sum((-(l^k)+((1+-l)^k)),l,1,ej))/k),k,1,inf)`
-  - Pair #39: `(foo: i^2, [sum ('foo, i, 0, 2), sum (foo, i, 0, 2), sum (foo, i, 0, n)])` — expected `[(3*(i^2)),5,sum((i^2),i,0,n)]`, got `[(3*foo),(3*(i^2)),sum((i^2),i,0,n)]`
-  - Pair #48: `(kill (foo), foo (n):= block([aaa,m], modedeclare([m,n], fixnum), m:n, [ aaa[1], aaa[n], aaa[m], aaa[1]+aaa[2], sum(aaa[i],i,1,m) ] ), foo (2))` — expected `[aaa[1],aaa[2],aaa[2],aaa[2]+aaa[1], aaa[2]+aaa[1]]`, got `ERR(runtime error: invalid binary operands: aaa[1], aaa[2])`
-  - Pair #50: `foo (2)` — expected `[aaa[1],aaa[2],aaa[2],aaa[2]+aaa[1], aaa[2]+aaa[1]]`, got `ERR(runtime error: invalid binary operands: aaa[1], aaa[2])`
+  - Pair #70: `expintegral_e(3,z)` — expected `((-1/2*((z^2)*(((1/2*(-ln((-z))+ln(((-1) / z))))+expintegral_ei(-z))+ln(z))))-((-1/2+(1/2*z))*exp((-z))))`, got `expintegral_e(3,z)`
+  - Pair #71: `ratsimp(expintegral_e(3,1/2))` — expected `((1/16*(4+(sqrt(%e)*((((-2*expintegral_ei(-1/2))-ln((-2)))+ln(-1/2))+(2*ln(2))))))*exp(-1/2))`, got `expintegral_e(3,1/2)`
+  - Pair #105: `test_value(
+  expintegral_ci(-0.5b0),
+  -0.177784078806612901335810271070569078090519474812621968666825358b0 + 
+  3.141592653589793238462643383279502884197169399375105820974944592b0*%i,
+  63)` — expected `true`, got `abs((1.77784078806612901335810271070569078090519474812621968666825358b-1 + expintegral_ci(-5b-1))) and 3.141592653589793b0`
+  - Pair #106: `test_value(
+  expintegral_ci(0.5b0),
+   -0.1777840788066129013358102710705690780905194748126219686668253576b0,
+  63)` — expected `true`, got `13877787807814457/500000000000000000000000000000000`
+  - Pair #107: `test_value(
+  expintegral_ci(1.5b0),
+  0.4703563171953998866750821522365605516152327005730752953941674282b0,
+  62.2b0)` — expected `true`, got `5551115123125783/100000000000000000000000000000000`
+  - Pair #108: `test_value(
+  expintegral_ci(1.5b0+%i),
+  0.7839176551092182755417770543442248219437012644680041434724902541b0 - 
+  0.0812194103150585766889706525256841552731980806778019973545925276b0*%i,
+  63)` — expected `true`, got `abs((8.12194103150585766889706525256841552731980806778019973545925276b-2 + (1/2 * (%i * ((-expintegral_ci((1.5b0 + %i))) + expintegral_ci((1.5b0 + (-%i))))))))`
+  - Pair #109: `test_value(
+  expintegral_shi(-0.5b0),
+  -0.5069967498196671958336598759889438002541262223344977802055555029b0,
+  63)` — expected `true`, got `2220446049250313/20000000000000000000000000000000`
+  - Pair #110: `test_value(
+  expintegral_shi(0.5b0),
+  0.5069967498196671958336598759889438002541262223344977802055555029b0,
+  63)` — expected `true`, got `2220446049250313/20000000000000000000000000000000`
+  - Pair #112: `test_value(
+  expintegral_shi(1.5b0+%i),
+  1.405456250564077987167827011345745730833834776665624179949753110b0 + 
+  1.324296049597592107364382165946694647067190542728881672301521998b0*%i,
+  63)` — expected `true`, got `abs(((-1.324296049597592107364382165946694647067190542728881672301521998b0) + (1/2 * (%i * ((-expintegral_shi((1.5b0 + %i))) + expintegral_shi((1.5b0 + (-%i))))))))`
+  - Pair #113: `test_value(
+  expintegral_chi(-0.5b0),
+  -0.052776844956493615913136063326141434972720667981855735042737716b0 + 
+  3.141592653589793238462643383279502884197169399375105820974944592b0*%i,
+  63)` — expected `true`, got `abs((5.2776844956493615913136063326141434972720667981855735042737716b-2 + expintegral_chi(-5b-1))) and 3.141592653589793b0`
 
 ### `rtest_gamma.mac`
 - **Top unsupported:** `parse:Parse error: Unexpected token at '.0024139874554...` (1), `parse:Parse error: Unexpected token at '.5)),
@@ -564,81 +375,27 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   +1.962554212729935112517511210954259433862073952077096690141827718b0*%i),
   1e-14)` — expected `true`, got `if abs((((-1.113409686125898816660447855698856004567493644359072448693599037b0) + (-(1.962554212729935112517511210954259433862073952077096690141827718b0 * %i))) + ((23/10 + %i))!)) < 1/100000000000000 then true else abse`
 
-### `rtest_expintegral.mac`
-- **Top unsupported:** `parse:Parse error: Unexpected token at '.0102132794020...` (1), `parse:Parse error: Unexpected token at '.0199879388539...` (1)
+### `rtest_great.mac`
 - **Sample mismatches:**
-  - Pair #70: `expintegral_e(3,z)` — expected `((-1/2*((z^2)*(((1/2*(-ln((-z))+ln(((-1) / z))))+expintegral_ei(-z))+ln(z))))+-((-1/2+(1/2*z))*exp((-z))))`, got `expintegral_e(3,z)`
-  - Pair #71: `ratsimp(expintegral_e(3,1/2))` — expected `((1/16*(4+(sqrt(%e)*((((-2*expintegral_ei(-1/2))+-ln((-2)))+ln(-1/2))+(2*ln(2))))))*exp(-1/2))`, got `expintegral_e(3,1/2)`
-  - Pair #105: `test_value(
-  expintegral_ci(-0.5b0),
-  -0.177784078806612901335810271070569078090519474812621968666825358b0 + 
-  3.141592653589793238462643383279502884197169399375105820974944592b0*%i,
-  63)` — expected `true`, got `abs((1.77784078806612901335810271070569078090519474812621968666825358b-1 + expintegral_ci(-5b-1))) and 3.141592653589793b0`
-  - Pair #106: `test_value(
-  expintegral_ci(0.5b0),
-   -0.1777840788066129013358102710705690780905194748126219686668253576b0,
-  63)` — expected `true`, got `13877787807814457/500000000000000000000000000000000`
-  - Pair #107: `test_value(
-  expintegral_ci(1.5b0),
-  0.4703563171953998866750821522365605516152327005730752953941674282b0,
-  62.2b0)` — expected `true`, got `5551115123125783/100000000000000000000000000000000`
-  - Pair #108: `test_value(
-  expintegral_ci(1.5b0+%i),
-  0.7839176551092182755417770543442248219437012644680041434724902541b0 - 
-  0.0812194103150585766889706525256841552731980806778019973545925276b0*%i,
-  63)` — expected `true`, got `abs((8.12194103150585766889706525256841552731980806778019973545925276b-2 + (1/2 * (%i * ((-expintegral_ci((1.5b0 + %i))) + expintegral_ci((1.5b0 + (-%i))))))))`
-  - Pair #109: `test_value(
-  expintegral_shi(-0.5b0),
-  -0.5069967498196671958336598759889438002541262223344977802055555029b0,
-  63)` — expected `true`, got `2220446049250313/20000000000000000000000000000000`
-  - Pair #110: `test_value(
-  expintegral_shi(0.5b0),
-  0.5069967498196671958336598759889438002541262223344977802055555029b0,
-  63)` — expected `true`, got `2220446049250313/20000000000000000000000000000000`
-  - Pair #112: `test_value(
-  expintegral_shi(1.5b0+%i),
-  1.405456250564077987167827011345745730833834776665624179949753110b0 + 
-  1.324296049597592107364382165946694647067190542728881672301521998b0*%i,
-  63)` — expected `true`, got `abs(((-1.324296049597592107364382165946694647067190542728881672301521998b0) + (1/2 * (%i * ((-expintegral_shi((1.5b0 + %i))) + expintegral_shi((1.5b0 + (-%i))))))))`
-  - Pair #113: `test_value(
-  expintegral_chi(-0.5b0),
-  -0.052776844956493615913136063326141434972720667981855735042737716b0 + 
-  3.141592653589793238462643383279502884197169399375105820974944592b0*%i,
-  63)` — expected `true`, got `abs((5.2776844956493615913136063326141434972720667981855735042737716b-2 + expintegral_chi(-5b-1))) and 3.141592653589793b0`
-
-### `rtest_elliptic.mac`
-- **Top unsupported:** `parse:Parse error: Expected loop variable after 'for' ...` (1), `parse:Parse error: Unexpected token at '.5) - 0.932315...` (1), `parse:Parse error: Unexpected token at '.5) - 84.70311...` (1), `parse:Parse error: Unexpected token at '.5*%i, .5+.5*%...` (1), `parse:Parse error: Unexpected token at '.5*%i],
-    cl...` (1), `parse:Parse error: Unexpected token at '.5],
-    close...` (1), `parse:Parse error: Unexpected token at '.5b0) - 0.9323...` (1), `parse:Parse error: Unexpected token at '.5b0) - 84.703...` (1), `parse:Parse error: Unexpected token at '.5b0*%i, .5b0+...` (1), `parse:Parse error: Unexpected token at '.5b0*%i],
-    ...` (1)
-- **Sample mismatches:**
-  - Pair #39: `te(jacobi_cd,4)` — expected `0`, got `taylor((-((((sqrt(m)*((jacobi_cn(x,m)*(jacobi_dn(x,m)^2))+((m*jacobi_cn(x,m))*(jacobi_sn(x,m)^2))))/(jacobi_dn(x,m)^2))+(((m*jacobi_cn(x,m))*jacobi_sn(x,m))/(jacobi_dn(x,m)^2)))/(sqrt(m)*((sqrt(m)*jacobi_sd(x,m))+jacobi_nd(x,m))))+jacobi_cd(x,m)),x,0,4)`
-  - Pair #41: `te(jacobi_sd,4)` — expected `0`, got `taylor((((((-((((m*(((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))+-((jacobi_dn(x,m)^2)*jacobi_sn(x,m))))*asin((sqrt(m) * jacobi_cd(x, m))))*jacobi_cd(x,m))/(sqrt((1 + (-(m * (jacobi_cd(x, m) ^ 2)))))*(jacobi_dn(x,m)^2)))+((sqrt(m)*(((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))+-((jacobi_dn(x,m)^2)*jacobi_sn(x,m))))/(jacobi_dn(x,m)^2)))*jacobi_dn(x,m))+-((((m*sqrt((1 + (-(m * (jacobi_cd(x, m) ^ 2))))))*asin((sqrt(m) * jacobi_cd(x, m))))*jacobi_cn(x,m))*jacobi_sn(x,m)))/(sqrt(m)*(1+-m)))+jacobi_sd(x,m)),x,0,4)`
-  - Pair #43: `te(jacobi_nd,4)` — expected `0`, got `taylor((-((-(((((1+-m)*((jacobi_cn(x,m)*(jacobi_dn(x,m)^2))+((m*jacobi_cn(x,m))*(jacobi_sn(x,m)^2))))*sqrt((1 + (-(jacobi_cd(x, m) ^ 2)))))*acos(jacobi_cd(x, m)))/(jacobi_dn(x,m)^2))+(((1+-m)*(-((((((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))+-((jacobi_dn(x,m)^2)*jacobi_sn(x,m)))*acos(jacobi_cd(x, m)))*jacobi_cd(x,m))/(sqrt((1 + (-(jacobi_cd(x, m) ^ 2))))*(jacobi_dn(x,m)^2)))+-((((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))+-((jacobi_dn(x,m)^2)*jacobi_sn(x,m)))/(jacobi_dn(x,m)^2))))*jacobi_sd(x,m)))/(((1+-m)*jacobi_sd(x,m))^2))+jacobi_nd(x,m)),x,0,4)`
-  - Pair #44: `te(jacobi_dc,4)` — expected `0`, got `taylor((-((((((jacobi_cn(x,m)^2)*jacobi_dn(x,m))+(jacobi_dn(x,m)*(jacobi_sn(x,m)^2)))/(jacobi_cn(x,m)^2))+((jacobi_dn(x,m)*jacobi_sn(x,m))/(jacobi_cn(x,m)^2)))/(jacobi_nc(x,m)+jacobi_sc(x,m)))+jacobi_dc(x,m)),x,0,4)`
-  - Pair #45: `te(jacobi_nc,4)` — expected `0`, got `taylor((-((((-((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))+((jacobi_dn(x,m)^2)*jacobi_sn(x,m)))/(jacobi_cn(x,m)^2))+((sqrt((1 + (-m)))*(((jacobi_cn(x,m)^2)*jacobi_dn(x,m))+(jacobi_dn(x,m)*(jacobi_sn(x,m)^2))))/(jacobi_cn(x,m)^2)))/(sqrt((1 + (-m)))*((sqrt((1 + (-m)))*jacobi_sc(x,m))+jacobi_dc(x,m))))+jacobi_nc(x,m)),x,0,4)`
-  - Pair #46: `te(jacobi_sc,4)` — expected `0`, got `taylor((-((((-((m*(jacobi_cn(x,m)^2))*jacobi_sn(x,m))+((jacobi_dn(x,m)^2)*jacobi_sn(x,m)))/(jacobi_cn(x,m)^2))+(((sqrt((1 + (-m)))*jacobi_dn(x,m))*jacobi_sn(x,m))/(jacobi_cn(x,m)^2)))/(sqrt((1 + (-m)))*((sqrt((1 + (-m)))*jacobi_nc(x,m))+jacobi_dc(x,m))))+jacobi_sc(x,m)),x,0,4)`
-  - Pair #47: `ni(jacobi_ns,1,2,1/2)` — expected `true`, got `[(-ln(((-jacobi_cs(1, 1/2)) + jacobi_ds(1, 1/2)))+ln(((-jacobi_cs(2, 1/2)) + jacobi_ds(2, 1/2)))),4783753878070059/4503599627370496]`
-  - Pair #48: `ni(jacobi_ds,1,2,1/2)` — expected `true`, got `[(-ln(((1 + (-jacobi_cn(1, 1/2))) / jacobi_sn(1, 1/2)))+ln(((1 + (-jacobi_cn(2, 1/2))) / jacobi_sn(2, 1/2)))),7119617036014987/9007199254740992]`
-  - Pair #49: `ni(jacobi_cs,1,2,1/2)` — expected `true`, got `[(-ln(((-jacobi_ds(1, 1/2)) + jacobi_ns(1, 1/2)))+ln(((-jacobi_ds(2, 1/2)) + jacobi_ns(2, 1/2)))),5001181627766315/18014398509481984]`
-  - Pair #57: `test_table('carlson_rc, mrc, 2.5b-14)` — expected `[]`, got `[abs((((-1.2260849569072b0) + (3.4471136988768b-1 * %i)) + carlson_rc((-%i), %i))),[[%i,-1b0],(2.723082249992764b-1+(-1.022006375603658b0*%i)),(7.7778596920447b-1+(1.9832484993429b-1*%i)),abs((((2.723082249992764b-1 + (-7.7778596920447b-1)) + (-1.022006375603658b0 * %i)) + (-(1.9832484993429b-1 * %i))))],[[%i,-1b0],(2.723082249992764b-1+(-1.022006375603658b0*%i)),((1.840225411672893b-1+5.93763428037185b-1)+(1.983248499342876b-1*%i)),abs((((((-1.840225411672893b-1) + 2.723082249992764b-1) + (-5.93763428037185b-1)) + (-1.022006375603658b0 * %i)) + (-(1.983248499342876b-1 * %i))))]]`
-
-### `rtest_lambert_w.mac`
-- **Sample mismatches:**
-  - Pair #45: `closeto(generalized_lambert_w(-1,bfloat(-1/%e)+1b-30),
-- 1.000000000000002331643981597126015551421701533827747686376229738168073845444881159b0,
- 1.0b-64)` — expected `true`, got `(-1b0+1.0000000000000023316439815971260155514217015338277476863762297381680738454448812b0)`
-  - Pair #58: `float(generalized_lambert_w(-1, 1/2))` — expected `generalized_lambert_w(-1,1/2)`, got `(-1129579449266803/500000000000000+(-4220960969266197/1000000000000000*%i))`
-
-### `rtest_zeta.mac`
-- **Sample mismatches:**
-  - Pair #15: `limit(zeta(x),x,1,minus)` — expected `minf`, got `inf`
-  - Pair #26: `closeto(abs(zeta(%i)-(0.003300223685324066-0.4181554491413215*%i)), 1.69e-16),numer` — expected `true`, got `39651284972873197/100000000000000000000000000000000`
+  - Pair #10: `orderlessp(l[1],l[2])` — expected `true`, got `false`
+  - Pair #12: `orderlessp(l[1],l[3])` — expected `true`, got `false`
+  - Pair #23: `block([ans1,ans2,ans3], 
+  ans1 : xreduce("+",L), 
+  ans2 : expand(ans1,0,0), 
+  ans3 : expand(ans2,0,0),
+  [ans1,ans2,ans3])` — expected `[(((a*b)+(a^^7))+(%e^(a.b))),(((a*b)+(a^^7))+(%e^(a.b))),(((a*b)+(a^^7))+(%e^(a.b)))]`, got `[(((%e^(a.b))+(a^^7))+(a*b)),(((%e^(a.b))+(a^^7))+(a*b)),(((%e^(a.b))+(a^^7))+(a*b))]`
+  - Pair #27: `block([a,b,c,d,M,L,ans],
+ [a, b, c, d] : [3, M, M^3, 3^M],
+ L : powerset ({a, b, c, d}, 2),
+ declare (M, constant),
+ ans : maplist (lambda ([p], ?great (first(p), second(p))), L),
+ remove(M,constant),
+ ans)` — expected `[false,false,false,false,false,false]`, got `[false,false,false,false,false,true]`
 
 ### `rtest_hstep.mac`
 - **Sample mismatches:**
-  - Pair #32: `integrate(hstep(-x), x, -2, 2)` — expected `2`, got `integrate((1+-hstep(x)),x,-2,2)`
-  - Pair #34: `integrate(hstep(2-x), x, 0, 5)` — expected `2`, got `integrate(hstep((2+-x)),x,0,5)`
+  - Pair #32: `integrate(hstep(-x), x, -2, 2)` — expected `2`, got `integrate((1-hstep(x)),x,-2,2)`
+  - Pair #34: `integrate(hstep(2-x), x, 0, 5)` — expected `2`, got `integrate(hstep((2-x)),x,0,5)`
   - Pair #48: `limit(hstep(x) * cos(x),x,0)` — expected `ind`, got `limit((cos(x)*hstep(x)),x,0)`
   - Pair #49: `limit(hstep(x) * cos(x),x,0,plus)` — expected `1`, got `limit((cos(x)*hstep(x)),x,0,plus)`
   - Pair #50: `limit(hstep(x) * cos(x),x,0,minus)` — expected `0`, got `limit((cos(x)*hstep(x)),x,0,minus)`
@@ -655,42 +412,18 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   remove(z,complex),
   [inpart(ans,0), inpart(ans,1)])` — expected `[hstep,%e^z]`, got `ERR(runtime error: part index 1 out of range)`
 
-### `rtest_sinc.mac`
-- **Sample mismatches:**
-  - Pair #10: `sinc(1.0 + 2.0*%i)` — expected `(354249029802969/250000000000000+(-8743911970021461/10000000000000000*%i))`, got `sinc((1+(2*%i)))`
-  - Pair #11: `sinc(1.0b0 + 3.0b0*%i)` — expected `(2.470968822383473b0+-(2.000225543972226b0*%i))`, got `(2.470968822383473b0+(-2.000225543972226b0*%i))`
-  - Pair #15: `sinc(0.5000001*2.0^(-1075))` — expected `1`, got `sinc((5000001/10000000/(2^1075)))`
-  - Pair #16: `sinc(expand(0.5000001*2.0^(-1075) * (1+%i)))` — expected `1`, got `sinc(((5000001/10000000+(5000001/10000000*%i))/(2^1075)))`
-  - Pair #17: `sinc(1.2 + 3.5b0*%i)` — expected `(2.886489912329489b0+-(3.423637846717706b0*%i))`, got `(2.886489912329489b0+(-3.423637846717707b0*%i))`
-  - Pair #30: `sinc(taylor(x+x^2,x,0,5))` — expected `((((1+(-1/6*(x^2)))+(-1/3*(x^3)))+(-19/120*(x^4)))+(1/30*(x^5)))`, got `sinc((x+(x^2)))`
-  - Pair #45: `polarform(sinc(1 + %i))` — expected `(sqrt(((((-1/2 * (cosh(1) * sin(1))) + (1/2 * (cos(1) * sinh(1)))) ^ 2) + (((1/2 * (cosh(1) * sin(1))) + (1/2 * (cos(1) * sinh(1)))) ^ 2)))*exp((%i * atan((((-1/2 * (cosh(1) * sin(1))) + (1/2 * (cos(1) * sinh(1)))) / ((1/2 * (cosh(1) * sin(1))) + (1/2 * (cos(1) * sinh(1)))))))))`, got `(sqrt(((1/4 * (((cosh(1) * sin(1)) + (cos(1) * sinh(1))) ^ 2)) + (1/4 * (((-(cosh(1) * sin(1))) + (cos(1) * sinh(1))) ^ 2))))*exp((%i * atan((((-(cosh(1) * sin(1))) + (cos(1) * sinh(1))) / ((cosh(1) * sin(1)) + (cos(1) * sinh(1))))))))`
-
-### `rtesthyp.mac`
-- **Top unsupported:** `lisp:?psey` (2)
-- **Sample mismatches:**
-  - Pair #16: `limit(hgfred([1],[],x),x,1)` — expected `infinity`, got `und`
-  - Pair #19: `errcatch(hgfred([xp],[],1))` — expected `[]`, got `[(0^-xp)]`
-  - Pair #20: `errcatch(hgfred([-xn],[],1))` — expected `[]`, got `[(0^xn)]`
-  - Pair #48: `hgfred([-n],[3/2],z)` — expected `(((((-1^n)*(2^((-1/2+n)+(-1/2*(1+(2*n))))))*(n)!)*hermite((1+(2*n)),sqrt(z)))/(sqrt(z)*((1 + (2 * n)))!))`, got `((((1/2*(-1^n))*(n)!)*hermite((1+(2*n)),sqrt(z)))/(sqrt(z)*((1 + (2 * n)))!))`
-  - Pair #59: `hgfred([a],[2*a],x)` — expected `(((((1/2*(16^(1/2*a)))*(x^(1/2+-a)))*exp((1/2 * x)))*bessel_i((1/2*(-1+(2*a))),(1/2*x)))*gamma((1/2*(1+(2*a)))))`, got `(((((1/2*(16^(1/2*a)))*(x^(1/2+-a)))*exp((1/2 * x)))*bessel_i((-1/2+a),(1/2*x)))*gamma((1/2+a)))`
-  - Pair #60: `hgfred([a],[2*a],-x)` — expected `(((((1/2*(16^(1/2*a)))*(x^(1/2+-a)))*exp((-1/2 * x)))*bessel_i((1/2*(-1+(2*a))),(1/2*x)))*gamma((1/2*(1+(2*a)))))`, got `(((((1/2*(16^(1/2*a)))*(x^(1/2+-a)))*exp((-1/2 * x)))*bessel_i((-1/2+a),(-1/2*x)))*gamma((1/2+a)))`
-  - Pair #66: `hgfred([3/2],[1],x)` — expected `((x*((exp((1/2 * x))*bessel_i(0,(1/2*x)))+(exp((1/2 * x))*bessel_i(1,(1/2*x)))))+(exp((1/2 * x))*bessel_i(0,(1/2*x))))`, got `(2*((x*((1/4*((bessel_i(-1,(1/2*x))+bessel_i(1,(1/2*x)))*exp((1/2 * x))))+(1/2*(exp((1/2 * x))*bessel_i(0,(1/2*x))))))+(1/2*(exp((1/2 * x))*bessel_i(0,(1/2*x))))))`
-  - Pair #67: `hgfred([3/2],[2],x)` — expected `((exp((1/2 * x))*bessel_i(0,(1/2*x)))+(exp((1/2 * x))*bessel_i(1,(1/2*x))))`, got `hgfred([3/2],[2],x)`
-  - Pair #68: `hgfred([3/2],[4],x)` — expected `(((x*((-4*(exp((1/2 * x))*bessel_i(0,(1/2*x))))+(4*(exp((1/2 * x))*bessel_i(1,(1/2*x))))))+(16*(exp((1/2 * x))*bessel_i(1,(1/2*x)))))/(x^2))`, got `hgfred([3/2],[4],x)`
-  - Pair #69: `hgfred([-1/2],[1],x)` — expected `((x*(-(exp((1/2 * x))*bessel_i(0,(1/2*x)))+(exp((1/2 * x))*bessel_i(1,(1/2*x)))))+(exp((1/2 * x))*bessel_i(0,(1/2*x))))`, got `hgfred([-1/2],[1],x)`
-
 ### `rtest_hypgeo.mac`
 - **Top unsupported:** `lisp:?psey` (1)
 - **Sample mismatches:**
   - Pair #43: `(assume(i1>0), niceindices(specint(%e^(-s*t)*laguerre(n,t),t)))` — expected `sum((((gamma((i+1))*pochhammer(-n,i))*(s^(-i-1)))/(i!^2)),i,0,n)`, got `((s^-(1+n))*((-1+s)^n))`
   - Pair #49: `(assume(t>0),
  factor(ratsimp(specint(%e^(-s*t)*(1/sqrt(%pi*t)-2*a/sqrt(%pi)*%e^(-a^2*t)
-                            *integrate(%e^(lambda^2),lambda,0,a*sqrt(t))),t))))` — expected `(sqrt(s)/((a^2)+s))`, got `specint((((1/(sqrt(%pi)*sqrt(t)))+-((((2*a)*exp((-((a ^ 2) * t))))*integrate(exp((lambda ^ 2)),lambda,0,(a*sqrt(t))))/sqrt(%pi)))*exp((-(s * t)))),t)`
+                            *integrate(%e^(lambda^2),lambda,0,a*sqrt(t))),t))))` — expected `(sqrt(s)/((a^2)+s))`, got `specint((((1/(sqrt(%pi)*sqrt(t)))-((((2*a)*exp((-((a ^ 2) * t))))*integrate(exp((lambda ^ 2)),lambda,0,(a*sqrt(t))))/sqrt(%pi)))*exp((-(s * t)))),t)`
   - Pair #51: `factor(ratsimp(specint(%e^(-s*t)*(2/(a*sqrt(%pi))*%e^(-a^2*t)
                              *integrate(%e^(lambda^2),lambda,0,a*sqrt(t))),t)))` — expected `(1/(sqrt(s)*((a^2)+s)))`, got `specint(((((2*exp((-((a ^ 2) * t))))*exp((-(s * t))))*integrate(exp((lambda ^ 2)),lambda,0,(a*sqrt(t))))/(sqrt(%pi)*a)),t)`
-  - Pair #64: `laplace(1/sqrt(t)*'hermite(2*n,sqrt(t)),t,s)` — expected `((((2^(2*n))*%pi)*((1+-(1/s))^n))/(sqrt(s)*gamma((-1/2*(-1+(2*n))))))`, got `laplace((hermite((2*n),sqrt(t))/sqrt(t)),t,s)`
-  - Pair #65: `laplace('hermite(2*n+1,sqrt(t)),t,s)` — expected `((((-1/2*(2^(2+(2*n))))*%pi)*((1+-(1/s))^n))/((s^3/2)*gamma((-1/2*(1+(2*n))))))`, got `laplace(hermite(((2*n)+1),sqrt(t)),t,s)`
-  - Pair #71: `factor(radcan(specint(%e^(-s*t)*(k/t)*%e^(-(a+b)/2*t)*bessel_i(k,(a-b)/2*t),t)))` — expected `((((((-1^k)*k)*((-a+b)^k))*((((a+b)+(2*s))+(2*(sqrt((a + s))*sqrt((b + s)))))^-k))*gamma(k))/gamma((1+k)))`, got `((((s+(1/2*(a+b)))+-sqrt((((s + (1/2 * (a + b))) ^ 2) + (-((1/2 * (a + (-b))) ^ 2)))))^k)*((1/2*(a+-b))^-k))`
+  - Pair #64: `laplace(1/sqrt(t)*'hermite(2*n,sqrt(t)),t,s)` — expected `((((2^(2*n))*%pi)*((1-(1/s))^n))/(sqrt(s)*gamma((-1/2*(-1+(2*n))))))`, got `laplace((hermite((2*n),sqrt(t))/sqrt(t)),t,s)`
+  - Pair #65: `laplace('hermite(2*n+1,sqrt(t)),t,s)` — expected `((((-1/2*(2^(2+(2*n))))*%pi)*((1-(1/s))^n))/((s^3/2)*gamma((-1/2*(1+(2*n))))))`, got `laplace(hermite(((2*n)+1),sqrt(t)),t,s)`
+  - Pair #71: `factor(radcan(specint(%e^(-s*t)*(k/t)*%e^(-(a+b)/2*t)*bessel_i(k,(a-b)/2*t),t)))` — expected `((((((-1^k)*k)*((-a+b)^k))*((((a+b)+(2*s))+(2*(sqrt((a + s))*sqrt((b + s)))))^-k))*gamma(k))/gamma((1+k)))`, got `((((s+(1/2*(a+b)))-sqrt((((s + (1/2 * (a + b))) ^ 2) + (-((1/2 * (a + (-b))) ^ 2)))))^k)*((1/2*(a-b))^-k))`
   - Pair #91: `specint(%e^(-s*t)*abs(sin(k*t)),t)` — expected `(1/2*specint((exp((-(s * t)))*abs((-1+exp((((2 * %i) * k) * t))))),t))`, got `specint((exp((-(s * t)))*abs(sin((k * t)))),t)`
   - Pair #92: `factor(ratsimp(specint(%e^(-s*t)*sum((-1)^n*sin(t)
                                       *unit_step(t-n*%pi),n,0,inf),t))),simpsum` — expected `(exp((%pi * s))/((1+(s^2))*(-1+exp((%pi * s)))))`, got `sum((exp((-((%pi * n) * s)))/(1+(s^2))),n,0,inf)`
@@ -699,53 +432,124 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
   ratsimp(exponentialize(
     specint(%e^(-s*t)*k/(2*sqrt(%pi*t^3))*%e^(-k^2/(4*t)),t))))` — expected `exp((-(k * sqrt(s))))`, got `specint(((((1/2*k)*exp(((-1/4 * (k ^ 2)) / t)))*exp((-(s * t))))/(sqrt(%pi)*(t^3/2))),t)`
 
-### `rtestode_zp.mac`
+### `rtest_integrate.mac`
 - **Sample mismatches:**
-  - Pair #2: `eqn: (x^4-x^3)*diff(u(x),x) + 2*x^4*u(x) = x^3/3 + c` — expected `(((-(x^3)+(x^4))*diff(u(x),x,1))+(2*((x^4)*u(x)))) = (c+(1/3*(x^3)))`, got `((2*((x^4)*u(x)))+((-(x^3)+(x^4))*diff(u(x), x))) = (c+(1/3*(x^3)))`
-  - Pair #3: `ans:ode2(eqn,u(x),x)` — expected `u(x) = ((%c+(((1/12*(((6*c)+(-3*(x^2)))+(2*(x^3))))*exp((2 * x)))/(x^2)))*exp(((-2) * (x + ln(((-1) + x))))))`, got `false`
-  - Pair #4: `factor(ans)` — expected `u(x) = (((1/12*((((12*(%c*(x^2)))+(6*(c*exp((2 * x)))))+(-3*((x^2)*exp((2 * x)))))+(2*((x^3)*exp((2 * x))))))*exp(((-2) * x)))/((x^2)*((-1+x)^2)))`, got `false`
-  - Pair #5: `is(ratsimp(ev(eqn,ans,diff)))` — expected `true`, got `false`
-  - Pair #9: `is(ratsimp(ev(eqn,ans,diff)))` — expected `true`, got `false`
-  - Pair #11: `ans:ode2(eqn,y,x)` — expected `y = ((%k2/((b+(a*x))^2))+((%k1*x)/((b+(a*x))^2)))`, got `y = ((%k1/((b+(a*x))/a))+(%k2/(((b+(a*x))/a)^2)))`
-  - Pair #28: `is(ratsimp(ev(eqn,ans,diff)))` — expected `true`, got `false`
+  - Pair #119: `integrate(z*%e^(c*z)/(b+a*z),z)` — expected `(((z*exp((c * z)))/((b*c)+((a*c)*z)))-(b*integrate((exp((c * z))/((((b^2)*c)+(2*(((a*b)*c)*z)))+(((a^2)*c)*(z^2)))),z)))`, got `((exp((c * z))/(a*c))-((((b/a)*exp((-((b * c) / a))))*expintegral_ei(((c*(b+(a*z)))/a)))/a))`
+  - Pair #120: `integrate(z^2*%e^(c*z)/(b+a*z),z)` — expected `((((-z+(c*(z^2)))*exp((c * z)))/((b*(c^2))+((a*(c^2))*z)))-integrate((((-b+((b*c)*z))*exp((c * z)))/((((b^2)*(c^2))+(2*(((a*b)*(c^2))*z)))+(((a^2)*(c^2))*(z^2)))),z))`, got `integrate((((z ^ 2) * exp((c * z))) / (b + (a * z))), z)`
+  - Pair #121: `integrate(z*%e^(c*z)/(b+a*z)^2,z)` — expected `(((z*exp((c * z)))/((((b^2)*c)+(2*(((a*b)*c)*z)))+(((a^2)*c)*(z^2))))+integrate((((-b+(a*z))*exp((c * z)))/(((((b^3)*c)+(3*(((a*(b^2))*c)*z)))+(3*((((a^2)*b)*c)*(z^2))))+(((a^3)*c)*(z^3)))),z))`, got `(((b/a)*((exp((-((b * c) / a)))*expintegral_e(2,-((c*(b+(a*z)))/a)))/(a*(b+(a*z)))))+((exp((-((b * c) / a)))*expintegral_ei(((c*(b+(a*z)))/a)))/(a^2)))`
+  - Pair #122: `integrate(z^2*%e^(c*z)/(b+a*z)^2,z)` — expected `((((z^2)*exp((c * z)))/((((b^2)*c)+(2*(((a*b)*c)*z)))+(((a^2)*c)*(z^2))))-2*(b*integrate(((z*exp((c * z)))/(((((b^3)*c)+(3*(((a*(b^2))*c)*z)))+(3*((((a^2)*b)*c)*(z^2))))+(((a^3)*c)*(z^3)))),z)))`, got `(((exp((c * z))/((a^2)*c))-(((-b^2)*((exp((-((b * c) / a)))*expintegral_e(2,-((c*(b+(a*z)))/a)))/(a*(b+(a*z)))))/(a^2)))+((((-2*b)*exp((-((b * c) / a))))*expintegral_ei(((c*(b+(a*z)))/a)))/(a^3)))`
+  - Pair #123: `integrate(z^3*%e^(c*z)/(b+a*z)^2,z)` — expected `((((((-2*(b*z))-(a*(z^2)))+((a*c)*(z^3)))*exp((c * z)))/((((a*(b^2))*(c^2))+(2*((((a^2)*b)*(c^2))*z)))+(((a^3)*(c^2))*(z^2))))+integrate(((((2*(b^2))+(2*(((b^2)*c)*z)))*exp((c * z)))/(((((a*(b^3))*(c^2))+(3*((((a^2)*(b^2))*(c^2))*z)))+(3*((((a^3)*b)*(c^2))*(z^2))))+(((a^4)*(c^2))*(z^3)))),z))`, got `integrate((((z ^ 3) * exp((c * z))) / ((b + (a * z)) ^ 2)), z)`
+  - Pair #124: `integrate(z^4*%e^(c*z)/(b+a*z)^2,z)` — expected `(integrate((((((((((2*a)*(b^2))*c)-((2*(b^3))*(c^2)))*z)-((2*(b^3))*c))-((4*a)*(b^2)))*(%e^(c*z)))/((((((a^5)*(c^3))*(z^3))+((((3*(a^4))*b)*(c^3))*(z^2)))+((((3*(a^3))*(b^2))*(c^3))*z))+(((a^2)*(b^3))*(c^3)))),z)+((((((-2*(((a^2)*c)*(z^3)))+(((a^2)*(c^2))*(z^4)))+((z^2)*((2*(a^2))-2*((a*b)*c))))+(z*((4*(a*b))+(2*((b^2)*c)))))*exp((c * z)))/(((((a^2)*(b^2))*(c^3))+(2*((((a^3)*b)*(c^3))*z)))+(((a^4)*(c^3))*(z^2)))))`, got `integrate((((z ^ 4) * exp((c * z))) / ((b + (a * z)) ^ 2)), z)`
+  - Pair #126: `integrate(z*%e^(c*z)/(b+a*z^2),z)` — expected `(((z*exp((c * z)))/((b*c)+((a*c)*(z^2))))+integrate((((-b+(a*(z^2)))*exp((c * z)))/((((b^2)*c)+(2*(((a*b)*c)*(z^2))))+(((a^2)*c)*(z^4)))),z))`, got `integrate(((z * exp((c * z))) / (b + (a * (z ^ 2)))), z)`
+  - Pair #128: `integrate(z*%e^(c*z)/(b+a*z^2)^2,z)` — expected `(((z*exp((c * z)))/((((b^2)*c)+(2*(((a*b)*c)*(z^2))))+(((a^2)*c)*(z^4))))+integrate((((-b+(3*(a*(z^2))))*exp((c * z)))/(((((b^3)*c)+(3*(((a*(b^2))*c)*(z^2))))+(3*((((a^2)*b)*c)*(z^4))))+(((a^3)*c)*(z^6)))),z))`, got `integrate(((z * exp((c * z))) / ((b + (a * (z ^ 2))) ^ 2)), z)`
+  - Pair #130: `integrate(z*%e^(d*z)/(c+b*z+a*z^2),z)` — expected `(((z*exp((d * z)))/(((c*d)+((b*d)*z))+((a*d)*(z^2))))+integrate((((-c+(a*(z^2)))*exp((d * z)))/((((((c^2)*d)+(2*(((b*c)*d)*z)))+(2*(((a*b)*d)*(z^3))))+(((a^2)*d)*(z^4)))+((z^2)*(((b^2)*d)+(2*((a*c)*d)))))),z))`, got `integrate(((z * exp((d * z))) / ((c + (b * z)) + (a * (z ^ 2)))), z)`
+  - Pair #132: `integrate(z*%e^(d*z)/(c+b*z+a*z^2)^2,z)` — expected `(((z*exp((d * z)))/((((((c^2)*d)+(2*(((b*c)*d)*z)))+(2*(((a*b)*d)*(z^3))))+(((a^2)*d)*(z^4)))+((z^2)*(((b^2)*d)+(2*((a*c)*d))))))+integrate(((((-c+(b*z))+(3*(a*(z^2))))*exp((d * z)))/((((((((c^3)*d)+(3*(((b*(c^2))*d)*z)))+(3*((((a^2)*b)*d)*(z^5))))+(((a^3)*d)*(z^6)))+((z^4)*((3*((a*(b^2))*d))+(3*(((a^2)*c)*d)))))+((z^3)*(((b^3)*d)+(6*(((a*b)*c)*d)))))+((z^2)*((3*(((b^2)*c)*d))+(3*((a*(c^2))*d)))))),z))`, got `integrate(((z * exp((d * z))) / (((c + (b * z)) + (a * (z ^ 2))) ^ 2)), z)`
 
-### `rtest_dot.mac`
+### `rtest_integrate_special.mac`
 - **Sample mismatches:**
-  - Pair #6: `bfloat_approx_equal(1.1 . 1.1b0, 1.21b0)` — expected `true`, got `bfloat_approx_equal(1.21b0,1.21b0)`
-  - Pair #13: `x . dotident` — expected `x`, got `(x.dotident)`
-  - Pair #14: `dotident . x` — expected `x`, got `(dotident.x)`
-  - Pair #15: `x^^0` — expected `dotident`, got `1`
-  - Pair #26: `a . (b - c), dotdistrib : true` — expected `(.(a,b)+-.(a,c))`, got `(.(a,b)+.(a,-c))`
-  - Pair #37: `expand((vt . a^^(-1) . u+1)^^(-2))` — expected `(((1+(2*.(vt,^^(a,-1),u)))+^^(.(vt,^^(a,-1),u),2))^^-1)`, got `^^((1+.(vt,^^(a,-1),u)),-2)`
-  - Pair #38: `(a + 1)^^(-1) . (a + 1)^^(-1), expon:2` — expected `(((1+(2*a))+^^(a,2))^^-1)`, got `((1+a)^^-2)`
-  - Pair #39: `(a + b)^^2, expand` — expected `(((.(a,b)+.(b,a))+^^(a,2))+^^(b,2))`, got `^^((a+b),2)`
-  - Pair #40: `(a + b)^^-2, expand` — expected `((((.(a,b)+.(b,a))+^^(a,2))+^^(b,2))^^-1)`, got `^^((a+b),-2)`
-  - Pair #41: `(a - b)^^2, expand` — expected `(((-.(a,b)+-.(b,a))+^^(a,2))+^^(b,2))`, got `^^((a+-b),2)`
+  - Pair #50: `integrate(bessel_j(2,x),x)` — expected `(((x^3)/24)*hypergeometric([(3/2)],[(5/2),3],(-(x^2)/4)))`, got `integrate(bessel_j(2, x), x)`
+  - Pair #52: `integrate(psi[0](x),x)` — expected `log_gamma(x)`, got `integrate(psi[0](x), x)`
+  - Pair #53: `integrate(psi[1](x),x)` — expected `psi[0](x)`, got `integrate(psi[1](x), x)`
 
-### `rtest8.mac`
-- **Top unsupported:** `parse:Parse error: Unexpected token at '.05^(x + 1) = ...` (2), `parse:Parse error: Unexpected token at '.329*x^3+.494*...` (2), `expected_parse_error` (1), `parse:Parse error: Unexpected token at '.0529610277865...` (1), `parse:Parse error: Unexpected token at '.2768050783899...` (1)
+### `rtest_lambert_w.mac`
 - **Sample mismatches:**
-  - Pair #6: `ev(x^5-x-1,%)` — expected `-3698248105088453/500000000000000000000`, got `180633430511212591717137103/40564819207303340847894502572032`
-  - Pair #19: `complex_float_approx_equal 
-   (allroots (u^5 + 131*u^3/16 + 45*u/64 + 175/256 = 19*u^4/4 + 369*u^2/64),
-    [u = -0.25, u = 0.5*%i + 1, u = 1 - 0.5*%i, u = 1.25, u = 1.75])` — expected `true`, got `false`
-  - Pair #20: `complex_float_approx_equal
-   (allroots (expand ((v - 5/4)*(v - 7/4*%i)*(v + 1/4*%i)*(v^2 - 2*v + 5/4))),
-    [v = - 0.25*%i,
-     v = 1.25,
-     v = 1.0 - 0.5*%i,
-     v = 0.5*%i + 1.0,
-     v = 1.75*%i])` — expected `true`, got `false`
-  - Pair #21: `reset (float_approx_equal_tolerance)` — expected `[4951760157141521/4951760157141521099596496896]`, got `[float_approx_equal_tolerance]`
-  - Pair #30: `algsys([x^4+1],[x])` — expected `[[x = (-1^1/4)],[x = -((-1^1/4)*%i)],[x = -(-1^1/4)],[x = sqrt((-%i))]]`, got `[[x = sqrt(%i)],[x = -sqrt(%i)],[x = sqrt((-%i))],[x = -sqrt((-%i))]]`
-  - Pair #74: `find_root (find_root (a^2 = x, a, 0, x) = 7, x, 0, 100)` — expected `49`, got `find_root(find_root((a^2) = x,a,0,x) = 7,x,0,100)`
-  - Pair #81: `''(at (expr, z=0.25))` — expected `25`, got `at(find_root((-5+(x^(2*z))),x,0,200),z = 1/4)`
-  - Pair #92: `ev (e1, bu=4)` — expected `[255/4,56621374255883/80000000000000000000000000,31,0]`, got `[1121501860326227/17592186044416,5293/17592186044416,15,0]`
-  - Pair #95: `ev (e2, foo(u)=u^4)` — expected `[2/5,1110223024625157/250000000000000000000000000000,21,0]`, got `[1801439850911423/4503599627370496,36775/4503599627370496,15,0]`
-  - Pair #101: `ev (e4, foo(u)=u)` — expected `[1999999999999999/1000000000000000,2220446049250313/10000000000000000000000000000000,25,0]`, got `[4503599627370497/2251799813685248,1/2251799813685248,15,0]`
+  - Pair #45: `closeto(generalized_lambert_w(-1,bfloat(-1/%e)+1b-30),
+- 1.000000000000002331643981597126015551421701533827747686376229738168073845444881159b0,
+ 1.0b-64)` — expected `true`, got `(-1b0+1.0000000000000023316439815971260155514217015338277476863762297381680738454448812b0)`
+  - Pair #58: `float(generalized_lambert_w(-1, 1/2))` — expected `generalized_lambert_w(-1,1/2)`, got `(-1129579449266803/500000000000000-4220960969266197/1000000000000000*%i)`
+
+### `rtest_laplace.mac`
+- **Top unsupported:** `expected_eval_quote_error` (1), `parse:Parse error: Expected ',' or ')' at '::= buildq ...` (1)
+- **Sample mismatches:**
+  - Pair #25: `(laplace (log (a*u), u, v), ev (if equal (%%, (1/abs(a))*(-1/(v/a)*(log (v/a) + %gamma))) then true else %%, logexpand = super))` — expected `true`, got `if equal(-((%gamma+ln((v / a)))/v),-((%gamma+ln((v / a)))/((v/a)*abs(a)))) then true else %%`
+  - Pair #27: `laplace ('diff (foo (u), u, 2), u, v)` — expected `(((laplace(foo(u),u,v)*(v^2))-(foo(0)*v))-at(diff(foo(u),u,1),u = 0))`, got `((-(v*foo(0))+((v^2)*laplace(foo(u),u,v)))-at(diff(foo(u),u,1),u = 0))`
+  - Pair #28: `laplace ('diff (foo (u), u, 3), u, v)` — expected `((((laplace(foo(u),u,v)*(v^3))-(foo(0)*(v^2)))-(at(diff(foo(u),u,1),u = 0)*v))-at(diff(foo(u),u,2),u = 0))`, got `(((-(v*at(diff(foo(u),u,1),u = 0))-((v^2)*foo(0)))+((v^3)*laplace(foo(u),u,v)))-at(diff(foo(u),u,2),u = 0))`
+  - Pair #29: `laplace ('diff (foo (u), u, n), u, v)` — expected `((laplace(foo(u),u,v)*(v^n))-sum(*(at(diff(foo(u),u,k),u = 0),(v^((n-1)-k))),k,0,(n-1)))`, got `(((v^n)*laplace(foo(u),u,v))-sum(((v^((-1-k)+n))*at(diff(foo(u),u,k),u = 0)),k,0,(-1+n)))`
+  - Pair #46: `laplace (u * foo (u), u, v)` — expected `-'diff('laplace(foo(u),u,v),v)`, got `-diff(laplace(foo(u),u,v),v)`
+  - Pair #48: `laplace (u^3 * foo (u), u, v)` — expected `-'diff('laplace(foo(u),u,v),v,3)`, got `-diff(laplace(foo(u),u,v),v,3)`
+  - Pair #51: `laplace (foo (a * u), u, v)` — expected `((1/a)*at(laplace(foo(u),u,v),v = (v/a)))`, got `(at(laplace(foo(u),u,v),v = (v/a))/a)`
+  - Pair #57: `(laplace ('integrate (erf (w) * sinh (u - w), w, 0, u), u, v), if equal (%%, laplace (erf (u), u, v) * laplace (sinh (u), u, v)) then true else %%)` — expected `true`, got `if equal((((exp((1/4 * (v ^ 2)))*laplace(sinh(u),u,v))*erfc((1/2*v)))/v),(((1-erf((1/2*v)))*exp((1/4 * (v ^ 2))))/(v*(-1+(v^2))))) then true else %%`
+  - Pair #59: `laplace (conjugate (foo (u)), u, v)` — expected `conjugate(at(laplace(foo(u),u,v),v = conjugate(v)))`, got `laplace(foo(u),u,v)`
+  - Pair #60: `laplace (conjugate (erf (u)), u, v)` — expected `(((1-erf((1/2*v)))*exp((1/4 * (v ^ 2))))/v)`, got `laplace(conjugate(erf(u)),u,v)`
+
+### `rtest_limit.mac`
+- **Top unsupported:** `lisp:?foo` (1)
+- **Sample mismatches:**
+  - Pair #36: `limit(atanh(a-1)-log(a)/2,a,0,'plus),logarc:true` — expected `(-1/2*ln(2))`, got `limit((atanh((-1+a))-1/2*ln(a)),a,0,plus)`
+  - Pair #44: `limit((x/log(x))*(x^(1/x)-1),x,inf)` — expected `1`, got `inf`
+  - Pair #104: `limit((%pi*4^N*N!^2)/(2*2^(2*N)*gamma(N+1/2)*gamma(N+3/2)), N, inf)` — expected `(1/2*%pi)`, got `limit((((((1/2*(2^(-2*N)))*(4^N))*%pi)*((N)!^2))/(gamma((1/2+N))*gamma((3/2+N)))),N,inf)`
+  - Pair #120: `limit((%pi*N^(2*N+1)*2^(2*N))/((2*N-1)^(2*N)*(2*%e*N+%e)), N, inf)` — expected `(1/2*%pi)`, got `limit((((((2^(2*N))*%pi)*(N^(1+(2*N))))*((-1+(2*N))^(-2*N)))/(%e+(2*(%e*N)))),N,inf)`
+  - Pair #124: `limit(((expintegral_ei(x)/%e^x)*x-1)*x,x,inf)` — expected `1`, got `minf`
+  - Pair #131: `limit(1/psi[1](x), x, inf)` — expected `inf`, got `limit((1/psi[1](x)),x,inf)`
+  - Pair #139: `gruntz( (erf(x))/sqrt(1-cos(x)) , x, 0, minus)` — expected `((-2*sqrt(2))/sqrt(%pi))`, got `inf`
+  - Pair #140: `gruntz( (erf(x))/sqrt(1-cos(x)) , x, 0, plus)` — expected `((2*sqrt(2))/sqrt(%pi))`, got `inf`
+  - Pair #141: `gruntz( x*(x^(1/x)-1)/log(x), x, inf)` — expected `1`, got `inf`
+  - Pair #142: `gruntz( (x*x^(1/x)-x)/log(x), x, inf)` — expected `1`, got `inf`
+
+### `rtest_limit_gruntz.mac`
+- **Sample mismatches:**
+  - Pair #5: `limit(exp(exp(x - exp(-x))/(1 - 1/x)) - exp(exp(x)), x, inf)` — expected `inf`, got `limit((exp((exp((x + (-exp((-x))))) / (1 + (-(1 / x)))))-exp(exp(x))),x,inf)`
+  - Pair #6: `limit(exp(exp(exp(x + exp(-x)))) / exp(exp(exp(x))), x, inf)` — expected `inf`, got `limit((exp((-exp(exp(x))))*exp(exp(exp((x + exp((-x))))))),x,inf)`
+  - Pair #11: `limit((x*log(x)*(log(x*exp(x) - x^2))^2)/(log(log(x^2 + 2*exp(exp(3*x^3*log(x)))))), x, inf)` — expected `1/3`, got `limit((((x*ln(x))*(ln(((-(x ^ 2)) + (x * exp(x))))^2))/ln(ln(((x ^ 2) + (2 * exp(exp(((3 * (x ^ 3)) * ln(x))))))))),x,inf)`
+  - Pair #20: `limit(exp((log(log(x + exp(log(x)*log(log(x))))))/(log(log(log(exp(x) + x + log(x)))))), x, inf)` — expected `%e`, got `limit(exp((ln(ln((x + exp((ln(x) * ln(ln(x))))))) / ln(ln(ln(((x + exp(x)) + ln(x))))))),x,inf)`
+  - Pair #22: `limit(exp(exp(exp(x)/(1 - 1/x))) - exp(exp(exp(x)/(1 - 1/x - log(x)^(-log(x))))), x, inf)` — expected `minf`, got `inf`
+  - Pair #23: `limit((exp(exp(-x/(1 + exp(-x))))*exp(-x/(1 + exp(-x/(1 + exp(-x)))))*exp(exp(-x + exp(-x/(1 + exp(-x))))))
+    /(exp(-x/(1 + exp(-x))))^2 - exp(x) + x, x, inf)` — expected `2`, got `limit(((x+(((exp(((2 * x) / (1 + exp((-x)))))*exp((-(x / (1 + exp((-(x / (1 + exp((-x)))))))))))*exp(exp(((-x) + exp((-(x / (1 + exp((-x))))))))))*exp(exp((-(x / (1 + exp((-x)))))))))-exp(x)),x,inf)`
+  - Pair #27: `limit(exp(x)*(gamma(x + exp(-x)) - gamma(x)), x, inf)` — expected `inf`, got `limit(((-gamma(x)+gamma((x+exp((-x)))))*exp(x)),x,inf)`
+  - Pair #28: `limit(exp(exp(psi[0](psi[0](x))))/x, x, inf)` — expected `exp(-1/2)`, got `0`
+  - Pair #29: `limit(exp(exp(psi[0](log(x))))/x, x, inf)` — expected `exp(-1/2)`, got `0`
+  - Pair #32: `limit(((gamma(x + 1/gamma(x)) - gamma(x))/log(x) - cos(1/x))* x*log(x), x, inf)` — expected `-1/2`, got `limit(((x*(((-gamma(x)+gamma((x+(1/gamma(x)))))/ln(x))-cos((1 / x))))*ln(x)),x,inf)`
+
+### `rtest_limit_wester.mac`
+- **Sample mismatches:**
+  - Pair #6: `limit(x*log(x)*log(x*exp(x) - x^2)^2/log(log(x^2 + 2*exp(exp(3*x^3*log(x))))),x, inf)` — expected `1/3`, got `limit((((x*ln(x))*(ln(((-(x ^ 2)) + (x * exp(x))))^2))/ln(ln(((x ^ 2) + (2 * exp(exp(((3 * (x ^ 3)) * ln(x))))))))),x,inf)`
+  - Pair #13: `block([ans],
+  assume(x > 0),
+  ans : limit(n^x/(x * product((1 + x/k), k, 1, n)), n, inf),
+  forget(x > 0),
+  ans)` — expected `%gamma`, got `limit(((n^x)/(x*product((1+(x/k)),k,1,n))),n,inf)`
+  - Pair #14: `block([ans],
+  assume(x > 0),
+  ans : limit(x * integrate(exp(-t^2), t, 0, x)/(1 - exp(-x^2)), x, 0),
+  forget(x > 0),
+  ans)` — expected `1`, got `minf`
+
+### `rtest_log.mac`
+- **Top unsupported:** `load(functs)` (1)
+- **Sample mismatches:**
+  - Pair #9: `log(-1),lognegint` — expected `(%i*%pi)`, got `ln((-1))`
+  - Pair #10: `log(-1.0)-float(%i*%pi)` — expected `0`, got `((-3141592653589793/1000000000000000*%i)+ln((-1)))`
+  - Pair #11: `log(-1.0b0)-bfloat(%i*%pi)` — expected `0b0`, got `(-(3.141592653589793b0*%i)+ln((-1b0)))`
+  - Pair #13: `log(-%e),lognegint, logexpand:all` — expected `(1+(%i*%pi))`, got `ln((-%e))`
+  - Pair #14: `log(-%e),rectform` — expected `(1+(%i*%pi))`, got `ln((-%e))`
+  - Pair #15: `log(%i),rectform` — expected `((1/2*%i)*%pi)`, got `ln(%i)`
+  - Pair #16: `log(-%i),rectform` — expected `((-1/2*%i)*%pi)`, got `ln((-%i))`
+  - Pair #17: `limit(log([inf,minf,infinity]))` — expected `[inf,infinity,infinity]`, got `[inf,limit(ln(minf)),limit(ln(infinity))]`
+  - Pair #19: `conjugate(log(x+%i*y))` — expected `conjugate(log((x+(%i*y))))`, got `ln((x + (-(%i * y))))`
+  - Pair #22: `conjugate(log(-10+%i*y))` — expected `conjugate(log((-10+(%i*y))))`, got `ln(((-10) + (-(%i * y))))`
+
+### `rtest_maxmin.mac`
+- **Top unsupported:** `load(unwind_protect)` (1)
+- **Sample mismatches:**
+  - Pair #4: `limit(min(x^a,x^(2*a))-x^a,a,inf)` — expected `0`, got `limit((-(x^a)+min((x^a),(x^(2*a)))),a,inf)`
+  - Pair #37: `max(-inf,minf)` — expected `-inf`, got `minf`
+  - Pair #38: `compare(max(1,%i)-%i,0)` — expected `notcomparable`, got `compare((-%i+max(1,%i)),0)`
+  - Pair #39: `is(equal(max(1,%i),0))` — expected `false`, got `unknown`
+  - Pair #40: `sign(max(7,x) - max(6,x))` — expected `pz`, got `pnz`
+  - Pair #44: `compare(minf,1/(q-1))` — expected `<`, got `compare(minf,(1/(-1+q)))`
+  - Pair #45: `compare(1/(q-1),minf)` — expected `>`, got `compare((1/(-1+q)),minf)`
+  - Pair #46: `ratsubst(a,b,min(a,b))` — expected `a`, got `min(a,a)`
+  - Pair #47: `ratsubst(a,b,max(a,b))` — expected `a`, got `max(a,a)`
+  - Pair #52: `max(a+b,c)` — expected `(a+b)`, got `max((a+b),c)`
 
 ### `rtest_nfloat.mac`
+- **Top unsupported:** `load(hypergeometric)` (1)
 - **Sample mismatches:**
+  - Pair #2: `close_p(nfloat(sqrt(3), [], 10), 1.7320508075688772, 10)` — expected `true`, got `close_p(3900231685776981/2251799813685248,4330127018922193/2500000000000000,10)`
+  - Pair #5: `close_p(nfloat(4/5,[],10), 0.8d0,10)` — expected `true`, got `close_p(3602879701896397/4503599627370496,4/5,10)`
+  - Pair #6: `close_p(nfloat(4/5,[], 42), 8.0b-1, 41)` — expected `true`, got `close_p(8b-1,8b-1,41)`
+  - Pair #10: `close_p(nfloat(sin(6),[], 20), (block([fpprec : 20], bfloat(sin(6)))), 20)` — expected `true`, got `close_p(-2.7941549819892587281b-1,-2.7941549819892587281b-1,20)`
+  - Pair #11: `close_p(nfloat(x*cos(x),[x= 6.7], 10), (block([fpprec : 10], bfloat(6.7b0 * cos(6.7b0)))), 10)` — expected `true`, got `close_p(215552379359103/35184372088832,6.126367093b0,10)`
   - Pair #12: `every(lambda([a,b], close_p(a,b,5)), nfloat([7.03!, exp(3.08), cos(9.13)], [], 5),
     [5354.48837930151,21.75840239619708,-0.95686667438726])` — expected `true`, got `unknown`
   - Pair #13: `string(nfloat(a < b, [a = 3, b = 5], 28))` — expected `3.0b0 < 5.0b0`, got `3b0 < 5b0`
@@ -756,10 +560,387 @@ Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstrea
 2.133063058316276022b0-3.426963992701597692b0*%i,6.283668414956201133b-1-2.68443764645675033b-1*%i,-
 1.119096519392880926b0*%i-2.633126796132956158b-1,1.560007670336818004b0-4.142419418455600467b-1*%i,
 3.940482433774016247b-1-1.354653476519420094b0*%i,1.502038751933996562b0*%i+4.876895240070315755b-1,
-1.083106802787865044b0-1.502038751933996562b0*%i])` — expected `true`, got `false`
-  - Pair #20: `block([fpprec : 58], close_p(nfloat(acosh(x), [x = 28.07b0 + %i * 22/7], 42),
-  bfloat(acosh(28.07b0 + %i * 22/7)), 40))` — expected `true`, got `unknown`
-  - Pair #22: `(declare(x,complex), nfloat(conjugate(x),[x = 1.3 + %i],10))` — expected `(13/10+-%i)`, got `(1.3b0+-(1b0*%i))`
-  - Pair #25: `nfloat(map('rhs, solve(x^3 + x + 1,x)),[], 10)` — expected `[(341163901914009/1000000000000000+(-1161541399997251/1000000000000000*%i)),(341163901914009/1000000000000000+(1161541399997251/1000000000000000*%i)),-341163901914009/500000000000000]`, got `[((-1.035758375610719721986668391524036843550383538503514022627787604873960356592702762383336372738533810615631865744885888269583767538461994223109296421768593830885195712653866746139916794453509228256461178968287753963071658194693837045518466316587357991183562086395027005235749198400308016324617142101914645632930798602984276430431102713576570846120312116477262244106381089208809377868082591983651299189734495920393954561370361430270666024671389925913882769047909845761660855171840246504240316330395959604134599802384915304623506248939639152839149866854575484321419471767614730394663432199503013276500803956593556108841847039774430418162588789759808813970959763687580868534289436889466579768449224357297556390838844105772440119041618634982610291446838164141504298080084610635135686825150861364679613244555713418542896474890430901496760520660975314620308853600646018485510616002106364184043753304754771424178122306082583807390228880334894846384007374582936868951813379987830468476546800747721692797172437b0^3.333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333b-1)+3.294523380492985168598940981187774481520564489052687294914068203055971549627447670109788011293130131503013343068553684689954927790590971621638832554494387064861512835464156430486286833192518533351392638023820373452261716876888838139989347412117530064391194087867087844471020412180274529155105186359501349325897017316759979876303322012172896468986371098174697558410625748906952873425202705589488030072962811065554872148424425494375750184679818192053406669366968522486784829282013373523433474768685432616761219624358965687975437155329679607038033568657435808285343926065907219773792231796845793814271162545969925478043473240539130605131902390786390462090194227106587460382605390299620013132140617480039193895098713689332809186956490178740048170897193879204809754424861758338935949583200664305264905041695942662420328526144923642490295569938695842615519851084781680620856132513735901867221399730789151918401240634500433966355855379138189607195117763346766226076687943189087812311789696038183945116888734b-1),(((-5b-1+(-5b-1*(%i*1.732050807568877293527446341505872366942805253810380628055806979451933016908800037081146186757248575675626141415406703029969945094998952478811655512094373648528093231902305582067974820101084674923265015312343266903322886650672254668921837971227047131660367861588019049986537379859389467650347506576050756618348129606100947602187190325083145829523959832997789824508288714463832917347224163984587855397667958063818353666110843173780894378316102088305524901670023520711144288695990956365797087168498072899493296484283020786408603988738697537582317317831395992983007838702877053913369563312103707264019249106768231199288375641141422016742752102372994270831059898459475987664288897796147837958390228854852903576033852808064381972344661059689722872865264153822664698420021195484155278441181286534507035191650016689294415480846071277143999762926834629577438361895110127148638746976545982451788550975379013880664961911962222957110555242923723192197738262561631468842032853716682938649611917049738836395495938b0)))*(-1.035758375610719721986668391524036843550383538503514022627787604873960356592702762383336372738533810615631865744885888269583767538461994223109296421768593830885195712653866746139916794453509228256461178968287753963071658194693837045518466316587357991183562086395027005235749198400308016324617142101914645632930798602984276430431102713576570846120312116477262244106381089208809377868082591983651299189734495920393954561370361430270666024671389925913882769047909845761660855171840246504240316330395959604134599802384915304623506248939639152839149866854575484321419471767614730394663432199503013276500803956593556108841847039774430418162588789759808813970959763687580868534289436889466579768449224357297556390838844105772440119041618634982610291446838164141504298080084610635135686825150861364679613244555713418542896474890430901496760520660975314620308853600646018485510616002106364184043753304754771424178122306082583807390228880334894846384007374582936868951813379987830468476546800747721692797172437b0^3.333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333b-1))+((-5b-1+(5b-1*(%i*1.732050807568877293527446341505872366942805253810380628055806979451933016908800037081146186757248575675626141415406703029969945094998952478811655512094373648528093231902305582067974820101084674923265015312343266903322886650672254668921837971227047131660367861588019049986537379859389467650347506576050756618348129606100947602187190325083145829523959832997789824508288714463832917347224163984587855397667958063818353666110843173780894378316102088305524901670023520711144288695990956365797087168498072899493296484283020786408603988738697537582317317831395992983007838702877053913369563312103707264019249106768231199288375641141422016742752102372994270831059898459475987664288897796147837958390228854852903576033852808064381972344661059689722872865264153822664698420021195484155278441181286534507035191650016689294415480846071277143999762926834629577438361895110127148638746976545982451788550975379013880664961911962222957110555242923723192197738262561631468842032853716682938649611917049738836395495938b0)))*3.294523380492985168598940981187774481520564489052687294914068203055971549627447670109788011293130131503013343068553684689954927790590971621638832554494387064861512835464156430486286833192518533351392638023820373452261716876888838139989347412117530064391194087867087844471020412180274529155105186359501349325897017316759979876303322012172896468986371098174697558410625748906952873425202705589488030072962811065554872148424425494375750184679818192053406669366968522486784829282013373523433474768685432616761219624358965687975437155329679607038033568657435808285343926065907219773792231796845793814271162545969925478043473240539130605131902390786390462090194227106587460382605390299620013132140617480039193895098713689332809186956490178740048170897193879204809754424861758338935949583200664305264905041695942662420328526144923642490295569938695842615519851084781680620856132513735901867221399730789151918401240634500433966355855379138189607195117763346766226076687943189087812311789696038183945116888734b-1)),(((-5b-1+(5b-1*(%i*1.732050807568877293527446341505872366942805253810380628055806979451933016908800037081146186757248575675626141415406703029969945094998952478811655512094373648528093231902305582067974820101084674923265015312343266903322886650672254668921837971227047131660367861588019049986537379859389467650347506576050756618348129606100947602187190325083145829523959832997789824508288714463832917347224163984587855397667958063818353666110843173780894378316102088305524901670023520711144288695990956365797087168498072899493296484283020786408603988738697537582317317831395992983007838702877053913369563312103707264019249106768231199288375641141422016742752102372994270831059898459475987664288897796147837958390228854852903576033852808064381972344661059689722872865264153822664698420021195484155278441181286534507035191650016689294415480846071277143999762926834629577438361895110127148638746976545982451788550975379013880664961911962222957110555242923723192197738262561631468842032853716682938649611917049738836395495938b0)))*(-1.035758375610719721986668391524036843550383538503514022627787604873960356592702762383336372738533810615631865744885888269583767538461994223109296421768593830885195712653866746139916794453509228256461178968287753963071658194693837045518466316587357991183562086395027005235749198400308016324617142101914645632930798602984276430431102713576570846120312116477262244106381089208809377868082591983651299189734495920393954561370361430270666024671389925913882769047909845761660855171840246504240316330395959604134599802384915304623506248939639152839149866854575484321419471767614730394663432199503013276500803956593556108841847039774430418162588789759808813970959763687580868534289436889466579768449224357297556390838844105772440119041618634982610291446838164141504298080084610635135686825150861364679613244555713418542896474890430901496760520660975314620308853600646018485510616002106364184043753304754771424178122306082583807390228880334894846384007374582936868951813379987830468476546800747721692797172437b0^3.333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333b-1))+((-5b-1+(-5b-1*(%i*1.732050807568877293527446341505872366942805253810380628055806979451933016908800037081146186757248575675626141415406703029969945094998952478811655512094373648528093231902305582067974820101084674923265015312343266903322886650672254668921837971227047131660367861588019049986537379859389467650347506576050756618348129606100947602187190325083145829523959832997789824508288714463832917347224163984587855397667958063818353666110843173780894378316102088305524901670023520711144288695990956365797087168498072899493296484283020786408603988738697537582317317831395992983007838702877053913369563312103707264019249106768231199288375641141422016742752102372994270831059898459475987664288897796147837958390228854852903576033852808064381972344661059689722872865264153822664698420021195484155278441181286534507035191650016689294415480846071277143999762926834629577438361895110127148638746976545982451788550975379013880664961911962222957110555242923723192197738262561631468842032853716682938649611917049738836395495938b0)))*3.294523380492985168598940981187774481520564489052687294914068203055971549627447670109788011293130131503013343068553684689954927790590971621638832554494387064861512835464156430486286833192518533351392638023820373452261716876888838139989347412117530064391194087867087844471020412180274529155105186359501349325897017316759979876303322012172896468986371098174697558410625748906952873425202705589488030072962811065554872148424425494375750184679818192053406669366968522486784829282013373523433474768685432616761219624358965687975437155329679607038033568657435808285343926065907219773792231796845793814271162545969925478043473240539130605131902390786390462090194227106587460382605390299620013132140617480039193895098713689332809186956490178740048170897193879204809754424861758338935949583200664305264905041695942662420328526144923642490295569938695842615519851084781680620856132513735901867221399730789151918401240634500433966355855379138189607195117763346766226076687943189087812311789696038183945116888734b-1))]`
-  - Pair #26: `nfloat([acos(x), asin(x), atan(x), acosh(x), asinh(x), atanh(x)], [x=0.12],10)` — expected `[7252532222000543/5000000000000000,6014494119739403/50000000000000000,2388578520366769/20000000000000000,(14505064444001083/10000000000000000*%i),11971385039877737/100000000000000000,6029051420422201/50000000000000000]`, got `[408281267656177/281474976710656,4333899756236867/36028797018963968,8605761067415161/72057594037927936,acosh(1.2b-1),asinh(1.2b-1),atanh(1.2b-1)]`
-  - Pair #32: `string(nfloat(gamma(33/10),[],50))` — expected `2.6834373819557687935963273147667112586281870043548b0`, got `gamma(3.3b0)`
+1.083106802787865044b0-1.502038751933996562b0*%i])` — expected `true`, got `unknown`
+
+### `rtest_numth.mac`
+- **Top unsupported:** `expected_parse_error` (9), `lisp:?logxor` (1), `parse:Parse error: Expected ',' or ']' at 'e], [0bf,0b...` (1)
+- **Sample mismatches:**
+  - Pair #39: `( gf_set_data(3, x^91+x^35+x+1), gf_infolist() )` — expected `[3,(((1+x)+(x^35))+(x^91)),x,26183890704263137277674192438430182020124347,26183890704263137277674192438430182020124346]`, got `[3,((((x^91)+(x^35))+x)+1),unknown,26183890704263137277674192438430182020124347,26183890704263137277674192438430182020124346]`
+  - Pair #42: `( gf_set_data(5, x^84+x^41+x^2+1), gf_infolist() )` — expected `[5,(((1+(x^2))+(x^41))+(x^84)),(1+(x^2)),51698788284564229679463043254372678347863256931304931640625,51698788284564229679463043254372678347863256931304931640624]`, got `[5,((((x^84)+(x^41))+(x^2))+1),unknown,51698788284564229679463043254372678347863256931304931640625,51698788284564229679463043254372678347863256931304931640624]`
+  - Pair #43: `( gf_set_data(2, x^102+x^29+1), gf_infolist() )` — expected `[2,((1+(x^29))+(x^102)),(1+x),5070602400912917605986812821504,5070602400912917605986812821503]`, got `[2,(((x^102)+(x^29))+1),unknown,5070602400912917605986812821504,5070602400912917605986812821503]`
+  - Pair #45: `( gf_set_data(8796519617, x^8+3*x^6+x+1), gf_infolist() )` — expected `[8796519617,(((1+x)+(3*(x^6)))+(x^8)),(9+x),35849822058178726610670969179311817327626124038937602048832281182665519944803841,35849822058178726610670969179311817327626124038937602048832281182665519944803840]`, got `[8796519617,((((x^8)+(3*(x^6)))+x)+1),unknown,35849822058178726610670969179311817327626124038937602048832281182665519944803841,35849822058178726610670969179311817327626124038937602048832281182665519944803840]`
+  - Pair #46: `( gf_set_data(3, x^120+x^4-1), gf_infolist() )` — expected `[3,((2+(x^4))+(x^120)),((2+(x^2))+(x^3)),1797010299914431210413179829509605039731475627537851106401,1797010299914431210413179829509605039731475627537851106400]`, got `[3,(((x^120)+(x^4))+2),unknown,1797010299914431210413179829509605039731475627537851106401,1797010299914431210413179829509605039731475627537851106400]`
+  - Pair #108: `( prod : (z - 0), 
+  for i:1 thru 15 do prod : prod*(z - gf_exp(x,i)), 
+  block([modulus:2], polymod(remainder(prod, x^4+x+1))) )` — expected `(z+(z^16))`, got `polymod(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((z^8)-8*(z^9))+(28*(z^10)))-56*(z^11))+(70*(z^12)))-56*(z^13))-60*(z^14))-8*(z^15))+(z^16))-((x^11)*z))-7*((x^12)*z))+(38*((x^13)*z)))+(218*((x^14)*z)))+(322*((x^15)*z)))+(174*((x^16)*z)))+((x^8)*(z^2)))+(9*((x^9)*(z^2))))+(44*((x^10)*(z^2))))+(160*((x^11)*(z^2))))-1161*((x^12)*(z^2)))-2780*((x^13)*(z^2)))-2104*((x^14)*(z^2)))-106*((x^15)*(z^2)))-2*((x^6)*(z^3)))-18*((x^7)*(z^3)))-96*((x^8)*(z^3)))-372*((x^9)*(z^3)))-1144*((x^10)*(z^3)))+(5840*((x^11)*(z^3))))+(10944*((x^12)*(z^3))))+(3730*((x^13)*(z^3))))-4548*((x^14)*(z^3)))+((x^4)*(z^4)))+(14*((x^5)*(z^4))))+(95*((x^6)*(z^4))))+(429*((x^7)*(z^4))))+(1494*((x^8)*(z^4))))+(4249*((x^9)*(z^4))))-12442*((x^10)*(z^4)))-19149*((x^11)*(z^4)))+(4362*((x^12)*(z^4))))+(20332*((x^13)*(z^4))))-4*((x^3)*(z^5)))-42*((x^4)*(z^5)))-256*((x^5)*(z^5)))-1090*((x^6)*(z^5)))-3604*((x^7)*(z^5)))-9834*((x^8)*(z^5)))+(10156*((x^9)*(z^5))))+(9276*((x^10)*(z^5))))-30052*((x^11)*(z^5)))-42648*((x^12)*(z^5)))+(6*((x^2)*(z^6))))+(70*((x^3)*(z^6))))+(420*((x^4)*(z^6))))+(1778*((x^5)*(z^6))))+(5798*((x^6)*(z^6))))+(15512*((x^7)*(z^6))))+(9690*((x^8)*(z^6))))+(26116*((x^9)*(z^6))))+(59562*((x^10)*(z^6))))+(50730*((x^11)*(z^6))))-4*(x*(z^7)))-68*((x^2)*(z^7)))-452*((x^3)*(z^7)))-1976*((x^4)*(z^7)))-6560*((x^5)*(z^7)))-17540*((x^6)*(z^7)))-35820*((x^7)*(z^7)))-61500*((x^8)*(z^7)))-64012*((x^9)*(z^7)))-31120*((x^10)*(z^7)))+(36*(x*(z^8))))+(322*((x^2)*(z^8))))+(1542*((x^3)*(z^8))))+(5353*((x^4)*(z^8))))+(14628*((x^5)*(z^8))))+(45031*((x^6)*(z^8))))+(63653*((x^7)*(z^8))))+(36763*((x^8)*(z^8))))-116*((x^9)*(z^8)))-140*(x*(z^9)))-848*((x^2)*(z^9)))-3180*((x^3)*(z^9)))-9098*((x^4)*(z^9)))-31750*((x^5)*(z^9)))-35358*((x^6)*(z^9)))-4332*((x^7)*(z^9)))+(16364*((x^8)*(z^9))))+(308*(x*(z^10))))+(1378*((x^2)*(z^10))))+(4202*((x^3)*(z^10))))+(12536*((x^4)*(z^10))))+(7578*((x^5)*(z^10))))-9550*((x^6)*(z^10)))-13094*((x^7)*(z^10)))-420*(x*(z^11)))-1436*((x^2)*(z^11)))-1632*((x^3)*(z^11)))+(2924*((x^4)*(z^11))))+(7412*((x^5)*(z^11))))+(4696*((x^6)*(z^11))))+(364*(x*(z^12))))-798*((x^2)*(z^12)))-2618*((x^3)*(z^12)))-2430*((x^4)*(z^12)))-524*((x^5)*(z^12)))+(364*(x*(z^13))))+(784*((x^2)*(z^13))))+(336*((x^3)*(z^13))))-224*((x^4)*(z^13)))-88*(x*(z^14)))+(92*((x^3)*(z^14))))-8*(x*(z^15)))-8*((x^2)*(z^15)))-8*((x^3)*(z^15))))`
+  - Pair #156: `mod(determinant_by_lu(m, 'generalring), p)` — expected `3`, got `mod(determinant_by_lu(matrix([6,7,11,10],[13,4,13,4],[4,1,13,16],[2,2,2,2]),generalring),17)`
+  - Pair #161: `ef_irreducible_p(x^4+1)` — expected `false`, got `ef_irreducible_p((1+(x^4)))`
+  - Pair #167: `ef_mult(p3, c)` — expected `((4+(102*x))+(129*(x^2)))`, got `ef_mult((((2+x)+(x^2))+(3*(x^3))),ef_l2p([2,4,13,6]))`
+  - Pair #171: `ef_mult(p3, i3)` — expected `1`, got `ef_mult((((2+x)+(x^2))+(3*(x^3))),ef_inv((((2+x)+(x^2))+(3*(x^3)))))`
+
+### `rtest_power.mac`
+- **Sample mismatches:**
+  - Pair #4: `errcatch(0^[0, 0.0, 0.0b0])` — expected `[]`, got `[[(0^0),(0^0),(0^0b0)]]`
+  - Pair #10: `0^[(a+%i),(2+%i)]` — expected `[0,0]`, got `[(0^(%i+a)),(0^(2+%i))]`
+  - Pair #11: `errcatch([0, 0.0, 0.0b0]^(-a))` — expected `[]`, got `[[(0^-a),(0^-a),(0b0^-a)]]`
+  - Pair #13: `errcatch([0, 0.0, 0.b0]^%i)` — expected `[]`, got `[[(0^%i),(0^%i),(0b0^%i)]]`
+  - Pair #14: `errcatch([0, 0.0, 0.0b0]^j)` — expected `[]`, got `[[(0^j),(0^j),(0b0^j)]]`
+  - Pair #15: `errcatch([0, 0.0, 0.0b0]^(%i*(x+y)))` — expected `[]`, got `[[(0^(%i*(x+y))),(0^(%i*(x+y))),(0b0^(%i*(x+y)))]]`
+  - Pair #17: `(-1)^[z, j, x, n, odd, even, 2*odd, even+1]` — expected `[(-1^z),(-1^j),(-1^x),(-1^n),-1,1,1,-1]`, got `[(-1^z),(-1^j),(-1^x),(-1^n),(-1^odd),(-1^even),1,(-1^(1+even))]`
+  - Pair #19: `polarform((-1)^x)` — expected `exp(((%i * %pi) * x))`, got `(exp((%i * atan2(sin((%pi * x)), cos((%pi * x)))))*abs(((-1) ^ x)))`
+  - Pair #20: `polarform(%i^x)` — expected `exp((((1/2 * %i) * %pi) * x))`, got `(sqrt(((cos(((1/2 * %pi) * x)) ^ 2) + (sin(((1/2 * %pi) * x)) ^ 2)))*exp((%i * atan2(sin(((1/2 * %pi) * x)), cos(((1/2 * %pi) * x))))))`
+  - Pair #22: `limit([x1,1/2,-1/2]^x,x,inf)` — expected `[0,0,0]`, got `limit([(x1^x),(1/2^x),(-1/2^x)],x,inf)`
+
+### `rtest_powerseries.mac`
+- **Sample mismatches:**
+  - Pair #22: `niceindices(powerseries((nz + 1)^n, nz, 0))` — expected `(sum(((nz^i)/beta((1+i),((1-i)+n))),i,0,inf)/(1+n))`, got `(1+(sum(((nz^i)/beta(((1-i)+n),(1+i))),i,1,inf)/(1+n)))`
+  - Pair #23: `niceindices(powerseries((nz + 1)^posint, nz, 0))` — expected `(sum(((nz^i)/beta((1+i),((1-i)+posint))),i,0,posint)/(1+posint))`, got `(1+(sum(((nz^i)/beta(((1-i)+posint),(1+i))),i,1,inf)/(1+posint)))`
+  - Pair #24: `niceindices(powerseries((nz + 1)^k, nz, 0))` — expected `(sum(((nz^i)/beta((1+i),((1-i)+k))),i,0,inf)/(1+k))`, got `(1+(sum(((nz^i)/beta(((1-i)+k),(1+i))),i,1,inf)/(1+k)))`
+  - Pair #25: `niceindices(powerseries((x + 1)^k, x, 0))` — expected `(1+(sum(((x^i)/beta((1+i),((1-i)+k))),i,1,inf)/(1+k)))`, got `(1+(sum(((x^i)/beta(((1-i)+k),(1+i))),i,1,inf)/(1+k)))`
+  - Pair #26: `niceindices(powerseries((x + u)^posint, x, 0))` — expected `((x^posint)+(sum((((u^(-i+posint))*(x^i))/beta((1+i),((1-i)+posint))),i,0,(-1+posint))/(1+posint)))`, got `powerseries(((u+x)^posint),x,0)`
+  - Pair #34: `niceindices(powerseries(1/((1-2*x)*(1-3*x)), x, 0))` — expected `sum((((3^(i+1))-(2^(i+1)))*(x^i)),i,0,inf)`, got `sum(((-2*((x^i)*(2^i)))+(3*((x^i)*(3^i)))),i,0,inf)`
+  - Pair #36: `factor(niceindices(powerseries((x+1)*(x+2)/((x+3)*(x+4)), x, 0)))` — expected `(1/2*(2+sum((((((-1^i)*(3^(-1-i)))*(4^-i))*(x^i))*(-(3^(2+i))+(4^(1+i)))),i,0,inf)))`, got `((1+(2/3*sum(((-1/3^i)*(x^i)),i,0,inf)))-3/2*sum(((-1/4^i)*(x^i)),i,0,inf))`
+  - Pair #37: `niceindices(powerseries((x+2)*(x+3)/(x^2*(x+1)^k), x, 0)*x^2 -
+            powerseries((x+2)*(x+3)/(x+1)^k, x, 0))` — expected `0`, got `(((((1+x)^-k)*(2+x))*(3+x))-powerseries(((((1+x)^-k)*(2+x))*(3+x)),x,0))`
+  - Pair #44: `powerseries((1)/((1-2*x)*(1-3*x)), x, 0)` — expected `sum((((3^(i1+1))-2*(2^i1))*(x^i1)),i1,0,inf)`, got `sum(((-2*((x^i1)*(2^i1)))+(3*((x^i1)*(3^i1)))),i1,0,inf)`
+  - Pair #45: `powerseries((1)/(1-x-x^2), x, 0)` — expected `-sum(((x^i2)*((((-2*(2^i2))*((-1+sqrt(5))^(-1-i2)))/sqrt(5))-(((2*(-2^i2))*((1+sqrt(5))^(-1-i2)))/sqrt(5)))),i2,0,inf)`, got `powerseries((1/((1-x)-(x^2))),x,0)`
+
+### `rtest_round.mac`
+- **Sample mismatches:**
+  - Pair #32: `round(o+1/2)` — expected `(1+o)`, got `o`
+  - Pair #33: `round(o-1/2)` — expected `(-1+o)`, got `o`
+  - Pair #39: `round(x) + round(-x)` — expected `0`, got `(round(x)+round(-x))`
+  - Pair #40: `round(a-b) + round(b-a)` — expected `0`, got `(round((-a+b))+round((a-b)))`
+  - Pair #72: `truncate(x) + truncate(-x)` — expected `0`, got `(truncate(x)+truncate(-x))`
+  - Pair #73: `truncate(a-b) + truncate(b-a)` — expected `0`, got `(truncate((-a+b))+truncate((a-b)))`
+  - Pair #81: `truncate(-x)` — expected `-%pi`, got `truncate(-x)`
+  - Pair #83: `round(-x)` — expected `-sqrt(3)`, got `round(-x)`
+  - Pair #85: `truncate(-truncate(-x))` — expected `truncate(x)`, got `-truncate(-x)`
+  - Pair #86: `round(-round(-x))` — expected `round(x)`, got `-round(-x)`
+
+### `rtest_rules.mac`
+- **Top unsupported:** `parse:Parse error: Expected ',' or ')' at '::= buildq ...` (2)
+- **Sample mismatches:**
+  - Pair #11: `[ra (foobar), ri (17290), rs ("foobar"), rf (17.29), rb (false)]` — expected `[[foobar],1729,foobar1729,17,0]`, got `[[foobar],1729,foobar1729,false,0]`
+  - Pair #12: `[ra (foo + bar), ri (17290.0), rs (foobar), rf (1729), rb (foo (bar))]` — expected `[false,false,false,false,false]`, got `[false,1729,false,false,false]`
+  - Pair #13: `[pa (foobar), pi (17290), ps ("foobar"), pf (1729.0), pb (false)]` — expected `[[aa = foobar],[ii = 17290],[ss = foobar],[ff = 1729],[bb = false]]`, got `[[aa = foobar],[ii = 17290],[ss = "foobar"],false,[bb = false]]`
+  - Pair #14: `[pa (foo + bar), pi (17290.0), ps (foobar), pf (1729), pb (foo (bar))]` — expected `[false,false,false,false,false]`, got `[false,[ii = 17290],false,false,false]`
+  - Pair #18: `[p1 (foo (bar)), p2 (log (u + v) < log (u - v))]` — expected `[[b = bar,a = foo],[y = (u-v),x = (u+v),f = log]]`, got `[[a = foo,b = bar],[f = log,x = (u+v),y = (u-v)]]`
+  - Pair #32: `[fb1 (100), fb2 (100), fb3 (100), fb4 (100), fb5 (100), fb6 (100), fb7 (100)]` — expected `[gb(100),gb(100),gb(100),gb(100),gb(100),gb(100),gb(100)]`, got `[gb(100),gb(100),fb3(100),fb4(100),gb(100),fb6(100),fb7(100)]`
+  - Pair #37: `[fc1 (x + y), fc2 (x + y), fc3 (x + y), fc4 (x + y), fc5 (x + y), fc6 (x + y)]` — expected `[gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y))]`, got `[gc((x+y)),fc2((x+y)),fc3((x+y)),fc4((x+y)),fc5((x+y)),fc6((x+y))]`
+  - Pair #40: `L` — expected `[fc1((%i+y)),fc2((%i+y)),fc3((%i+y)),fc4((%i+y)),fc5((%i+y)),fc6((%i+y))]`, got `[gc((%i+y)),fc2((%i+y)),fc3((%i+y)),fc4((%i+y)),fc5((%i+y)),fc6((%i+y))]`
+  - Pair #44: `[f2b1 (100), f2b2 (100), f2b3 (100), f2b4 (100), f2b5 (100), f2b6 (100), f2b7 (100)]` — expected `[gb(100),gb(100),gb(100),gb(100),gb(100),gb(100),gb(100)]`, got `[gb(100),gb(100),f2b3(100),f2b4(100),gb(100),f2b6(100),f2b7(100)]`
+  - Pair #49: `[f2c1 (x + y), f2c2 (x + y), f2c3 (x + y), f2c4 (x + y), f2c5 (x + y), f2c6 (x + y)]` — expected `[gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y)),gc((x+y))]`, got `[gc((x+y)),f2c2((x+y)),f2c3((x+y)),f2c4((x+y)),f2c5((x+y)),f2c6((x+y))]`
+
+### `rtest_scalarp.mac`
+- **Sample mismatches:**
+  - Pair #11: `buggy` — expected `[]`, got `[x < y,x = y]`
+  - Pair #15: `is(verbify(op(determinant(x))) = 'determinant)` — expected `true`, got `false`
+  - Pair #18: `block([matrix_element_add:'f, matrix_element_mult:'g],
+  determinant( matrix([a,b],[c,d]) ) )` — expected `f(f(0,g(1,a,d)),g(-1,b,c))`, got `(-(b*c)+(a*d))`
+
+### `rtest_sign.mac`
+- **Sample mismatches:**
+  - Pair #94: `create_list(errcatch(sign(x^y)),
+            x, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz],
+            y, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz, xeven, xodd])` — expected `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pn],[pn],[pn],[pn],[pn],[pos],[pn],[pos],[neg],[pz],[pos],[pz],[pos],[pz],[pos],[pz],[pz],[pz],[pnz],[pn],[pnz],[pn],[pnz],[pos],[pnz],[pz],[nz],[pn],[pn],[pn],[pn],[pn],[pos],[pn],[pos],[pn],[zero],[],[zero],[],[zero],[],[zero],[zero],[zero],[pnz],[pn],[pnz],[pn],[pnz],[pos],[pnz],[pz],[pnz]]`, got `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pn],[pn],[pn],[pn],[pn],[pos],[pn],[pos],[neg],[pz],[pos],[pz],[pos],[pnz],[pz],[pnz],[pz],[pz],[pnz],[pnz],[pnz],[pnz],[pnz],[pos],[pnz],[pz],[nz],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz],[zero],[],[pnz],[],[pnz],[],[pnz],[pnz],[pnz],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz]]`
+  - Pair #115: `sqrt(a/(xx-1)^2)` — expected `(sqrt(a)/(1-xx))`, got `sqrt((a / (((-1) + xx) ^ 2)))`
+  - Pair #145: `csign(x^2 + 2 * x * y + y^2 + 1)` — expected `pos`, got `pnz`
+  - Pair #217: `create_list(errcatch(csign(x^y)),
+            x, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz, ximag, xcomplex],
+            y, [xpos, xneg, xpz, xnz, xpn, xzero, xpnz, xeven, xodd, ximag, xcomplex])` — expected `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pos],[neg],[complex],[complex],[pz],[pos],[pz],[pos],[pz],[pos],[pz],[pz],[pz],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pz],[nz],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pos],[pn],[complex],[complex],[zero],[],[zero],[],[zero],[],[zero],[zero],[zero],[zero],[zero],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pz],[pnz],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[complex],[complex],[complex],[complex]]`, got `[[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[pos],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[pos],[complex],[pos],[neg],[complex],[complex],[pz],[pnz],[pz],[pnz],[pnz],[pz],[pnz],[pz],[pz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pos],[pnz],[pz],[nz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz],[complex],[complex],[zero],[],[pnz],[],[pnz],[],[pnz],[pnz],[pnz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[pnz],[complex],[complex],[pnz],[pnz],[pnz],[pnz],[pnz],[pz],[pnz],[pz],[imaginary],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex],[complex]]`
+  - Pair #267: `assume(a>0,abs(x)<a)` — expected `[a > 0,a > abs(x)]`, got `[a > 0,abs(x) < a]`
+  - Pair #270: `forget(abs(x)<a)` — expected `[a > abs(x)]`, got `[abs(x) < a]`
+  - Pair #273: `sign(1/a-x)` — expected `pos`, got `pnz`
+  - Pair #274: `sign(x-1/a)` — expected `neg`, got `pnz`
+  - Pair #276: `assume(abs(x)<2*a+1)` — expected `[((1+(2*a))-abs(x)) > 0]`, got `[abs(x) < (1+(2*a))]`
+  - Pair #278: `sign(2*a+1+x)` — expected `pos`, got `pnz`
+
+### `rtest_signum.mac`
+- **Sample mismatches:**
+  - Pair #12: `signum(-sqrt(5) * x)` — expected `-signum(x)`, got `-signum((sqrt(5)*x))`
+  - Pair #25: `signum(signum(x))` — expected `signum(x)`, got `signum(signum(x))`
+  - Pair #26: `factor(signum(p * x + p))` — expected `signum((1+x))`, got `signum((p+(p*x)))`
+  - Pair #30: `signum(%i * sqrt(1 - sqrt(2)))` — expected `-1`, got `%i`
+  - Pair #36: `limit(x * signum(x),x,0)` — expected `0`, got `limit((x*signum(x)),x,0)`
+  - Pair #40: `limit(signum(x),x,a)` — expected `signum(a)`, got `limit(signum(x),x,a)`
+  - Pair #41: `limit(signum(a*x),x,minf)` — expected `-signum(a)`, got `limit(signum((a*x)),x,minf)`
+  - Pair #42: `limit(signum(a*x),x,inf)` — expected `signum(a)`, got `limit(signum((a*x)),x,inf)`
+  - Pair #43: `limit(signum(x),x,1/a)` — expected `signum((1/a))`, got `limit(signum(x),x,(1/a))`
+  - Pair #47: `rectform(signum(x + %i))` — expected `((%i/sqrt((1 + (x ^ 2))))+(x/sqrt((1 + (x ^ 2)))))`, got `signum((%i+x))`
+
+### `rtest_sinc.mac`
+- **Sample mismatches:**
+  - Pair #10: `sinc(1.0 + 2.0*%i)` — expected `(354249029802969/250000000000000-8743911970021461/10000000000000000*%i)`, got `sinc((1+(2*%i)))`
+  - Pair #11: `sinc(1.0b0 + 3.0b0*%i)` — expected `(2.470968822383473b0-(2.000225543972226b0*%i))`, got `(2.470968822383473b0+(-2.000225543972226b0*%i))`
+  - Pair #15: `sinc(0.5000001*2.0^(-1075))` — expected `1`, got `sinc((5000001/10000000/(2^1075)))`
+  - Pair #16: `sinc(expand(0.5000001*2.0^(-1075) * (1+%i)))` — expected `1`, got `sinc(((5000001/10000000+(5000001/10000000*%i))/(2^1075)))`
+  - Pair #17: `sinc(1.2 + 3.5b0*%i)` — expected `(2.886489912329489b0-(3.423637846717706b0*%i))`, got `(2.886489912329489b0+(-3.423637846717707b0*%i))`
+  - Pair #30: `sinc(taylor(x+x^2,x,0,5))` — expected `((((1-1/6*(x^2))-1/3*(x^3))-19/120*(x^4))+(1/30*(x^5)))`, got `sinc((x+(x^2)))`
+  - Pair #45: `polarform(sinc(1 + %i))` — expected `(sqrt(((((-1/2 * (cosh(1) * sin(1))) + (1/2 * (cos(1) * sinh(1)))) ^ 2) + (((1/2 * (cosh(1) * sin(1))) + (1/2 * (cos(1) * sinh(1)))) ^ 2)))*exp((%i * atan((((-1/2 * (cosh(1) * sin(1))) + (1/2 * (cos(1) * sinh(1)))) / ((1/2 * (cosh(1) * sin(1))) + (1/2 * (cos(1) * sinh(1)))))))))`, got `(sqrt(((1/4 * (((cosh(1) * sin(1)) + (cos(1) * sinh(1))) ^ 2)) + (1/4 * (((-(cosh(1) * sin(1))) + (cos(1) * sinh(1))) ^ 2))))*exp((%i * atan((((-(cosh(1) * sin(1))) + (cos(1) * sinh(1))) / ((cosh(1) * sin(1)) + (cos(1) * sinh(1))))))))`
+
+### `rtest_sqrt.mac`
+- **Sample mismatches:**
+  - Pair #4: `sqrt([-1, -1.0, -1.0b0])` — expected `[%i,%i,(1b0*%i)]`, got `[%i,%i,sqrt((-1b0))]`
+  - Pair #9: `limit([sqrt(inf), sqrt(-inf), sqrt(minf), sqrt(-minf), sqrt(infinity)])` — expected `[inf,infinity,infinity,inf,infinity]`, got `[inf,infinity,infinity,limit(sqrt((-minf))),infinity]`
+  - Pair #24: `closeto(
+  sqrt(0.5b0),
+  0.707106781186547524400844362104849039284835937688474036588339868995366239b0,
+  1.0b-72)` — expected `true`, got `2.440084436210485b-17`
+  - Pair #26: `closeto(
+  sqrt(0.5b0*%i),
+  0.500000000000000000000000000000000000000000000000000000000000000000000000b0 +
+  0.500000000000000000000000000000000000000000000000000000000000000000000000b0*%i,
+  1.0b-72)` — expected `true`, got `abs((((-5b-1) + (-(5b-1 * %i))) + (sqrt(%i) * sqrt(5b-1))))`
+  - Pair #43: `taylor(sqrt(x), x, inf, 2)` — expected `sqrt(x)`, got `taylor(sqrt(x),x,inf,2)`
+  - Pair #47: `ode2(4*'diff(y,x,2)*x^2+y, y, x)` — expected `y = (sqrt(x)*(%k1+(1/2*(%k2*ln(x)))))`, got `y = ((%k1*sqrt(x))+((%k2*sqrt(x))*ln(x)))`
+  - Pair #49: `ode2('diff(y,x)-'diff(g(x),x)/(2*g(x))*y, y,x)` — expected `y = (%c*sqrt(g(x)))`, got `false`
+  - Pair #50: `ode2('diff(y,x)-('diff(g(x),x)/(2*g(x))+'diff(h(x),x)/h(x))*y, y, x), expand` — expected `y = ((%c*sqrt(g(x)))*h(x))`, got `false`
+  - Pair #68: `sqrt([%i/x, %i/xp, %i/xn, %i/(xn-2), %i/(xp+2)])` — expected `[sqrt((%i / x)),((-1^1/4)/sqrt(xp)),(sqrt((-%i))/sqrt((-xn))),(sqrt((-%i))/sqrt((2 + (-xn)))),((-1^1/4)/sqrt((2 + xp)))]`, got `[sqrt((%i / x)),sqrt((%i / xp)),sqrt((%i / xn)),sqrt((%i / ((-2) + xn))),sqrt((%i / (2 + xp)))]`
+  - Pair #87: `sqrt(exp(2*%pi*%i))` — expected `1`, got `exp((%i * %pi))`
+
+### `rtest_taylor.mac`
+- **Sample mismatches:**
+  - Pair #20: `ratdisrep(taylor(1 + sqrt(6) * x + %pi*x^2,x,-%phi,9))` — expected `((((1-(%phi*sqrt(6)))+(%pi*(1+%phi)))+(%pi*((%phi+x)^2)))+((%phi+x)*(sqrt(6)-2*(%phi*%pi))))`, got `((((1+(%pi*(%phi^2)))-(%phi*sqrt(6)))+(%pi*((%phi+x)^2)))+((%phi+x)*(sqrt(6)-2*(%phi*%pi))))`
+  - Pair #36: `ratdisrep(tp^2 - x * (x-1))` — expected `0`, got `(-(x*(-1+x))+(taylor(sqrt((x * ((-1) + x))),x,1,5)^2))`
+  - Pair #47: `trigsimp(taylor(sin(x + x^2) / cos(x + x^2),x, %pi/6,10) - taylor(tan(x + x^2),x, %pi/6,10))` — expected `0`, got `(call:taylor((sin((x + (x ^ 2))) / cos((x + (x ^ 2)))),x,(1/6 * %pi),10)-call:taylor(tan((x + (x ^ 2))),x,(1/6 * %pi),10))`
+  - Pair #55: `trigsimp(taylor(sinh(x) / cosh(x),x, 1/6,10) - taylor(tanh(x),x, 1/6,10))` — expected `0`, got `(call:taylor((sinh(x) / cosh(x)),x,1/6,10)-call:taylor(tanh(x),x,1/6,10))`
+  - Pair #56: `trigsimp(taylor(sinh(x + x^2) / cosh(x + x^2),x, %pi/6,10) - taylor(tanh(x + x^2),x, %pi/6,10))` — expected `0`, got `(call:taylor((sinh((x + (x ^ 2))) / cosh((x + (x ^ 2)))),x,(1/6 * %pi),10)-call:taylor(tanh((x + (x ^ 2))),x,(1/6 * %pi),10))`
+  - Pair #78: `taylor(jacobi_sn(x,k)^2,x,0,19) - taylor((1 - jacobi_cn(2*x,k))/(1 + jacobi_dn(2*x,k)),x,0,19)` — expected `0`, got `(((((((((((x^2)+((x^4)*(-1/3-1/3*k)))+((x^6)*(((1/60+(7/30*k))+(1/60*(k^2)))+((-1/6-1/6*k)^2))))+((x^8)*((((-1/2520-3/56*k)-3/56*(k^2))-1/2520*(k^3))+(2*((-1/6-1/6*k)*((1/120+(7/60*k))+(1/120*(k^2))))))))+((x^10)*((((((1/181440+(307/45360*k))+(913/30240*(k^2)))+(307/45360*(k^3)))+(1/181440*(k^4)))+(((1/120+(7/60*k))+(1/120*(k^2)))^2))+(2*((-1/6-1/6*k)*(((-1/5040-3/112*k)-3/112*(k^2))-1/5040*(k^3)))))))+((x^12)*(((((((-1/19958400-11069/19958400*k)-82913/9979200*(k^2))-82913/9979200*(k^3))-11069/19958400*(k^4))-1/19958400*(k^5))+(2*(((1/120+(7/60*k))+(1/120*(k^2)))*(((-1/5040-3/112*k)-3/112*(k^2))-1/5040*(k^3)))))+(2*((-1/6-1/6*k)*((((1/362880+(307/90720*k))+(913/60480*(k^2)))+(307/90720*(k^3)))+(1/362880*(k^4))))))))+((x^14)*(((((((((1/3113510400+(16607/518918400*k))+(1498117/1037836800*(k^2)))+(3295067/778377600*(k^3)))+(1498117/1037836800*(k^4)))+(16607/518918400*(k^5)))+(1/3113510400*(k^6)))+((((-1/5040-3/112*k)-3/112*(k^2))-1/5040*(k^3))^2))+(2*(((1/120+(7/60*k))+(1/120*(k^2)))*((((1/362880+(307/90720*k))+(913/60480*(k^2)))+(307/90720*(k^3)))+(1/362880*(k^4))))))+(2*((-1/6-1/6*k)*(((((-1/39916800-11069/39916800*k)-82913/19958400*(k^2))-82913/19958400*(k^3))-11069/39916800*(k^4))-1/39916800*(k^5)))))))+((x^16)*((((((((((-1/653837184000-896803/653837184000*k)-3524081/19813248000*(k^2))-834687179/653837184000*(k^3))-834687179/653837184000*(k^4))-3524081/19813248000*(k^5))-896803/653837184000*(k^6))-1/653837184000*(k^7))+(2*((((-1/5040-3/112*k)-3/112*(k^2))-1/5040*(k^3))*((((1/362880+(307/90720*k))+(913/60480*(k^2)))+(307/90720*(k^3)))+(1/362880*(k^4))))))+(2*(((1/120+(7/60*k))+(1/120*(k^2)))*(((((-1/39916800-11069/39916800*k)-82913/19958400*(k^2))-82913/19958400*(k^3))-11069/39916800*(k^4))-1/39916800*(k^5)))))+(2*((-1/6-1/6*k)*((((((1/6227020800+(16607/1037836800*k))+(1498117/2075673600*(k^2)))+(3295067/1556755200*(k^3)))+(1498117/2075673600*(k^4)))+(16607/1037836800*(k^5)))+(1/6227020800*(k^6))))))))+((x^18)*((((((((((((1/177843714048000+(1008907/22230464256000*k))+(147498251/8892185702400*(k^2)))+(842002219/3175780608000*(k^3)))+(54822510947/88921857024000*(k^4)))+(842002219/3175780608000*(k^5)))+(147498251/8892185702400*(k^6)))+(1008907/22230464256000*(k^7)))+(1/177843714048000*(k^8)))+(((((1/362880+(307/90720*k))+(913/60480*(k^2)))+(307/90720*(k^3)))+(1/362880*(k^4)))^2))+(2*((((-1/5040-3/112*k)-3/112*(k^2))-1/5040*(k^3))*(((((-1/39916800-11069/39916800*k)-82913/19958400*(k^2))-82913/19958400*(k^3))-11069/39916800*(k^4))-1/39916800*(k^5)))))+(2*(((1/120+(7/60*k))+(1/120*(k^2)))*((((((1/6227020800+(16607/1037836800*k))+(1498117/2075673600*(k^2)))+(3295067/1556755200*(k^3)))+(1498117/2075673600*(k^4)))+(16607/1037836800*(k^5)))+(1/6227020800*(k^6))))))+(2*((-1/6-1/6*k)*(((((((-1/1307674368000-896803/1307674368000*k)-3524081/39626496000*(k^2))-834687179/1307674368000*(k^3))-834687179/1307674368000*(k^4))-3524081/39626496000*(k^5))-896803/1307674368000*(k^6))-1/1307674368000*(k^7)))))))+((x^20)*(((((((((((((-1/60822550204416000-24213779/20274183401472000*k)-562099093/460776895488000*(k^2))-29810189221/724077978624000*(k^3))-1994352823373/10137091700736000*(k^4))-1994352823373/10137091700736000*(k^5))-29810189221/724077978624000*(k^6))-562099093/460776895488000*(k^7))-24213779/20274183401472000*(k^8))-1/60822550204416000*(k^9))+(2*(((((1/362880+(307/90720*k))+(913/60480*(k^2)))+(307/90720*(k^3)))+(1/362880*(k^4)))*(((((-1/39916800-11069/39916800*k)-82913/19958400*(k^2))-82913/19958400*(k^3))-11069/39916800*(k^4))-1/39916800*(k^5)))))+(2*((((-1/5040-3/112*k)-3/112*(k^2))-1/5040*(k^3))*((((((1/6227020800+(16607/1037836800*k))+(1498117/2075673600*(k^2)))+(3295067/1556755200*(k^3)))+(1498117/2075673600*(k^4)))+(16607/1037836800*(k^5)))+(1/6227020800*(k^6))))))+(2*(((1/120+(7/60*k))+(1/120*(k^2)))*(((((((-1/1307674368000-896803/1307674368000*k)-3524081/39626496000*(k^2))-834687179/1307674368000*(k^3))-834687179/1307674368000*(k^4))-3524081/39626496000*(k^5))-896803/1307674368000*(k^6))-1/1307674368000*(k^7)))))+(2*((-1/6-1/6*k)*((((((((1/355687428096000+(1008907/44460928512000*k))+(147498251/17784371404800*(k^2)))+(842002219/6351561216000*(k^3)))+(54822510947/177843714048000*(k^4)))+(842002219/6351561216000*(k^5)))+(147498251/17784371404800*(k^6)))+(1008907/44460928512000*(k^7)))+(1/355687428096000*(k^8))))))))-taylor(((1-jacobi_cn((2*x),k))/(1+jacobi_dn((2*x),k))),x,0,19))`
+  - Pair #79: `taylor(jacobi_cn(x,k)^2,x,0,19)-taylor((jacobi_cn(2*x,k) + jacobi_dn(2*x,k))/(1 + jacobi_dn(2*x,k)),x,0,19)` — expected `0`, got `((((((((((1-(x^2))+((x^4)*(1/3+(1/3*k))))+((x^6)*(((-1/360-11/90*k)-2/45*(k^2))-(1/24+(1/6*k)))))+((x^8)*(((((1/20160+(17/840*k))+(19/420*(k^2)))+(1/315*(k^3)))+((1/24+(1/6*k))^2))-((-1/720-11/180*k)-1/45*(k^2)))))+((x^10)*((((((-1/1814400-461/226800*k)-641/37800*(k^2))-247/28350*(k^3))-2/14175*(k^4))-(((1/40320+(17/1680*k))+(19/840*(k^2)))+(1/630*(k^3))))+(2*((1/24+(1/6*k))*((-1/720-11/180*k)-1/45*(k^2)))))))+((x^12)*(((((((67/239500800+(13831/11975040*k))+(181333/14968800*(k^2)))+(20171/1871100*(k^3)))+(1079/935550*(k^4)))+(2/467775*(k^5)))+(((-1/720-11/180*k)-1/45*(k^2))^2))+(2*((1/24+(1/6*k))*(((1/40320+(17/1680*k))+(19/840*(k^2)))+(1/630*(k^3))))))))+((x^14)*((((((((-23/10897286400-415153/5448643200*k)-6385831/2724321600*(k^2))-160763/28378350*(k^3))-86531/42567525*(k^4))-4174/42567525*(k^5))-4/42567525*(k^6))+(2*(((-1/720-11/180*k)-1/45*(k^2))*(((1/40320+(17/1680*k))+(19/840*(k^2)))+(1/630*(k^3))))))+(2*((1/24+(1/6*k))*((((-1/3628800-461/453600*k)-641/75600*(k^2))-247/56700*(k^3))-1/14175*(k^4)))))))+((x^16)*((((((((((11/951035904000+(2410141/653837184000*k))+(34792049/108972864000*(k^2)))+(13613939/7429968000*(k^3)))+(9855779/5837832000*(k^4)))+(494579/1702701000*(k^5)))+(1499/232186500*(k^6)))+(1/638512875*(k^7)))+((((1/40320+(17/1680*k))+(19/840*(k^2)))+(1/630*(k^3)))^2))+(2*(((-1/720-11/180*k)-1/45*(k^2))*((((-1/3628800-461/453600*k)-641/75600*(k^2))-247/56700*(k^3))-1/14175*(k^4)))))+(2*((1/24+(1/6*k))*(((((1/479001600+(8303/119750400*k))+(10883/5987520*(k^2)))+(601/187110*(k^3)))+(1013/1871100*(k^4)))+(1/467775*(k^5))))))))+((x^18)*(((((((((((-1/20786927616000-1702529/12504636144000*k)-408432397/12504636144000*(k^2))-256879177/625231807200*(k^3))-237392417/284196276000*(k^4))-71477603/195384939750*(k^5))-3216914/97692469875*(k^6))-32836/97692469875*(k^7))-2/97692469875*(k^8))+(2*((((1/40320+(17/1680*k))+(19/840*(k^2)))+(1/630*(k^3)))*((((-1/3628800-461/453600*k)-641/75600*(k^2))-247/56700*(k^3))-1/14175*(k^4)))))+(2*(((-1/720-11/180*k)-1/45*(k^2))*(((((1/479001600+(8303/119750400*k))+(10883/5987520*(k^2)))+(601/187110*(k^3)))+(1013/1871100*(k^4)))+(1/467775*(k^5))))))+(2*((1/24+(1/6*k))*((((((-1/87178291200-24911/7264857600*k)-239011/908107200*(k^2))-104417/85135050*(k^3))-84647/113513400*(k^4))-1361/28378350*(k^5))-2/42567525*(k^6)))))))-taylor(((jacobi_cn((2*x),k)+jacobi_dn((2*x),k))/(1+jacobi_dn((2*x),k))),x,0,19))`
+  - Pair #93: `taylor(log(gamma(x)),x,0,5)` — expected `(((((-(%gamma*x)+(1/12*((%pi^2)*(x^2))))+(1/360*((%pi^4)*(x^4))))-1/3*((x^3)*zeta(3)))-1/5*((x^5)*zeta(5)))-ln(x))`, got `taylor(ln(gamma(x)),x,0,5)`
+  - Pair #94: `taylor(gamma_incomplete(1/2,z), z, 0, 9)` — expected `(((((((((sqrt(%pi)-2*sqrt(z))+(2/3*(z^3/2)))-1/5*(z^5/2))+(1/21*(z^7/2)))-1/108*(z^9/2))+(1/660*(z^11/2)))-1/4680*(z^13/2))+(1/37800*(z^15/2)))-1/342720*(z^17/2))`, got `taylor(gamma_incomplete(1/2,z),z,0,9)`
+  - Pair #95: `taylor(gamma_incomplete_lower(1/2,z), z, 0, 9)` — expected `(((((((((2*sqrt(z))-2/3*(z^3/2))+(1/5*(z^5/2)))-1/21*(z^7/2))+(1/108*(z^9/2)))-1/660*(z^11/2))+(1/4680*(z^13/2)))-1/37800*(z^15/2))+(1/342720*(z^17/2)))`, got `taylor(gamma_incomplete_lower(1/2,z),z,0,9)`
+
+### `rtest_trig.mac`
+- **Top unsupported:** `lisp:?floatp` (1)
+- **Sample mismatches:**
+  - Pair #11: `ok` — expected `true`, got `false`
+  - Pair #53: `block ([buggy : []],
+  for f in invtrig do (
+    triginverses : true,
+    xtrig : subst(f,x,trig),
+    triginverses : false,
+    xtrig : xtrig - subst(f,x,trig),
+
+    
+    xtrig : buildq ([L : map (nounify (cabs), xtrig)], lambda ([], L)),
+    for i : 1 thru 9 do block ([xi : i/10.0, xtrigi],
+      xtrigi : apply (buildq, [[funmake (":", ['x, xi])], xtrig]),
+      if apply ('max, ev (xtrigi(), nouns)) >= 1.0e-12
+        then buggy : cons (xtrigi, buggy))),
+
+  buggy)` — expected `[]`, got `ERR(runtime error: apply expects (fn, list))`
+  - Pair #55: `block ([buggy : []],
+  for f in invhtrig do (
+    triginverses : true,
+    xtrig : subst(f,x,htrig),
+    triginverses : false,
+    xtrig : xtrig - subst(f,x,htrig),
+  
+    
+    xtrig : buildq ([L : map (nounify (cabs), xtrig)], lambda ([], L)),
+    for i : 1 thru 9 do block ([xi : i/10.0, xtrigi],
+      xtrigi : apply (buildq, [[funmake (":", ['x, xi])], xtrig]),
+      if apply ('max, ev (xtrigi(), nouns)) >= 1.0e-12
+        then buggy : cons (xtrigi, buggy))),
+
+  buggy)` — expected `[]`, got `ERR(runtime error: apply expects (fn, list))`
+  - Pair #61: `float_trig_test(cos(x)^2 + sin(x)^2 - 1, 1.0e-15)` — expected `true`, got `if unknown then true else maxerror`
+  - Pair #62: `float_trig_test(cot(2*x) - (cot(x)^2-1)/(2*cot(x)), 1.0e-15)` — expected `true`, got `if unknown then true else maxerror`
+  - Pair #63: `bfloat_trig_test(asin(x) + acos(x) - %pi/2, 1.0e-15)` — expected `true`, got `if unknown then true else maxerror`
+  - Pair #77: `rectform(log(u))` — expected `((%i*carg(u))+ln(abs(u)))`, got `((%i*atan2(0, u))+ln(abs(u)))`
+  - Pair #116: `sinh(%i*x1/2)` — expected `(((sqrt(1/2)*sqrt(((-1) + cos(x1))))*abs(x1))/x1)`, got `sinh(((1/2 * %i) * x1))`
+  - Pair #132: `block([%iargs : true], atan(%i*x))` — expected `(%i*atanh(x))`, got `((1/2*%i)*ln(((1 + x) / (1 + (-x)))))`
+  - Pair #136: `map(lambda([x], asin(sin(x)) - (-min(2*%pi*floor(x/(2*%pi))-x+%pi,-2*%pi*floor(x/(2*%pi))+x-2*%pi)-max(x-2*%pi*floor(x/(2*%pi)),2*%pi*floor(x/(2*%pi))-x+%pi)-2*%pi*floor(x/(2*%pi))+x-%pi)), makelist(i/3,i,0,43))` — expected `[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]`, got `[((2*%pi)+min(%pi,(-2*%pi))),((((-1/3+%pi)+asin(sin(1/3)))+max(1/3,(-1/3+%pi)))+min((-1/3+%pi),(1/3-2*%pi))),((((-2/3+%pi)+asin(sin(2/3)))+max(2/3,(-2/3+%pi)))+min((-2/3+%pi),(2/3-2*%pi))),((((-1+%pi)+asin(sin(1)))+max(1,(-1+%pi)))+min((-1+%pi),(1-2*%pi))),((((-4/3+%pi)+asin(sin(4/3)))+max(4/3,(-4/3+%pi)))+min((-4/3+%pi),(4/3-2*%pi))),((((-5/3+%pi)+asin(sin(5/3)))+max(5/3,(-5/3+%pi)))+min((-5/3+%pi),(5/3-2*%pi))),((((-2+%pi)+asin(sin(2)))+max(2,(-2+%pi)))+min((-2+%pi),(2-2*%pi))),((((-7/3+%pi)+asin(sin(7/3)))+max(7/3,(-7/3+%pi)))+min((-7/3+%pi),(7/3-2*%pi))),((((-8/3+%pi)+asin(sin(8/3)))+max(8/3,(-8/3+%pi)))+min((-8/3+%pi),(8/3-2*%pi))),((((-3+%pi)+asin(sin(3)))+max(3,(-3+%pi)))+min((-3+%pi),(3-2*%pi))),((((-10/3+%pi)+asin(sin(10/3)))+max(10/3,(-10/3+%pi)))+min((-10/3+%pi),(10/3-2*%pi))),((((-11/3+%pi)+asin(sin(11/3)))+max(11/3,(-11/3+%pi)))+min((-11/3+%pi),(11/3-2*%pi))),((((-4+%pi)+asin(sin(4)))+max(4,(-4+%pi)))+min((-4+%pi),(4-2*%pi))),((((-13/3+%pi)+asin(sin(13/3)))+max(13/3,(-13/3+%pi)))+min((-13/3+%pi),(13/3-2*%pi))),((((-14/3+%pi)+asin(sin(14/3)))+max(14/3,(-14/3+%pi)))+min((-14/3+%pi),(14/3-2*%pi))),((((-5+%pi)+asin(sin(5)))+max(5,(-5+%pi)))+min((-5+%pi),(5-2*%pi))),((((-16/3+%pi)+asin(sin(16/3)))+max(16/3,(-16/3+%pi)))+min((-16/3+%pi),(16/3-2*%pi))),((((-17/3+%pi)+asin(sin(17/3)))+max(17/3,(-17/3+%pi)))+min((-17/3+%pi),(17/3-2*%pi))),((((-6+%pi)+asin(sin(6)))+max(6,(-6+%pi)))+min((-6+%pi),(6-2*%pi))),((((-19/3+(3*%pi))+asin(sin(19/3)))+max((19/3-2*%pi),(-19/3+(3*%pi))))+min((-19/3+(3*%pi)),(19/3-4*%pi))),((((-20/3+(3*%pi))+asin(sin(20/3)))+max((20/3-2*%pi),(-20/3+(3*%pi))))+min((-20/3+(3*%pi)),(20/3-4*%pi))),((((-7+(3*%pi))+asin(sin(7)))+max((7-2*%pi),(-7+(3*%pi))))+min((-7+(3*%pi)),(7-4*%pi))),((((-22/3+(3*%pi))+asin(sin(22/3)))+max((22/3-2*%pi),(-22/3+(3*%pi))))+min((-22/3+(3*%pi)),(22/3-4*%pi))),((((-23/3+(3*%pi))+asin(sin(23/3)))+max((23/3-2*%pi),(-23/3+(3*%pi))))+min((-23/3+(3*%pi)),(23/3-4*%pi))),((((-8+(3*%pi))+asin(sin(8)))+max((8-2*%pi),(-8+(3*%pi))))+min((-8+(3*%pi)),(8-4*%pi))),((((-25/3+(3*%pi))+asin(sin(25/3)))+max((25/3-2*%pi),(-25/3+(3*%pi))))+min((-25/3+(3*%pi)),(25/3-4*%pi))),((((-26/3+(3*%pi))+asin(sin(26/3)))+max((26/3-2*%pi),(-26/3+(3*%pi))))+min((-26/3+(3*%pi)),(26/3-4*%pi))),((((-9+(3*%pi))+asin(sin(9)))+max((9-2*%pi),(-9+(3*%pi))))+min((-9+(3*%pi)),(9-4*%pi))),((((-28/3+(3*%pi))+asin(sin(28/3)))+max((28/3-2*%pi),(-28/3+(3*%pi))))+min((-28/3+(3*%pi)),(28/3-4*%pi))),((((-29/3+(3*%pi))+asin(sin(29/3)))+max((29/3-2*%pi),(-29/3+(3*%pi))))+min((-29/3+(3*%pi)),(29/3-4*%pi))),((((-10+(3*%pi))+asin(sin(10)))+max((10-2*%pi),(-10+(3*%pi))))+min((-10+(3*%pi)),(10-4*%pi))),((((-31/3+(3*%pi))+asin(sin(31/3)))+max((31/3-2*%pi),(-31/3+(3*%pi))))+min((-31/3+(3*%pi)),(31/3-4*%pi))),((((-32/3+(3*%pi))+asin(sin(32/3)))+max((32/3-2*%pi),(-32/3+(3*%pi))))+min((-32/3+(3*%pi)),(32/3-4*%pi))),((((-11+(3*%pi))+asin(sin(11)))+max((11-2*%pi),(-11+(3*%pi))))+min((-11+(3*%pi)),(11-4*%pi))),((((-34/3+(3*%pi))+asin(sin(34/3)))+max((34/3-2*%pi),(-34/3+(3*%pi))))+min((-34/3+(3*%pi)),(34/3-4*%pi))),((((-35/3+(3*%pi))+asin(sin(35/3)))+max((35/3-2*%pi),(-35/3+(3*%pi))))+min((-35/3+(3*%pi)),(35/3-4*%pi))),((((-12+(3*%pi))+asin(sin(12)))+max((12-2*%pi),(-12+(3*%pi))))+min((-12+(3*%pi)),(12-4*%pi))),((((-37/3+(3*%pi))+asin(sin(37/3)))+max((37/3-2*%pi),(-37/3+(3*%pi))))+min((-37/3+(3*%pi)),(37/3-4*%pi))),((((-38/3+(5*%pi))+asin(sin(38/3)))+max((38/3-4*%pi),(-38/3+(5*%pi))))+min((-38/3+(5*%pi)),(38/3-6*%pi))),((((-13+(5*%pi))+asin(sin(13)))+max((13-4*%pi),(-13+(5*%pi))))+min((-13+(5*%pi)),(13-6*%pi))),((((-40/3+(5*%pi))+asin(sin(40/3)))+max((40/3-4*%pi),(-40/3+(5*%pi))))+min((-40/3+(5*%pi)),(40/3-6*%pi))),((((-41/3+(5*%pi))+asin(sin(41/3)))+max((41/3-4*%pi),(-41/3+(5*%pi))))+min((-41/3+(5*%pi)),(41/3-6*%pi))),((((-14+(5*%pi))+asin(sin(14)))+max((14-4*%pi),(-14+(5*%pi))))+min((-14+(5*%pi)),(14-6*%pi))),((((-43/3+(5*%pi))+asin(sin(43/3)))+max((43/3-4*%pi),(-43/3+(5*%pi))))+min((-43/3+(5*%pi)),(43/3-6*%pi)))]`
+
+### `rtest_unicode_display.mac`
+- **Top unsupported:** `lisp:?terpri` (1)
+- **Sample mismatches:**
+  - Pair #7: `block ([display2d_unicode: true], print_string_2d (subst (k = \*index, 'sum(x^k / k,k,1,inf))))` — expected `inf
+____        *index
+╲          x
+ ⟩         ───────
+╱          *index
+‾‾‾‾
+*index = 1
+`, got `inf
+____         index
+╲          x
+ ⟩         ───────
+╱           index
+‾‾‾‾
+ index = 1
+`
+  - Pair #11: `block ([display2d_unicode: true], print_string_2d (foo: unsum(product(i^2,i,1,n),n)))` — expected `  n - 1
+ ─┬───┬─
+  │   │  2
+( │   │ i ) (n - 1) (n + 1)
+  │   │
+  i = 1
+`, got `         n
+      ─┬───┬─
+       │   │  2
+unsum( │   │ i , n)
+       │   │
+       i = 1
+`
+  - Pair #12: `block ([display2d_unicode: true], print_string_2d (nusum(foo,n,1,n)))` — expected `   n
+─┬───┬─
+ │   │  2
+ │   │ i  - 1
+ │   │
+ i = 1
+`, got `                 n                     n
+              ─┬───┬─               ─┬───┬─
+               │   │  2              │   │  2
+(n + 1) unsum( │   │ i , n) - unsum( │   │ i , n)
+               │   │                 │   │
+               i = 1                 i = 1
+`
+  - Pair #13: `block ([display2d_unicode: true], print_string_2d (niceindices (powerseries(log(sin(x)/x),x,0))))` — expected `inf
+____       i  2 i - 1            2 i
+╲     (- 1)  2        bern(2 i) x
+ ⟩    ──────────────────────────────
+╱                i (2 i)!
+‾‾‾‾
+i = 1
+`, got `inf
+____       i  2 i - 1  2 i
+╲     (- 1)  2        x    bern(2 i)
+ ⟩    ──────────────────────────────
+╱                i (2 i)!
+‾‾‾‾
+i = 1
+`
+  - Pair #14: `block ([display2d_unicode: true], print_string_2d (product((x^i+1)^2.5,i,1,inf)/(x^2+1)))` — expected `  inf
+─┬───┬─
+ │   │   i     2.5
+ │   │ (x  + 1)
+ │   │
+ i = 1
+──────────────────
+       2
+      x  + 1
+`, got `               5
+  inf          ─
+─┬───┬─        2
+ │   │ ( i    )
+ │   │ (x  + 1)
+ │   │
+ i = 1
+────────────────
+      2
+     x  + 1
+`
+  - Pair #37: `block ([display2d_unicode: true], print_string_2d (-(a + b)/c))` — expected `- b - a
+───────
+   c
+`, got `  b + a
+- ─────
+    c
+`
+  - Pair #38: `string (-(a + b)/c)` — expected `(-b-a)/c`, got `-((a+b)/c)`
+  - Pair #39: `block ([display2d_unicode: true], print_string_2d ((-(a + b))/c))` — expected `- b - a
+───────
+   c
+`, got `  b + a
+- ─────
+    c
+`
+  - Pair #40: `string ((-(a + b))/c)` — expected `(-b-a)/c`, got `-((a+b)/c)`
+  - Pair #49: `block ([simp: false], print_string_2d_unicode ([abs(1/2), abs(x[n]), abs(x^2)]))` — expected ` │1│        │ 2│
+[│─│, │x │, │x │]
+ │2│  │ n│
+`, got ` 1           2
+[─, │x │, |x| ]
+ 2  │ n│
+`
+
+### `rtest_zeta.mac`
+- **Sample mismatches:**
+  - Pair #15: `limit(zeta(x),x,1,minus)` — expected `minf`, got `inf`
+  - Pair #26: `closeto(abs(zeta(%i)-(0.003300223685324066-0.4181554491413215*%i)), 1.69e-16),numer` — expected `true`, got `39651284972873197/100000000000000000000000000000000`
+
+### `rtestconjugate.mac`
+- **Sample mismatches:**
+  - Pair #67: `conjugate(log(z))` — expected `ln(conjugate(z))`, got `conjugate(ln(z))`
+  - Pair #68: `conjugate(sqrt(z))` — expected `sqrt(conjugate(z))`, got `conjugate(sqrt(z))`
+  - Pair #69: `conjugate(log(5 + z))` — expected `ln((5 + conjugate(z)))`, got `conjugate(ln((5 + z)))`
+  - Pair #72: `conjugate(log(w))` — expected `ln(conjugate(w))`, got `conjugate(ln(w))`
+  - Pair #73: `conjugate(sqrt(w))` — expected `sqrt(conjugate(w))`, got `conjugate(sqrt(w))`
+  - Pair #74: `conjugate(log(7 + w))` — expected `ln((7 + conjugate(w)))`, got `conjugate(ln((7 + w)))`
+  - Pair #87: `conjugate(sum(log(k + %i), k, m, n))` — expected `sum(ln(((-%i) + k)),k,m,n)`, got `sum(ln((%i + k)),k,m,n)`
+  - Pair #88: `conjugate(prod(log(k + %i), k, m, n))` — expected `prod(ln(((-%i) + k)),k,m,n)`, got `prod(ln((%i + k)),k,m,n)`
+  - Pair #100: `conjugate(set())` — expected `{}`, got `conjugate({})`
+  - Pair #101: `conjugate(set(1,2))` — expected `{1,2}`, got `conjugate({1,2})`
+
+### `rtesthyp.mac`
+- **Top unsupported:** `lisp:?psey` (2)
+- **Sample mismatches:**
+  - Pair #16: `limit(hgfred([1],[],x),x,1)` — expected `infinity`, got `und`
+  - Pair #19: `errcatch(hgfred([xp],[],1))` — expected `[]`, got `[(0^-xp)]`
+  - Pair #20: `errcatch(hgfred([-xn],[],1))` — expected `[]`, got `[(0^xn)]`
+  - Pair #48: `hgfred([-n],[3/2],z)` — expected `(((((-1^n)*(2^((-1/2+n)-1/2*(1+(2*n)))))*(n)!)*hermite((1+(2*n)),sqrt(z)))/(sqrt(z)*((1 + (2 * n)))!))`, got `((((1/2*(-1^n))*(n)!)*hermite((1+(2*n)),sqrt(z)))/(sqrt(z)*((1 + (2 * n)))!))`
+  - Pair #59: `hgfred([a],[2*a],x)` — expected `(((((1/2*(16^(1/2*a)))*(x^(1/2-a)))*exp((1/2 * x)))*bessel_i((1/2*(-1+(2*a))),(1/2*x)))*gamma((1/2*(1+(2*a)))))`, got `(((((1/2*(16^(1/2*a)))*(x^(1/2-a)))*exp((1/2 * x)))*bessel_i((-1/2+a),(1/2*x)))*gamma((1/2+a)))`
+  - Pair #60: `hgfred([a],[2*a],-x)` — expected `(((((1/2*(16^(1/2*a)))*(x^(1/2-a)))*exp((-1/2 * x)))*bessel_i((1/2*(-1+(2*a))),(1/2*x)))*gamma((1/2*(1+(2*a)))))`, got `(((((1/2*(16^(1/2*a)))*(x^(1/2-a)))*exp((-1/2 * x)))*bessel_i((-1/2+a),(-1/2*x)))*gamma((1/2+a)))`
+  - Pair #66: `hgfred([3/2],[1],x)` — expected `((x*((exp((1/2 * x))*bessel_i(0,(1/2*x)))+(exp((1/2 * x))*bessel_i(1,(1/2*x)))))+(exp((1/2 * x))*bessel_i(0,(1/2*x))))`, got `(2*((x*((1/4*((bessel_i(-1,(1/2*x))+bessel_i(1,(1/2*x)))*exp((1/2 * x))))+(1/2*(exp((1/2 * x))*bessel_i(0,(1/2*x))))))+(1/2*(exp((1/2 * x))*bessel_i(0,(1/2*x))))))`
+  - Pair #67: `hgfred([3/2],[2],x)` — expected `((exp((1/2 * x))*bessel_i(0,(1/2*x)))+(exp((1/2 * x))*bessel_i(1,(1/2*x))))`, got `hgfred([3/2],[2],x)`
+  - Pair #68: `hgfred([3/2],[4],x)` — expected `(((x*((-4*(exp((1/2 * x))*bessel_i(0,(1/2*x))))+(4*(exp((1/2 * x))*bessel_i(1,(1/2*x))))))+(16*(exp((1/2 * x))*bessel_i(1,(1/2*x)))))/(x^2))`, got `hgfred([3/2],[4],x)`
+  - Pair #69: `hgfred([-1/2],[1],x)` — expected `((x*(-(exp((1/2 * x))*bessel_i(0,(1/2*x)))+(exp((1/2 * x))*bessel_i(1,(1/2*x)))))+(exp((1/2 * x))*bessel_i(0,(1/2*x))))`, got `hgfred([-1/2],[1],x)`
+
+### `rtestifactor.mac`
+- **Sample mismatches:**
+  - Pair #14: `ev( ifactors(226800), factors_only:true )` — expected `[2,3,5,7]`, got `[[2,4],[3,4],[5,2],[7,1]]`
+
+### `rtestint.mac`
+- **Top unsupported:** `expected_parse_error` (1), `parse:Parse error: Expected ',' or ')' at '::= buildq ...` (1), `parse:Parse error: Expected ',' or ')' at '\-float\-64...` (1)
+- **Sample mismatches:**
+  - Pair #7: `integrate(1/x/sqrt(-x^2+x-1),x)` — expected `-(%i*asinh((-(2/(sqrt(3)*abs(x)))+(x/(sqrt(3)*abs(x))))))`, got `(%i*asinh(((-1+(2/x))/sqrt(3))))`
+  - Pair #42: `ratsimp(diff(integrate(x^4 / (a*x^2 + x + c)^(5/2), x), x) - x^4 / (a*x^2 + x + c)^(5/2))` — expected `0`, got `((((((((((((((((((((((((((((((((((((-1*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^4))*c)*(x^8)))-(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^3))*(c^2))*(x^6)))-((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^3))*(c^2))*(x^6)))-2*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^3))*c)*(x^7)))+(1/4*((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^3))*(x^8))))+(5/3*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*(a^3))*c)*(x^6))))-((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(c^3))*(x^4)))-(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^2))*(c^2))*(x^5)))-((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(c^2))*(x^5)))+(2*((((((c+x)+(a*(x^2)))^5/2)*((((c+x)+(a*(x^2)))^3/2)^2))*(a^3))*(x^6))))-(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^2))*c)*(x^6)))+(1/2*((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*c)*(x^6))))+(1/2*((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(a^2))*(x^7))))+(2/3*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(x^4))))+(5/3*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*(a^2))*(c^2))*(x^4))))+(7/3*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*(a^2))*c)*(x^5))))-5/12*(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*(a^2))*(x^6)))+(8/3*(((((((c+x)+(a*(x^2)))^5/2)*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*c)*(x^4))))-1/4*(((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*a)*(c^2))*(x^4)))+(1/2*((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*(c^2))*(x^4))))+(10/3*((((((c+x)+(a*(x^2)))^5/2)*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(x^5))))+(1/2*((((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*c)*(x^5))))+(5/16*((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*a)*(x^6))))-1/16*(((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*(x^6)))+(2/3*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*a)*(c^2))*(x^3))))+(1/4*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*a)*c)*(x^4))))-7/12*(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*a)*(x^5)))+(4/3*(((((((c+x)+(a*(x^2)))^5/2)*((((c+x)+(a*(x^2)))^3/2)^2))*a)*c)*(x^3))))+(7/6*((((((c+x)+(a*(x^2)))^5/2)*((((c+x)+(a*(x^2)))^3/2)^2))*a)*(x^4))))+(1/16*((((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*c)*(x^4))))-1/16*(((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*c)*(x^4)))+(1/16*(((((c+x)+(a*(x^2)))^5/2)*(sqrt(((c + x) + (a * (x ^ 2))))^2))*(x^5))))-1/16*((sqrt(((c + x) + (a * (x ^ 2))))*((((c+x)+(a*(x^2)))^3/2)^2))*(x^5)))-1/6*(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*c)*(x^3)))-1/6*((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*(((c+x)+(a*(x^2)))^3/2))*(x^4)))/((((((((((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^3))*(c^2))*(x^2))+(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(c^3)))+((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*(c^2))*x))-1/2*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*(a^2))*c)*(x^2)))-1/2*(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*(c^2)))-1/2*((((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*c)*x))+(1/16*(((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*a)*(x^2))))+(1/16*((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*c)))+(1/16*((((((c+x)+(a*(x^2)))^5/2)*sqrt(((c + x) + (a * (x ^ 2)))))*((((c+x)+(a*(x^2)))^3/2)^2))*x))))`
+  - Pair #55: `integrate(x^6/(x^2+x+1)^(15/2),x,0,inf)` — expected `2048/6567561`, got `ERR(runtime error: defint: integral is divergent.)`
+  - Pair #61: `integrate(sin(x)/(%e^(%i*x)*(x^2+1)),x,minf,inf)` — expected `((((-1/2*%i)*%pi)*(-1+exp(2)))*exp((-2)))`, got `integrate(((exp((-(%i * x)))*sin(x))/(1+(x^2))),x,minf,inf)`
+  - Pair #62: `integrate(sin(x)/(%e^(2*%i*x)*(x^2+1)),x,minf,inf)` — expected `((((-1/2*%i)*%pi)*(-1+exp(2)))*exp((-3)))`, got `integrate(((exp((((-2) * %i) * x))*sin(x))/(1+(x^2))),x,minf,inf)`
+  - Pair #73: `integrate(x^kj*log(x)/(x+3),x,0,inf)` — expected `((((3^kj)*(-psi[0](-kj)+psi[0]((1+kj))))*beta((1+kj),-kj))+(((3^kj)*beta((1+kj),-kj))*ln(3)))`, got `(((((3^kj)*beta((1+kj),-kj))*ln(3))-(((3^kj)*beta((1+kj),-kj))*psi(0,-kj)))+(((3^kj)*beta((1+kj),-kj))*psi(0,(1+kj))))`
+  - Pair #74: `integrate(x*exp((kj+1)*x)/(exp(x)+3),x,minf,inf)` — expected `((((3^kj)*(-psi[0](-kj)+psi[0]((1+kj))))*beta((1+kj),-kj))+(((3^kj)*beta((1+kj),-kj))*ln(3)))`, got `(((((3^kj)*beta((1+kj),-kj))*ln(3))-(((3^kj)*beta((1+kj),-kj))*psi(0,-kj)))+(((3^kj)*beta((1+kj),-kj))*psi(0,(1+kj))))`
+  - Pair #85: `integrate(exp(-s*t)*t^(1/3)*log(t),t,0,inf)` — expected `((((1/3*(((3-%gamma)-((1/2*%pi)/sqrt(3)))-3/2*ln(3)))*gamma(1/3))/(s^4/3))-(((1/3*gamma(1/3))*ln(s))/(s^4/3)))`, got `((-(gamma(4/3)*ln(s))+(gamma(4/3)*psi(0,4/3)))/(s^4/3))`
+  - Pair #86: `ratsimp(integrate(1/(x^2-3),x,0,1) - sqrt(3)*log(2-sqrt(3))/6)` — expected `0`, got `((-1/6*(sqrt(3)*ln((2 + (-sqrt(3))))))+integrate((1/(-3+(x^2))),x,0,1))`
+  - Pair #88: `integrate(exp(2*%i*x)/(exp(%i*x)+3),x,0,2*%pi)` — expected `0`, got `((((4*%i)-(%i*(3+exp(((2 * %i) * %pi)))))-3*(%i*ln(4)))+(3*(%i*ln((3 + exp(((2 * %i) * %pi)))))))`
+
+### `rtestode.mac`
+- **Top unsupported:** `expected_eval_quote_error` (1), `load(ode2)` (1)
+- **Sample mismatches:**
+  - Pair #15: `ode2( (2*x*y-exp(-2*y))*'diff(y,x)+y=0, y, x)` — expected `((x*exp((2 * y)))-ln(y)) = %c`, got `false`
+  - Pair #17: `intfactor` — expected `(exp((2 * y))/y)`, got `intfactor`
+  - Pair #52: `ode2( y*'diff(y,x,2)+('diff(y,x))^2=0, y, x)` — expected `((1/2*(y^2))/%k1) = (%k2+x)`, got `false`
+  - Pair #53: `method` — expected `freeofx`, got `freeofy`
+  - Pair #64: `desolve([eqn1,eqn2],[f(x),g(x)])` — expected `[f(x) = ((((%e^x)*at(diff(g(x),x,1),x = 0))-at(diff(g(x),x,1),x = 0))+f(0)),g(x) = ((((((%e^x)*at(diff(g(x),x,1),x = 0))-at(diff(g(x),x,1),x = 0))+cos(x))+g(0))-1)]`, got `[f(x) = (((exp(x)*at(diff(g(x),x,1),x = 0))-at(diff(g(x),x,1),x = 0))+f(0)),g(x) = ((((-1+(exp(x)*at(diff(g(x),x,1),x = 0)))-at(diff(g(x),x,1),x = 0))+g(0))+cos(x))]`
+  - Pair #86: `block([expintrep : 'gamma_incomplete], ode2(y*'diff(y,x,2)=a, y, x))` — expected `[(((sqrt(((%k1 * a) + (a * ln(y))))*exp((-%k1)))*gamma_incomplete(1/2,(-%k1-ln(y))))/((sqrt(2)*a)*sqrt(((-%k1) + (-ln(y)))))) = (%k2+x),-(((sqrt(((%k1 * a) + (a * ln(y))))*exp((-%k1)))*gamma_incomplete(1/2,(-%k1-ln(y))))/((sqrt(2)*a)*sqrt(((-%k1) + (-ln(y)))))) = (%k2+x)]`, got `false`
+  - Pair #87: `ic2(%,x=0,y=b,'diff(y,x)=0)` — expected `[]`, got `ic2(false,x = 0,y = b,diff(y,x,1) = 0)`
+  - Pair #88: `ode2('diff(x,t,2)+5*'diff(x,t)^3, x, t)` — expected `[x = (%k2-(2/(sqrt(10)*sqrt((1 / (%k1 + t)))))),x = (%k2+(2/(sqrt(10)*sqrt((1 / (%k1 + t))))))]`, got `false`
+  - Pair #89: `ic2(%,t=0,x=0,'diff(x,t)=4)` — expected `[]`, got `ic2(false,t = 0,x = 0,diff(x,t,1) = 4)`
+  - Pair #90: `sol: ode2(kappa(p) = -'diff(V, p) / V, V, p)` — expected `V = (%c*exp((-integrate(kappa(p), p))))`, got `false`
+
+### `rtestode_zp.mac`
+- **Sample mismatches:**
+  - Pair #2: `eqn: (x^4-x^3)*diff(u(x),x) + 2*x^4*u(x) = x^3/3 + c` — expected `(((-(x^3)+(x^4))*diff(u(x),x,1))+(2*((x^4)*u(x)))) = (c+(1/3*(x^3)))`, got `((2*((x^4)*u(x)))+((-(x^3)+(x^4))*diff(u(x), x))) = (c+(1/3*(x^3)))`
+  - Pair #3: `ans:ode2(eqn,u(x),x)` — expected `u(x) = ((%c+(((1/12*(((6*c)-3*(x^2))+(2*(x^3))))*exp((2 * x)))/(x^2)))*exp(((-2) * (x + ln(((-1) + x))))))`, got `false`
+  - Pair #4: `factor(ans)` — expected `u(x) = (((1/12*((((12*(%c*(x^2)))+(6*(c*exp((2 * x)))))-3*((x^2)*exp((2 * x))))+(2*((x^3)*exp((2 * x))))))*exp(((-2) * x)))/((x^2)*((-1+x)^2)))`, got `false`
+  - Pair #5: `is(ratsimp(ev(eqn,ans,diff)))` — expected `true`, got `false`
+  - Pair #9: `is(ratsimp(ev(eqn,ans,diff)))` — expected `true`, got `false`
+  - Pair #11: `ans:ode2(eqn,y,x)` — expected `y = ((%k2/((b+(a*x))^2))+((%k1*x)/((b+(a*x))^2)))`, got `y = ((%k1/((b+(a*x))/a))+(%k2/(((b+(a*x))/a)^2)))`
+  - Pair #28: `is(ratsimp(ev(eqn,ans,diff)))` — expected `true`, got `false`
+
+### `rtestsum.mac`
+- **Top unsupported:** `lisp:?dcomp` (1)
+- **Sample mismatches:**
+  - Pair #30: `sum (f(k) + 1, k, 1, n), simpsum` — expected `(n+sum(f(k),k,1,n))`, got `sum((1+f(k)),k,1,n)`
+  - Pair #31: `sum (sin(g(j)) - %pi^j + cos(h(k)) - %e^l, j, 1, m), simpsum` — expected `(((-((-%pi+(%pi^(1+m)))/(-1+%pi))-(m*exp(l)))+(m*cos(h(k))))+sum(sin(g(j)),j,1,m))`, got `sum((((-(%pi^j)-exp(l))+cos(h(k)))+sin(g(j))),j,1,m)`
+  - Pair #32: `sum (sum (f(j) + g(k), j, 1, m), k, 1, n), simpsum` — expected `((n*sum(f(j),j,1,m))+(m*sum(g(k),k,1,n)))`, got `sum(sum((f(j)+g(k)),j,1,m),k,1,n)`
+  - Pair #33: `sum (sum (f(j) + g(k) - %pi^l + 2, j, 1, m), k, 1, n), simpsum` — expected `((((2*(m*n))-(((%pi^l)*m)*n))+(n*sum(f(j),j,1,m)))+(m*sum(g(k),k,1,n)))`, got `sum(sum((((2-(%pi^l))+f(j))+g(k)),j,1,m),k,1,n)`
+  - Pair #36: `(factsum3 (mt, ej) := sum ((-1)^(k + 1)/(k*mt^k)*sum((1 - l)^k - l^k, l, 1, ej),k,1,inf), t% : taylor (factsum3 (mt, ej), [mt, 0, 3, asymp]))` — expected `(((sum((1-2*l),l,1,ej)/mt)-((1/2*sum((1-2*l),l,1,ej))/(mt^2)))+((1/3*sum((((1-3*l)+(3*(l^2)))-2*(l^3)),l,1,ej))/(mt^3)))`, got `sum(((((-1^(1+k))*(mt^-k))*sum((-(l^k)+((1-l)^k)),l,1,ej))/k),k,1,inf)`
+  - Pair #37: `%, simpsum, ratsimp` — expected `-((1/6*((((ej^2)+(ej^4))-3*((ej^2)*mt))+(6*((ej^2)*(mt^2)))))/(mt^3))`, got `sum(((((-1^(1+k))*(mt^-k))*sum((-(l^k)+((1-l)^k)),l,1,ej))/k),k,1,inf)`
+  - Pair #38: `taylor (factsum3 (mt, ej), [mt, 0, 3, asymp]), simpsum` — expected `((-1/6*((((ej^2)+(ej^4))-3*((ej^2)*mt))+(6*((ej^2)*(mt^2)))))/(mt^3))`, got `sum(((((-1^(1+k))*(mt^-k))*sum((-(l^k)+((1-l)^k)),l,1,ej))/k),k,1,inf)`
+  - Pair #39: `(foo: i^2, [sum ('foo, i, 0, 2), sum (foo, i, 0, 2), sum (foo, i, 0, n)])` — expected `[(3*(i^2)),5,sum((i^2),i,0,n)]`, got `[(3*foo),(3*(i^2)),sum((i^2),i,0,n)]`
+  - Pair #48: `(kill (foo), foo (n):= block([aaa,m], modedeclare([m,n], fixnum), m:n, [ aaa[1], aaa[n], aaa[m], aaa[1]+aaa[2], sum(aaa[i],i,1,m) ] ), foo (2))` — expected `[aaa[1],aaa[2],aaa[2],(aaa[2]+aaa[1]),(aaa[2]+aaa[1])]`, got `[aaa[1],aaa[2],aaa[2],(aaa[1]+aaa[2]),(aaa[1]+aaa[2])]`
+  - Pair #50: `foo (2)` — expected `[aaa[1],aaa[2],aaa[2],(aaa[2]+aaa[1]),(aaa[2]+aaa[1])]`, got `[aaa[1],aaa[2],aaa[2],(aaa[1]+aaa[2]),(aaa[1]+aaa[2])]`

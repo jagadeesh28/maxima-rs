@@ -105,5 +105,11 @@ pub use sym_core::pattern;
 #[cfg(feature = "numth")]
 pub use sym_core::numth;
 
+#[cfg(feature = "display")]
+pub use sym_core::display;
+
+#[cfg(feature = "share")]
+pub use sym_core::share;
+
 #[cfg(feature = "eval")]
 pub use sym_core::eval;

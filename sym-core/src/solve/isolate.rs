@@ -4,6 +4,9 @@ use crate::expr::Expr;
 
 /// Isolate `var` from equations of the form `lhs - rhs = 0` or `lhs + rhs = 0`.
 pub(crate) fn isolate(expr: &Expr, var: &str) -> Option<Expr> {
+    if crate::cancel::is_cancelled() {
+        return None;
+    }
     let (lhs, rhs) = match expr {
         Expr::Sub(a, b) => ((**a).clone(), (**b).clone()),
         Expr::Add(a, b) => ((**a).clone(), Expr::neg((**b).clone())),

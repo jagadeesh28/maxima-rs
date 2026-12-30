@@ -117,6 +117,12 @@ pub use assume::{
     forget, is,
 };
 
+#[cfg(feature = "display")]
+pub mod display;
+
+#[cfg(feature = "share")]
+pub mod share;
+
 #[cfg(feature = "eval")]
 pub mod eval;
 

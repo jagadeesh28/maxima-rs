@@ -2575,7 +2575,7 @@ fn run_mac_suite(path: &std::path::Path) -> SuiteStats {
             }
         } else {
             stats.failed += 1;
-            if stats.mismatch_samples.len() < 10 {
+            if stats.mismatch_samples.len() < 100 {
                 stats.mismatch_samples.push((
                     stats.total_pairs,
                     compact_snippet(input),
@@ -2921,7 +2921,7 @@ fn golden_upstream_mac_parity_scoreboard() {
     let master_tests = root.join("References").join("maxima-master").join("tests");
     let v550_tests = root.join("References").join("maxima-5.50.0").join("tests");
 
-    let suites = [
+    let core_suites: &[&str] = &[
         "rtest1.mac",
         "rtest_trig.mac",
         "rtest_integrate.mac",
@@ -2977,7 +2977,30 @@ fn golden_upstream_mac_parity_scoreboard() {
         "rtest_dot.mac",
         "rtest8.mac",
         "rtest_nfloat.mac",
+        // Phase F10 display suite:
+        "rtest_unicode_display.mac",
     ];
+
+    // Discover all 100 upstream `rtest*.mac` files in deterministic sorted order.
+    let mut all_suites: Vec<String> = std::fs::read_dir(&v550_tests)
+        .expect("read References/maxima-5.50.0/tests")
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let fname = e.file_name().to_string_lossy().to_string();
+            if fname.starts_with("rtest") && fname.ends_with(".mac") {
+                Some(fname)
+            } else {
+                None
+            }
+        })
+        .collect();
+    all_suites.sort();
+    // Ensure core suites are included even if running against a partial tree.
+    for &cs in core_suites {
+        if !all_suites.iter().any(|s| s == cs) {
+            all_suites.push(cs.to_string());
+        }
+    }
 
     let mut total_all = 0usize;
     let mut passed_all = 0usize;
@@ -2985,81 +3008,74 @@ fn golden_upstream_mac_parity_scoreboard() {
     let mut passed_numeric_all = 0usize;
     let mut failed_all = 0usize;
     let mut unsupported_all = 0usize;
+    let mut panics_all = 0usize;
+
+    let mut core_total = 0usize;
+    let mut core_passed = 0usize;
+    let mut core_failed = 0usize;
+    let mut core_unsupported = 0usize;
+
     let mut telemetry_sections = String::new();
 
     let mut report = String::from(
-        "# Maxima 5.50 Upstream `.mac` Golden Parity Scoreboard\n\n\
+        "# Maxima 5.50 Upstream `.mac` Golden Parity Scoreboard (100 Suites)\n\n\
          Generated automatically by `tests/integration/golden_parity.rs` (`golden_upstream_mac_parity_scoreboard`).\n\n\
-         | Suite | Total Pairs | Passed | Symbolic / Numeric | Failed | Unsupported | Supported Pass Rate | Total Pass Rate |\n\
-         | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+         | Suite | Core | Total Pairs | Passed | Symbolic / Numeric | Failed | Unsupported | Supported Pass Rate | Total Pass Rate |\n\
+         | :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
 
-    for name in suites {
+    for name_owned in &all_suites {
+        let name = name_owned.as_str();
+        let is_core = core_suites.contains(&name);
         let p = if v550_tests.join(name).exists() {
             v550_tests.join(name)
         } else {
             master_tests.join(name)
         };
-        let st = if matches!(
-            name,
-            "rtest_trig.mac"
-                | "rtest_abs.mac"
-                | "rtest_atan2.mac"
-                | "rtest_sqrt.mac"
-                | "rtest_sqdnst.mac"
-                | "rtest_rules.mac"
-                | "rtest_great.mac"
-                | "rtest_round.mac"
-                | "rtest_diff_invtrig.mac"
-                | "rtest_carg.mac"
-                | "rtest_sign.mac"
-                | "rtest_equal.mac"
-                | "rtestconjugate.mac"
-                | "rtest_scalarp.mac"
-                | "rtestifactor.mac"
-                | "rtest_numth.mac"
-                | "rtest_integrate.mac"
-                | "rtestint.mac"
-                | "rtest_integrate_special.mac"
-                | "rtest_limit.mac"
-                | "rtest_taylor.mac"
-                | "rtest_limit_gruntz.mac"
-                | "rtest_limit_wester.mac"
-                | "rtest_powerseries.mac"
-                | "rtestsum.mac"
-                | "rtest_gamma.mac"
-                | "rtest_expintegral.mac"
-                | "rtest_elliptic.mac"
-                | "rtest_lambert_w.mac"
-                | "rtest_zeta.mac"
-                | "rtest_hstep.mac"
-                | "rtest_sinc.mac"
-                | "rtest_ilt.mac"
-                | "rtesthyp.mac"
-                | "rtest_hypgeo.mac"
-                | "rtest_laplace.mac"
-                | "rtest_algsys.mac"
-                | "rtestode.mac"
-                | "rtest_tmlinsolve.mac"
-                | "rtestode_zp.mac"
-                | "rtest_dot.mac"
-                | "rtest8.mac"
-                | "rtest_nfloat.mac"
-        ) {
-            run_eval_suite(&p)
-        } else {
-            run_mac_suite(&p)
+        let t_suite = std::time::Instant::now();
+        eprintln!("[scoreboard] starting {name} ...");
+        let path_for_run = p.clone();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_eval_suite(&path_for_run)
+        }));
+        let elapsed_ms = t_suite.elapsed().as_millis();
+        match &caught {
+            Ok(s) => eprintln!(
+                "[scoreboard] finished {name}: {}/{} ({elapsed_ms} ms)",
+                s.passed, s.total_pairs
+            ),
+            Err(_) => eprintln!("[scoreboard] PANIC in {name} ({elapsed_ms} ms)"),
+        }
+        let st = match caught {
+            Ok(s) => s,
+            Err(_) => {
+                panics_all += 1;
+                report.push_str(&format!(
+                    "| `{name}` | {} | 0 | 0 | 0 / 0 | 0 | 0 | PANIC | PANIC |\n",
+                    if is_core { "yes" } else { "no" }
+                ));
+                continue;
+            }
         };
-        assert!(
-            st.total_pairs > 0,
-            "Suite {name} loaded 0 pairs — check References/maxima-5.50.0/tests/"
-        );
+        if st.total_pairs == 0 {
+            report.push_str(&format!(
+                "| `{name}` | {} | 0 (batch script) | 0 | 0 / 0 | 0 | 0 | N/A | N/A |\n",
+                if is_core { "yes" } else { "no" }
+            ));
+            continue;
+        }
         total_all += st.total_pairs;
         passed_all += st.passed;
         passed_symbolic_all += st.passed_symbolic;
         passed_numeric_all += st.passed_numeric;
         failed_all += st.failed;
         unsupported_all += st.unsupported;
+        if is_core {
+            core_total += st.total_pairs;
+            core_passed += st.passed;
+            core_failed += st.failed;
+            core_unsupported += st.unsupported;
+        }
         let supported = st.passed + st.failed;
         let sup_rate = if supported > 0 {
             format!("{:.1}%", (st.passed as f64 / supported as f64) * 100.0)
@@ -3072,7 +3088,8 @@ fn golden_upstream_mac_parity_scoreboard() {
             "N/A".to_string()
         };
         report.push_str(&format!(
-            "| `{name}` | {} | {} | {} / {} | {} | {} | {} | {} |\n",
+            "| `{name}` | {} | {} | {} | {} / {} | {} | {} | {} | {} |\n",
+            if is_core { "yes" } else { "no" },
             st.total_pairs,
             st.passed,
             st.passed_symbolic,
@@ -3085,7 +3102,7 @@ fn golden_upstream_mac_parity_scoreboard() {
 
         let mut top_reasons: Vec<(&String, &usize)> = st.unsupported_reasons.iter().collect();
         top_reasons.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-        if !top_reasons.is_empty() || !st.mismatch_samples.is_empty() {
+        if is_core && (!top_reasons.is_empty() || !st.mismatch_samples.is_empty()) {
             telemetry_sections.push_str(&format!("\n### `{name}`\n"));
             if !top_reasons.is_empty() {
                 let reasons_str: Vec<String> = top_reasons
@@ -3100,7 +3117,7 @@ fn golden_upstream_mac_parity_scoreboard() {
             }
             if !st.mismatch_samples.is_empty() {
                 telemetry_sections.push_str("- **Sample mismatches:**\n");
-                for (pair_no, inp, exp, act) in &st.mismatch_samples {
+                for (pair_no, inp, exp, act) in st.mismatch_samples.iter().take(10) {
                     telemetry_sections.push_str(&format!(
                         "  - Pair #{pair_no}: `{inp}` — expected `{exp}`, got `{act}`\n"
                     ));
@@ -3108,6 +3125,22 @@ fn golden_upstream_mac_parity_scoreboard() {
             }
         }
     }
+
+    let core_sup = core_passed + core_failed;
+    let core_sup_rate = if core_sup > 0 {
+        format!("{:.1}%", (core_passed as f64 / core_sup as f64) * 100.0)
+    } else {
+        "N/A".to_string()
+    };
+    let core_tot_rate = if core_total > 0 {
+        format!("{:.1}%", (core_passed as f64 / core_total as f64) * 100.0)
+    } else {
+        "N/A".to_string()
+    };
+    report.push_str(&format!(
+        "| **Core Aggregate ({} suites)** | yes | **{core_total}** | **{core_passed}** | — | **{core_failed}** | **{core_unsupported}** | **{core_sup_rate}** | **{core_tot_rate}** |\n",
+        core_suites.len()
+    ));
 
     let supported_all = passed_all + failed_all;
     let sup_rate_all = if supported_all > 0 {
@@ -3121,11 +3154,15 @@ fn golden_upstream_mac_parity_scoreboard() {
         "N/A".to_string()
     };
     report.push_str(&format!(
-        "| **Total** | **{total_all}** | **{passed_all}** | **{passed_symbolic_all} / {passed_numeric_all}** | **{failed_all}** | **{unsupported_all}** | **{sup_rate_all}** | **{tot_rate_all}** |\n"
+        "| **All {} Suites Total** | all | **{total_all}** | **{passed_all}** | **{passed_symbolic_all} / {passed_numeric_all}** | **{failed_all}** | **{unsupported_all}** | **{sup_rate_all}** | **{tot_rate_all}** |\n",
+        all_suites.len()
+    ));
+    report.push_str(&format!(
+        "\n- **Panics across all suites:** `{panics_all}`\n"
     ));
 
     if !telemetry_sections.is_empty() {
-        report.push_str("\n---\n\n## Failure & Unsupported Telemetry\n");
+        report.push_str("\n---\n\n## Core Suite Failure & Unsupported Telemetry\n");
         report.push_str(&telemetry_sections);
     }
 
@@ -3135,6 +3172,12 @@ fn golden_upstream_mac_parity_scoreboard() {
         .join("PARITY_SCOREBOARD.md");
     std::fs::write(&scoreboard_path, report).expect("write PARITY_SCOREBOARD.md");
 
+    println!(
+        "100-suite scoreboard: {}/{} suites, panics={panics_all}, core={core_passed}/{core_total} ({core_tot_rate} total, {core_sup_rate} supported), all={passed_all}/{total_all} ({tot_rate_all} total, {sup_rate_all} supported)",
+        all_suites.len(),
+        all_suites.len()
+    );
+    assert_eq!(panics_all, 0, "expected 0 panics across all 100 suites");
     assert!(
         total_all >= 2000,
         "expected >= 2000 upstream .mac test pairs, got {total_all}"
@@ -3353,7 +3396,7 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
             }
             Err(e) => {
                 stats.failed += 1;
-                if stats.mismatch_samples.len() < 10 {
+                if stats.mismatch_samples.len() < 100 {
                     stats.mismatch_samples.push((
                         idx + 1,
                         inp.clone(),
@@ -3514,7 +3557,7 @@ fn run_eval_suite(path: &std::path::Path) -> SuiteStats {
             }
         } else {
             stats.failed += 1;
-            if stats.mismatch_samples.len() < 10 {
+            if stats.mismatch_samples.len() < 100 {
                 stats.mismatch_samples.push((
                     idx + 1,
                     inp.clone(),
@@ -3785,7 +3828,7 @@ fn eval_with_deadline(
     let (tx, rx) = channel::<()>();
     let watched = token.clone();
     let watchdog = std::thread::spawn(move || {
-        if rx.recv_timeout(std::time::Duration::from_secs(10)) == Err(RecvTimeoutError::Timeout) {
+        if rx.recv_timeout(std::time::Duration::from_secs(5)) == Err(RecvTimeoutError::Timeout) {
             watched.cancel();
         }
     });
@@ -4121,4 +4164,41 @@ fn phase_f09_parity_gates() {
         }
     }
     assert!(failures.is_empty(), "G-F09 failed: {failures:#?}");
+}
+
+#[test]
+fn phase_f10_parity_gates() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("References/maxima-5.50.0/tests");
+    assert!(
+        dir.exists(),
+        "G-F10 cannot pass without the upstream suites"
+    );
+
+    let gates = [("rtest_unicode_display.mac", 75.0)];
+    let only = std::env::var("SUITE").ok();
+    let mut failures = Vec::new();
+    for (name, min) in gates {
+        if only.as_deref().is_some_and(|s| s != name) {
+            continue;
+        }
+        let st = run_eval_suite(&dir.join(name));
+        assert!(st.total_pairs > 0, "{name}: no pairs loaded");
+        let rate = st.passed as f64 * 100.0 / st.total_pairs as f64;
+        let supported = st.total_pairs.saturating_sub(st.unsupported).max(1);
+        let sup_rate = st.passed as f64 * 100.0 / supported as f64;
+        println!(
+            "F10 {name}: {}/{} ({rate:.1}% total, {sup_rate:.1}% supported, {} unsupported), need {min}%",
+            st.passed, st.total_pairs, st.unsupported
+        );
+        for (i, inp, exp, got) in &st.mismatch_samples {
+            println!("  #{i}: `{inp}` expected `{exp}` got `{got}`");
+        }
+        if rate < min {
+            failures.push(format!("{name} {rate:.1}% < {min}%"));
+        }
+    }
+    assert!(failures.is_empty(), "G-F10 failed: {failures:#?}");
 }

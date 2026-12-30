@@ -1259,3 +1259,21 @@ button, .btn {
   border-radius: 0.375rem;
   overflow-x: auto;
 }
+
+.plot-panel {
+  border: 1px solid var(--border-app);
+  border-radius: 0.5rem;
+  background: var(--bg-surface);
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.plot-canvas {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border-app);
+  border-radius: 0.375rem;
+  background: var(--bg-subtle);
+}

@@ -332,11 +332,48 @@ pub fn expr_to_maxima_string(e: &Expr) -> String {
         Expr::E => "%e".to_string(),
         Expr::I => "%i".to_string(),
         Expr::Neg(a) => format!("-{}", expr_to_maxima_string(a)),
-        Expr::Add(a, b) => format!(
-            "({}+{})",
-            expr_to_maxima_string(a),
-            expr_to_maxima_string(b)
-        ),
+        Expr::Add(a, b) => match b.as_ref() {
+            Expr::Neg(inner) => format!(
+                "({}-{})",
+                expr_to_maxima_string(a),
+                expr_to_maxima_string(inner)
+            ),
+            Expr::Const(r) if num_traits::Signed::is_negative(r) => format!(
+                "({}-{})",
+                expr_to_maxima_string(a),
+                expr_to_maxima_string(&Expr::Const(-r.clone()))
+            ),
+            Expr::Mul(c, rest) if matches!(c.as_ref(), Expr::Const(r) if num_traits::Signed::is_negative(r)) => {
+                if let Expr::Const(r) = c.as_ref() {
+                    let pos = -r.clone();
+                    if num_traits::One::is_one(&pos) {
+                        format!(
+                            "({}-{})",
+                            expr_to_maxima_string(a),
+                            expr_to_maxima_string(rest)
+                        )
+                    } else {
+                        format!(
+                            "({}-{}*{})",
+                            expr_to_maxima_string(a),
+                            expr_to_maxima_string(&Expr::Const(pos)),
+                            expr_to_maxima_string(rest)
+                        )
+                    }
+                } else {
+                    format!(
+                        "({}+{})",
+                        expr_to_maxima_string(a),
+                        expr_to_maxima_string(b)
+                    )
+                }
+            }
+            _ => format!(
+                "({}+{})",
+                expr_to_maxima_string(a),
+                expr_to_maxima_string(b)
+            ),
+        },
         Expr::Sub(a, b) => format!(
             "({}-{})",
             expr_to_maxima_string(a),

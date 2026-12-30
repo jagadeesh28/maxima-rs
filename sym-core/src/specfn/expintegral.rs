@@ -107,7 +107,9 @@ pub fn diff_expintegral_e(args: &[Expr], var: &str) -> Expr {
     if dn.is_zero() {
         let nm1 = match n {
             Expr::Const(r) => Expr::constant(Rat::sub(r, &Rat::from_int(1))),
-            _ => Expr::sub(n.clone(), Expr::int(1)),
+            Expr::Add(a, b) if b.is_one() => (**a).clone(),
+            Expr::Add(a, b) if a.is_one() => (**b).clone(),
+            _ => crate::simp::simp(&Expr::sub(n.clone(), Expr::int(1))),
         };
         let core = Expr::neg(Expr::special_fn(
             SpecialFnKind::ExpIntegralE,
